@@ -28,8 +28,9 @@ use anibeam_net::tvmaze::Show;
 /// (#2238).
 #[derive(Clone, Debug)]
 pub enum Claim {
-    /// The user picked it: always written, and confirmed.
-    Picked,
+    /// The user picked it over the match the series had: written, and confirmed, unless
+    /// they picked another or cleared that one meanwhile.
+    Picked(Had),
     /// A search for this folder name found it: written while the series goes by
     /// that name and has no match.
     Found(String),
@@ -38,20 +39,58 @@ pub enum Claim {
     Kept,
 }
 
+/// The match a series had when the user picked another.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Had {
+    provider: Option<String>,
+    ids: String,
+    confirmed: bool,
+}
+
+impl Had {
+    /// None for a series that is gone.
+    pub fn of(conn: &Connection, series: u64) -> Result<Option<Had>, CoreError> {
+        Ok(conn
+            .query_row(
+                "SELECT provider, concat_ws(' ', provider, 'a', anilist_id, 'm', mal_id, 'v', tvmaze_id, 't', tmdb_kind, tmdb_id),
+                        confirmed
+                 FROM series WHERE id = ?1",
+                params![as_i64(series)],
+                |r| {
+                    Ok(Had {
+                        provider: r.get(0)?,
+                        ids: r.get(1)?,
+                        confirmed: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Whether the user changed it since. An automatic match, or a scan that takes one off,
+    /// does not stand in the way of a pick.
+    fn changed_by_the_user(&self, now: &Had) -> bool {
+        self.ids != now.ids && (now.confirmed || (now.provider.is_none() && self.confirmed))
+    }
+}
+
 /// Whether the match is confirmed, or None when the claim no longer holds.
 /// `column` is where the series keeps the provider's `id`.
-fn holds(
+pub(crate) fn holds(
     tx: &Transaction,
     series: u64,
     claim: &Claim,
     column: &str,
     id: u64,
 ) -> Result<Option<bool>, CoreError> {
-    let series = as_i64(series);
+    let (id_of, series) = (series, as_i64(series));
     Ok(match claim {
-        Claim::Picked => {
-            made_for_what_is_there(tx, series)?;
-            Some(true)
+        Claim::Picked(had) => {
+            let stands = Had::of(tx, id_of)?.is_some_and(|now| !had.changed_by_the_user(&now));
+            if stands {
+                made_for_what_is_there(tx, series)?;
+            }
+            stands.then_some(true)
         }
         Claim::Found(name) => tx
             .query_row(
@@ -73,7 +112,7 @@ fn holds(
 /// The match the user picks is of the files the show has now, so the next scan takes the
 /// folder they are in for the one the match was made with (#2238). A missing show has none
 /// and keeps the folder it had.
-pub(crate) fn made_for_what_is_there(tx: &Transaction, series: i64) -> Result<(), CoreError> {
+fn made_for_what_is_there(tx: &Transaction, series: i64) -> Result<(), CoreError> {
     tx.execute(
         "UPDATE series SET files_folder = NULL WHERE id = ?1 AND missing_since IS NULL",
         params![series],
@@ -850,8 +889,9 @@ mod tests {
             assert_eq!(folder(1).as_deref(), Some("/tv/A/First"));
         }
         for series in [1, 2] {
+            let picked = Claim::Picked(Had::of(&tx, series).unwrap().unwrap());
             assert_eq!(
-                holds(&tx, series, &Claim::Picked, "anilist_id", 10).unwrap(),
+                holds(&tx, series, &picked, "anilist_id", 10).unwrap(),
                 Some(true)
             );
         }

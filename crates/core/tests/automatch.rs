@@ -343,6 +343,25 @@ fn a_picked_match_that_is_cleared_meanwhile_does_not_come_back() {
     core.shutdown();
 }
 
+/// A TVmaze pick is written once its record is in: not over a match the user picks after it,
+/// and over an automatic one that lands meanwhile (#2238).
+#[test]
+fn a_later_pick_stands_when_the_earlier_ones_record_comes_in() {
+    const PICKED: &str =
+        "UPDATE series SET provider = 'tvmaze', tvmaze_id = 9, confirmed = 1 WHERE id = ?1";
+    const FOUND: &str = "UPDATE series SET provider = 'tvmaze', tvmaze_id = 9 WHERE id = ?1";
+    for (sql, left) in [(PICKED, 9), (FOUND, 7)] {
+        let fake = FakeHttp::new();
+        push_tvmaze(&fake, "Wing", 7, "Wing");
+        let (_dir, core, c, series) = wing(&fake, 0, sql);
+        let target = MatchTarget::Tvmaze { id: 7 };
+        let job = started(&core, Call::ApplyMatch { series, target });
+        common::wait_job(&c, job);
+        assert_eq!(tvmaze_match(&core, series), (Some(left), true));
+        core.shutdown();
+    }
+}
+
 /// Find a match searches a show a scan names anew meanwhile by its new name (#2238).
 #[test]
 fn find_a_match_goes_on_with_the_new_name() {

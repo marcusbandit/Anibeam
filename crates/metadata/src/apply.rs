@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, params};
 
 use crate::Metadata;
-use crate::fetch::{self, Claim, message_of};
+use crate::fetch::{self, Claim, Had, message_of};
 use crate::link::{self, Link};
 use crate::record;
 use anibeam_contract::i18n::tr;
@@ -255,6 +255,11 @@ pub fn apply_match(
     target: MatchTarget,
 ) -> Result<u64, CoreError> {
     let folder = folder_name(&metadata.services, series)?;
+    let had = metadata.services.store.read(|c| Had::of(c, series))?;
+    let picked = Claim::Picked(had.ok_or(CoreError::NotFound {
+        what: Entity::Series,
+        id: series,
+    })?);
     if matches!(target, MatchTarget::Tmdb { .. }) && !metadata.net.tmdb.enabled() {
         return Err(CoreError::Unsupported {
             what: tr("core-metadata-apply-tmdb", &[]),
@@ -279,14 +284,12 @@ pub fn apply_match(
                 // TVmaze does not have, or a fetch that never lands, leaves
                 // the series' old match exactly as it was.
                 MatchTarget::Tvmaze { id } => {
-                    fetch::fetch_and_write_tvmaze(
-                        &owner,
-                        series,
-                        id,
-                        Claim::Picked,
-                        time::now_secs(),
-                    )
-                    .await?;
+                    let written =
+                        fetch::fetch_and_write_tvmaze(&owner, series, id, picked, time::now_secs())
+                            .await?;
+                    if !written {
+                        return Ok(overtaken(&folder));
+                    }
                     crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
@@ -304,15 +307,18 @@ pub fn apply_match(
                 // The same shape as TVmaze's: the title first, then the match
                 // with it, so a miss leaves the old match standing.
                 MatchTarget::Tmdb { kind, id } => {
-                    fetch::fetch_and_write_tmdb(
+                    let written = fetch::fetch_and_write_tmdb(
                         &owner,
                         series,
                         kind,
                         id,
-                        Claim::Picked,
+                        picked,
                         time::now_secs(),
                     )
                     .await?;
+                    if !written {
+                        return Ok(overtaken(&folder));
+                    }
                     crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
@@ -336,12 +342,14 @@ pub fn apply_match(
                         // walk, and its own Refresh asks too.
                         let ask = owner.jikan_score(id).await;
                         let now = time::now_secs();
-                        owner
+                        let written = owner
                             .services
                             .store
                             .tx_async(move |tx| {
                                 crate::mal_score::settle(tx, id, &ask, now)?;
-                                fetch::made_for_what_is_there(tx, series as i64)?;
+                                if fetch::holds(tx, series, &picked, "mal_id", id)?.is_none() {
+                                    return Ok(false);
+                                }
                                 fetch::write_match_only(
                                     tx,
                                     series,
@@ -350,9 +358,13 @@ pub fn apply_match(
                                     Some(id),
                                     true,
                                     now,
-                                )
+                                )?;
+                                Ok(true)
                             })
                             .await?;
+                        if !written {
+                            return Ok(overtaken(&folder));
+                        }
                         if let Some(card) = card_for(&owner.services, series).await? {
                             ctx.changed(card);
                         }
@@ -376,10 +388,13 @@ pub fn apply_match(
             // this card, so a quarter of a second of "unmatched" behind it is
             // exactly what the step exists to avoid.
             let now = time::now_secs();
-            owner
+            let written = owner
                 .services
                 .store
                 .tx_async(move |tx| {
+                    if fetch::holds(tx, series, &picked, "anilist_id", anilist_id)?.is_none() {
+                        return Ok(false);
+                    }
                     // The series row's `anilist_id` is a foreign key, so the
                     // media row has to exist before it can point at one. A stub
                     // is the honest shape for it: the id is known and nothing
@@ -393,7 +408,6 @@ pub fn apply_match(
                             ..Default::default()
                         },
                     )?;
-                    fetch::made_for_what_is_there(tx, series as i64)?;
                     fetch::write_match_only(
                         tx,
                         series,
@@ -402,9 +416,13 @@ pub fn apply_match(
                         pasted_mal,
                         true,
                         now,
-                    )
+                    )?;
+                    Ok(true)
                 })
                 .await?;
+            if !written {
+                return Ok(overtaken(&folder));
+            }
             if let Some(card) = card_for(&owner.services, series).await? {
                 ctx.emit(
                     Level::Debug,
@@ -426,12 +444,7 @@ pub fn apply_match(
             )
             .await?;
             if !kept {
-                return Ok(Finished {
-                    plain: None,
-                    level: Level::Debug,
-                    message: format!("{folder} no longer has AniList {anilist_id}"),
-                    body: EventBody::Notice,
-                });
+                return Ok(overtaken(&folder));
             }
             // The row is AniList-keyed, so its `mal_id` is AniList's `idMal`.
             // When the reply carried none, the pasted id is the only MAL id
@@ -463,6 +476,16 @@ pub fn apply_match(
                 body: EventBody::MatchApplied { series },
             })
         }))
+}
+
+/// The end of a pick whose match the user changed again while it was fetched (#2238).
+fn overtaken(folder: &str) -> Finished {
+    Finished {
+        plain: None,
+        level: Level::Debug,
+        message: format!("{folder} was given another match, or none, meanwhile"),
+        body: EventBody::Notice,
+    }
 }
 
 /// Starts the Refresh job for one series: the same fetch the match ran,

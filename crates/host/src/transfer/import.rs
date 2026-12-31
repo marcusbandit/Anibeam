@@ -392,6 +392,13 @@ async fn import_series(
                         begin_rewatch(tx, OWNER, id, r.season, r.progress, r.began_at)?;
                     }
                 }
+                let is_set = entry.hidden || entry.track_choice.is_some() || entry.episodes_set.is_some() || entry.list.is_some();
+                if is_set {
+                    tx.execute(
+                        &format!("UPDATE series SET files_folder = path WHERE id = ?1 AND {NOTHING_OF_ITS_OWN}"),
+                        params![id as i64],
+                    )?;
+                }
                 if apply_fixes(tx, &path, kind, &entry.fixes, now, &mut moves)? {
                     unscanned.push(id);
                 }
@@ -415,6 +422,12 @@ async fn import_series(
     summary.fields_ignored.extend(ignored);
     Ok((touched, unscanned))
 }
+
+/// A show here with no match of the user's and no history.
+const NOTHING_OF_ITS_OWN: &str = "kind = 'show' AND confirmed = 0
+    AND NOT EXISTS (SELECT 1 FROM views WHERE series_id = series.id)
+    AND NOT EXISTS (SELECT 1 FROM completed WHERE series_id = series.id)
+    AND NOT EXISTS (SELECT 1 FROM resume_points WHERE series_id = series.id)";
 
 /// What a document says of a show was made with the files it had there, and those here can be
 /// another's (`Gundam/Wing`, `Gundam/Seed`). So the show keeps it at a split, unless the
@@ -796,12 +809,7 @@ pub(crate) async fn merge_history(
             }
             // Those with a match or a history of their own go on by the files these were made with.
             let mut nothing_of_its_own: HashSet<i64> = {
-                let mut stmt = tx.prepare(
-                    "SELECT id FROM series WHERE kind = 'show' AND confirmed = 0
-                        AND NOT EXISTS (SELECT 1 FROM views WHERE series_id = series.id)
-                        AND NOT EXISTS (SELECT 1 FROM completed WHERE series_id = series.id)
-                        AND NOT EXISTS (SELECT 1 FROM resume_points WHERE series_id = series.id)",
-                )?;
+                let mut stmt = tx.prepare(&format!("SELECT id FROM series WHERE {NOTHING_OF_ITS_OWN}"))?;
                 stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
             };
             let mut given = |id: u64, wrote: usize| -> Result<u64, CoreError> {

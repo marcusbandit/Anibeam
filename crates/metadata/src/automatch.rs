@@ -720,8 +720,11 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
             images::sweep_after(&owner.net, "match").await;
             crate::imdb::fill_gap(&owner.services);
         }
+        // Every one of them can be gone by now, which leaves nothing to say
+        let counted = matched + unmatched + failed + had + busy.len() as u64;
         Ok(Finished {
-            plain: Some(find_line(matched, unmatched, failed, had, busy.len() as u64, hit_pair, miss_name)),
+            plain: (counted > 0)
+                .then(|| find_line(matched, unmatched, failed, had, busy.len() as u64, hit_pair, miss_name)),
             level: if matched == 0 && unmatched == 0 && failed > 0 { Level::Warn } else { Level::Info },
             message: format!(
                 "Find a match on {} series: {matched} matched, {unmatched} unmatched, {failed} failed, {had} had one, {} being matched",
