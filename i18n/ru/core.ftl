@@ -516,6 +516,7 @@ core-pair-bad = Не удалось прочитать запрос на свя�
 core-pair-unsigned = Для связывания на том устройстве нужна более новая версия Anibeam.
 core-host-pair-first = Сначала свяжите это устройство с тем компьютером.
 core-host-ticket-refused = Эта ссылка на серию больше не работает. Откройте серию снова.
+core-host-through-proxy = Тот компьютер не отвечает через прокси. Подключитесь напрямую к его адресу Tailscale.
 core-host-starting = Запуск
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Доступно на { $addresses }

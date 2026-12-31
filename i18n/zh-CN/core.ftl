@@ -466,6 +466,7 @@ core-pair-bad = 无法读取配对请求。
 core-pair-unsigned = 配对需要那台设备上安装更新版本的 Anibeam。
 core-host-pair-first = 请先将这台设备与那台电脑配对。
 core-host-ticket-refused = 剧集链接已失效。请重新打开这一集。
+core-host-through-proxy = 那台电脑不会通过代理响应。请直接连接它的 Tailscale 地址。
 core-host-starting = 正在启动
 core-host-serving = 正在 { $addresses } 上提供服务
 core-host-no-tailscale = 未连接 Tailscale

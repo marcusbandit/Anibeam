@@ -480,6 +480,7 @@ core-pair-bad = Parringsanmodningen kunne ikke læses.
 core-pair-unsigned = Parring kræver en nyere Anibeam på den enhed.
 core-host-pair-first = Par denne enhed med den computer først.
 core-host-ticket-refused = Linket til afsnittet virker ikke længere. Åbn afsnittet igen.
+core-host-through-proxy = Den computer svarer ikke gennem en proxy. Forbind direkte til dens Tailscale-adresse.
 core-host-starting = Starter
 core-host-serving = Deler på { $addresses }
 core-host-no-tailscale = Tailscale er ikke forbundet

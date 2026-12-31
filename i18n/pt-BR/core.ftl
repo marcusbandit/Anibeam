@@ -478,6 +478,7 @@ core-pair-bad = Não foi possível ler o pedido de pareamento.
 core-pair-unsigned = O pareamento precisa de um Anibeam mais novo nesse dispositivo.
 core-host-pair-first = Pareie este dispositivo com esse computador primeiro.
 core-host-ticket-refused = Esse link para o episódio não funciona mais. Abra o episódio de novo.
+core-host-through-proxy = Aquele computador não responde através de um proxy. Conecte-se diretamente ao endereço dele no Tailscale.
 core-host-starting = Iniciando
 core-host-serving = Servindo em { $addresses }
 core-host-no-tailscale = O Tailscale não está conectado
