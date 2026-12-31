@@ -7,7 +7,7 @@
 //! (`trash`), never deleted for good. A client on another machine keeps its
 //! files out of the trash's reach, so there its own delete takes them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::Downloads;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
-use anibeam_foundation::store::settings::{self as kv, EXCLUSIONS_ESCAPED};
+use anibeam_foundation::store::settings::{self as kv, EXCLUSIONS_OWED};
 use anibeam_releases::native::Native;
 use anibeam_releases::stats;
 
@@ -375,18 +375,28 @@ pub(super) async fn subscriptions(
     downloads: &Downloads,
 ) -> Result<Vec<SubscriptionRule>, CoreError> {
     let qbt = super::qbt_client(downloads).await?;
-    subscriptions_on(downloads, &qbt).await
+    let rules = qbt.rules().await?;
+    if let Err(e) = mend_old_rules(downloads, &qbt, &rules).await {
+        tracing::warn!("old exclusions not escaped: {e}");
+    }
+    listed(downloads, &qbt, rules).await
 }
 
-/// [`subscriptions`] on a client already in hand, which nothing here starts.
+/// [`subscriptions`] on a client already in hand, which nothing here starts or changes.
 pub(super) async fn subscriptions_on(
     downloads: &Downloads,
     qbt: &QbtClient,
 ) -> Result<Vec<SubscriptionRule>, CoreError> {
     let rules = qbt.rules().await?;
-    if let Err(e) = mend_old_rules(downloads, qbt, &rules).await {
-        tracing::warn!("old exclusions not escaped: {e}");
-    }
+    listed(downloads, qbt, rules).await
+}
+
+/// `rules`, all the client holds, as the app lists them.
+async fn listed(
+    downloads: &Downloads,
+    qbt: &QbtClient,
+    rules: Value,
+) -> Result<Vec<SubscriptionRule>, CoreError> {
     let rules: Vec<(String, Value)> = rules
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -435,11 +445,13 @@ pub(super) async fn subscriptions_on(
 }
 
 /// Escapes the bracketed exclusions of the subscriptions written before #1341, which kept a
-/// rule from ever taking a release, once per client. `rules` is what the client holds. Only
-/// a rule on a feed of an installed source is changed: in one made by hand, `[0-9]` may be
-/// meant. Marked done only when every source could be filled in, or the rules of the one
-/// that could not would be passed over for good. A core on a copy of the library leaves the
-/// real client's rules as they are.
+/// rule from ever taking a release. `rules` is what the client holds. Only a rule on a feed
+/// of an installed source is changed: in one made by hand, `[0-9]` may be meant.
+///
+/// The first look at a client settles which rules are old. Those it cannot place while some
+/// source lacks its credentials are kept by name and tried again; every other rule is left
+/// alone from then on, so a set written later stays. A core on a copy of the library leaves
+/// the real client's rules as they are.
 async fn mend_old_rules(
     downloads: &Downloads,
     qbt: &QbtClient,
@@ -449,48 +461,65 @@ async fn mend_old_rules(
         return Ok(());
     }
     let services = &downloads.services;
-    let mut done: Vec<String> = services
+    let owed: BTreeMap<String, Vec<String>> = services
         .store
-        .read(|c| kv::get_or_default(c, EXCLUSIONS_ESCAPED))?;
-    if done.iter().any(|client| client == qbt.address()) {
+        .read(|c| kv::get_or_default(c, EXCLUSIONS_OWED))?;
+    let owed = owed.get(qbt.address());
+    if owed.is_some_and(Vec::is_empty) {
         return Ok(());
     }
-    let broken: Vec<&String> = rules
+    let old: Vec<String> = rules
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, def)| rewire::mended(def).is_some())
-        .map(|(name, _)| name)
+        .filter(|(name, def)| {
+            owed.is_none_or(|owed| owed.contains(name)) && rewire::mended(def).is_some()
+        })
+        .map(|(name, _)| name.clone())
         .collect();
-    if !broken.is_empty() {
-        let owner = services.clone();
-        let (sources, every) =
-            blocking(move || anibeam_releases::repos::fillers_and_every(&owner)).await?;
-        let sources: Vec<anibeam_releases::Endpoint> =
-            sources.into_iter().map(|r| r.endpoint).collect();
-        let _one = downloads.rules.lock().await;
-        // Read again under the lock: a subscribe or a removal may have come between
-        let now = qbt.rules().await?;
-        for name in broken {
-            let Some(def) = now.get(name.as_str()) else {
-                continue;
-            };
-            if anibeam_releases::endpoints::owner_of(&sources, &first_feed(def)).is_none() {
-                continue;
-            }
-            if let Some(def) = rewire::mended(def) {
-                qbt.set_rule(name, &def).await?;
-                tracing::info!("escaped the exclusions of the subscription {name}");
-            }
-        }
-        if !every {
-            return Ok(());
+    // Before any rule is written, so a run cut short still knows which were old
+    if owed != Some(&old) {
+        keep_owed(services, qbt.address(), old.clone())?;
+    }
+    if old.is_empty() {
+        return Ok(());
+    }
+    let owner = services.clone();
+    let (sources, every) =
+        blocking(move || anibeam_releases::repos::fillers_and_every(&owner)).await?;
+    let _one = downloads.rules.lock().await;
+    // Read again under the lock: a subscribe or a removal may have come between
+    let now = qbt.rules().await?;
+    let mut unplaced = Vec::new();
+    for name in &old {
+        let Some(def) = now.get(name.as_str()) else {
+            continue;
+        };
+        let Some(mended) = rewire::mended(def) else {
+            continue;
+        };
+        let feed = first_feed(def);
+        if sources.iter().any(|s| s.endpoint.made_feed(&feed)) {
+            qbt.set_rule(name, &mended).await?;
+            tracing::info!("escaped the exclusions of the subscription {name}");
+        } else if !every {
+            unplaced.push(name.clone());
         }
     }
-    done.push(qbt.address().to_string());
-    services
-        .store
-        .write(move |c| kv::set(c, EXCLUSIONS_ESCAPED, &done))
+    if unplaced == old {
+        return Ok(());
+    }
+    keep_owed(services, qbt.address(), unplaced)
+}
+
+/// Notes the old rules of `client` whose exclusions are still to be escaped.
+fn keep_owed(services: &Services, client: &str, names: Vec<String>) -> Result<(), CoreError> {
+    let client = client.to_string();
+    services.store.write(move |c| {
+        let mut owed: BTreeMap<String, Vec<String>> = kv::get_or_default(c, EXCLUSIONS_OWED)?;
+        owed.insert(client, names);
+        kv::set(c, EXCLUSIONS_OWED, &owed)
+    })
 }
 
 fn first_feed(rule: &Value) -> String {

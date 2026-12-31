@@ -487,6 +487,28 @@ mod tests {
         (url, calls.into_inner().unwrap())
     }
 
+    #[test]
+    fn a_feed_is_known_by_its_source_whatever_its_parameters() {
+        let ep = keyed_ep();
+        let own = per_show_feed_url(&ep, ep.quirks.show_feed.as_ref().unwrap(), "gaikotsu");
+        assert!(!ep.owns_url(&own), "{own}");
+        for made in [
+            own.as_str(),
+            "https://www.keyed.example/anime-list/gaikotsu/feed/?token=OLD",
+            "https://www.keyed.example/episodes/feed/?res=720p&s=Show&token=OLD",
+        ] {
+            assert!(ep.made_feed(made), "{made}");
+        }
+        for other in [
+            "https://www.keyed.example/news/feed/",
+            "https://www.keyed.example/episodes/feed/more?s=Show",
+            "https://other.example/episodes/feed/?s=Show",
+            "",
+        ] {
+            assert!(!ep.made_feed(other), "{other}");
+        }
+    }
+
     #[tokio::test]
     async fn resolve_show_feed_falls_back_on_an_empty_probe_or_a_fetch_error() {
         assert_eq!(resolve(&keyed_items(), Ok(vec![])).await.0, None);

@@ -75,6 +75,25 @@ impl Endpoint {
         let base = self.url.split("{query}").next().unwrap_or("");
         !base.is_empty() && url.starts_with(base)
     }
+
+    /// Whether a subscription's feed was made from this endpoint: its search or a show's own
+    /// feed (`quirks.show_feed`), whatever the parameters, since a token among them may have
+    /// changed after the rule was written.
+    pub fn made_feed(&self, url: &str) -> bool {
+        let from = |template: &str, slot: &str| {
+            let base = template.split(slot).next().unwrap_or("");
+            match base.split_once('?') {
+                Some((address, _)) => url.split('?').next() == Some(address),
+                None => !base.is_empty() && url.starts_with(base),
+            }
+        };
+        from(&self.url, "{query}")
+            || self
+                .quirks
+                .show_feed
+                .as_ref()
+                .is_some_and(|f| from(&f.url, "{slug}"))
+    }
 }
 
 /// anirss `config.BestfitConfig`, with anirss's defaults.

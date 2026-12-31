@@ -224,6 +224,31 @@ fn rules_set(http: &FakeHttp) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Reads the subscriptions with the client holding `rules`, the `nth` read of this core.
+/// Given twice when a rule is to be mended: the core reads again before it writes.
+fn read_rules(r: &Rig, nth: usize, rules: &Value, times: usize) {
+    for _ in 0..times {
+        r.http.push_for("rss/rules", 200, rules.to_string());
+    }
+    r.http.push_for("torrents/info", 200, "[]");
+    assert_eq!(r.core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let reads = || {
+        r.c.events()
+            .iter()
+            .filter(|e| matches!(e.body, EventBody::SubscriptionsRead { .. }))
+            .count()
+    };
+    while reads() < nth {
+        assert!(std::time::Instant::now() < deadline, "{:?}", r.c.events());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn old_rule(feed: &str, not: &str) -> Value {
+    json!({"mustNotContain": not, "affectedFeeds": [feed], "savePath": "/srv/TV/x"})
+}
+
 /// Subscriptions made before #1341 are mended the first time they are read, and only then:
 /// a rule on a feed no source here has is someone's own, and so is a set written later.
 #[test]
@@ -231,41 +256,64 @@ fn old_bracketed_exclusions_are_escaped_once() {
     let r = rig();
     let rules = |ours: &str| {
         json!({
-            "Show": {"mustNotContain": ours, "savePath": "/srv/TV/Show",
-                     "affectedFeeds": ["https://feed.example/rss?q=Show"]},
-            "By hand": {"mustNotContain": "[0-9]v", "savePath": "/srv/TV/By hand",
-                        "affectedFeeds": ["https://other.example/feed"]},
+            "Show": old_rule("https://feed.example/rss?q=Show", ours),
+            "By hand": old_rule("https://other.example/feed", "[0-9]v"),
         })
-        .to_string()
     };
-    let read = |reads: usize| {
-        r.http.push_for("torrents/info", 200, "[]");
-        assert_eq!(r.core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        let read = || {
-            r.c.events()
-                .iter()
-                .filter(|e| matches!(e.body, EventBody::SubscriptionsRead { .. }))
-                .count()
-        };
-        while read() < reads {
-            assert!(std::time::Instant::now() < deadline, "{:?}", r.c.events());
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    };
-    // Read for the list, then again before the write
-    r.http
-        .push_for("rss/rules", 200, rules("HEVC|[Group-raws]"));
-    r.http
-        .push_for("rss/rules", 200, rules("HEVC|[Group-raws]"));
     r.http.push_for("rss/setRule", 200, "");
-    read(1);
+    read_rules(&r, 1, &rules("HEVC|[Group-raws]"), 2);
     let mended = [("Show".to_string(), "HEVC|[[]Group-raws]".to_string())];
     assert_eq!(rules_set(&r.http), mended);
 
-    r.http.push_for("rss/rules", 200, rules("[0-9]v"));
-    read(2);
+    read_rules(&r, 2, &rules("[0-9]v"), 1);
     assert_eq!(rules_set(&r.http), mended);
+}
+
+/// While a source lacks its credentials its feed cannot be told from a stranger's, so its
+/// old rule waits. The others are done: a set written into one later stays.
+#[test]
+fn an_old_rule_waits_for_its_sources_credentials_alone() {
+    let r = rig();
+    let Reply::EndpointCatalog { catalog } = r
+        .core
+        .call(Call::AddCustomEndpoint {
+            name: "keyed".into(),
+            url: "https://keyed.example/rss?q={query}&u={user}".into(),
+            credentials: vec![],
+        })
+        .unwrap()
+    else {
+        panic!("no catalog")
+    };
+    let keyed = catalog.installed.iter().find(|i| i.id == "keyed").unwrap();
+    assert_eq!(keyed.missing, ["user"]);
+    let rules = |ours: &str| {
+        json!({
+            "Show": old_rule("https://feed.example/rss?q=Show", ours),
+            "Waits": old_rule("https://keyed.example/rss?q=Waits&u=me", "[JP]"),
+        })
+    };
+    let show = ("Show".to_string(), "[[]Group-raws]".to_string());
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 1, &rules("[Group-raws]"), 2);
+    assert_eq!(rules_set(&r.http), std::slice::from_ref(&show));
+
+    read_rules(&r, 2, &rules("[0-9]v"), 2);
+    assert_eq!(rules_set(&r.http), std::slice::from_ref(&show));
+
+    r.core
+        .call(Call::SetEndpointCredentials {
+            install: keyed.install_id.clone(),
+            credentials: vec![EndpointCredential {
+                key: "user".into(),
+                value: "me".into(),
+            }],
+        })
+        .unwrap();
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 3, &rules("[0-9]v"), 2);
+    let waited = ("Waits".to_string(), "[[]JP]".to_string());
+    assert_eq!(rules_set(&r.http), [show, waited]);
 }
 
 /// A rule that saves into a library show's folder never takes its files
