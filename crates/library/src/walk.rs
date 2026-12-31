@@ -3,8 +3,10 @@
 //! itself, a Movies context, and everything else. Carried from
 //! src/main/handlers/folderHandler.ts.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -349,14 +351,28 @@ fn drive_failed(e: &std::io::Error) -> bool {
 }
 
 /// The same for what is at `path`: autofs says "not there" of a drive or a share it
-/// could not mount.
-fn did_not_give(path: &Path, e: &std::io::Error) -> bool {
-    drive_failed(e) || e.kind() == std::io::ErrorKind::NotFound && mounts::automount_at(path)
+/// could not mount. `automounts` is read the first time it is asked for.
+fn did_not_give(path: &Path, e: &io::Error, automounts: &OnceCell<Vec<PathBuf>>) -> bool {
+    if drive_failed(e) {
+        return true;
+    }
+    let automounts = || automounts.get_or_init(mounts::automounts);
+    if e.kind() != io::ErrorKind::NotFound || automounts().is_empty() {
+        return false;
+    }
+    let real = path.parent().and_then(|dir| dir.canonicalize().ok());
+    let real = real.zip(path.file_name()).map(|(dir, name)| dir.join(name));
+    real.is_some_and(|real| automounts().contains(&real))
 }
 
-/// What is in a folder. What the drive did not give goes in `unread`, and a file
-/// it named without giving the rest is still the video its name says.
-fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
+/// What is in a folder, without what is in `skip`. Whether the drive did not give
+/// something is for `failed` to say, and a file it named without giving the rest is
+/// still the video its name says.
+fn list(
+    dir: &Path,
+    skip: &HashSet<PathBuf>,
+    mut failed: impl FnMut(&Path, &io::Error) -> bool,
+) -> Listing {
     let mut out = Listing::default();
     let mut entries: Vec<PathBuf> = Vec::new();
     let read = fs::read_dir(dir).and_then(|all| {
@@ -365,8 +381,7 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
         }
         Ok(())
     });
-    if read.is_err_and(|e| did_not_give(dir, &e)) {
-        unread.push(dir.to_string_lossy().into_owned());
+    if read.is_err_and(|e| failed(dir, &e)) {
         out.nothing = entries.is_empty();
     }
     entries.sort();
@@ -375,17 +390,14 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if is_ignored_name(&name) {
+        if is_ignored_name(&name) || skip.contains(&p) {
             continue;
         }
         let meta = match fs::metadata(&p) {
             Ok(meta) => meta,
             Err(e) => {
-                if did_not_give(&p, &e) {
-                    unread.push(p.to_string_lossy().into_owned());
-                    if is_video(&name) && !is_sample_video(&name) {
-                        out.videos.push(p);
-                    }
+                if failed(&p, &e) && is_video(&name) && !is_sample_video(&name) {
+                    out.videos.push(p);
                 }
                 continue;
             }
@@ -432,6 +444,7 @@ struct WalkState {
     visited: HashSet<PathBuf>,
     /// The paths below it that the drive did not give.
     unread: Vec<String>,
+    automounts: OnceCell<Vec<PathBuf>>,
     /// Folders not to look in, and every file on record in the source. A folder
     /// is read by what is beside it, so what is on record in one of these is
     /// taken to be there still, and so is what a folder that failed did not name.
@@ -456,6 +469,7 @@ impl WalkState {
             listings: HashMap::new(),
             visited,
             unread: Vec::new(),
+            automounts: OnceCell::new(),
             alone: Vec::new(),
             known: Vec::new(),
             silent: Vec::new(),
@@ -493,7 +507,14 @@ impl WalkState {
         let mut raw = if left(self) {
             Listing::default()
         } else {
-            list(dir, &mut self.unread)
+            let (unread, automounts) = (&mut self.unread, &self.automounts);
+            list(dir, &HashSet::new(), |at, e| {
+                let failed = did_not_give(at, e, automounts);
+                if failed {
+                    unread.push(at.to_string_lossy().into_owned());
+                }
+                failed
+            })
         };
         if raw.nothing {
             let above = self.unread[..before].iter();
@@ -1090,10 +1111,15 @@ pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
 /// Every folder named Movies under the source, never descending into one.
 /// `visited` is this call's own canonical-path memo (root registered up
 /// front), so a symlink loop back to an ancestor is dropped rather than
-/// recursed into forever.
-pub fn find_movie_folders(root: &Path) -> Vec<String> {
-    fn walk(dir: &Path, found: &mut Vec<String>, visited: &mut HashSet<PathBuf>) {
-        for d in list(dir, &mut Vec::new()).dirs {
+/// recursed into forever. What is in `skip` is not looked at.
+pub fn find_movie_folders(root: &Path, skip: &HashSet<PathBuf>) -> Vec<String> {
+    fn walk(
+        dir: &Path,
+        skip: &HashSet<PathBuf>,
+        found: &mut Vec<String>,
+        visited: &mut HashSet<PathBuf>,
+    ) {
+        for d in list(dir, skip, |_, _| false).dirs {
             if !visited.insert(canonical_path(&d)) {
                 continue;
             }
@@ -1105,14 +1131,14 @@ pub fn find_movie_folders(root: &Path) -> Vec<String> {
                 found.push(d.to_string_lossy().into_owned());
                 continue;
             }
-            walk(&d, found, visited);
+            walk(&d, skip, found, visited);
         }
     }
     let mut found = Vec::new();
     if fs::metadata(root).is_ok_and(|m| m.is_dir()) {
         let mut visited = HashSet::new();
         visited.insert(canonical_path(root));
-        walk(root, &mut found, &mut visited);
+        walk(root, skip, &mut found, &mut visited);
     }
     found
 }
@@ -1797,7 +1823,7 @@ mod tests {
             vec![(None, None), (Some("en".into()), Some("forced".into()))]
         );
         assert_eq!(
-            find_movie_folders(tmp.path()),
+            find_movie_folders(tmp.path(), &HashSet::new()),
             vec![tmp.path().join("Movies").to_string_lossy().into_owned()]
         );
     }
@@ -1926,6 +1952,9 @@ mod tests {
         assert_eq!(results[0].kind, SeriesKind::Show);
         assert_eq!(results[0].files.len(), 1);
         // find_movie_folders keeps its own visited set.
-        assert_eq!(find_movie_folders(&lib), Vec::<String>::new());
+        assert_eq!(
+            find_movie_folders(&lib, &HashSet::new()),
+            Vec::<String>::new()
+        );
     }
 }

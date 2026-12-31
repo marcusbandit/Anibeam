@@ -145,6 +145,16 @@ impl Opened {
 impl Drop for Opened {
     fn drop(&mut self) {
         self.core.shutdown();
+        // A folder with a drive on it cannot be deleted.
+        let table = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+        let points = table.lines().filter_map(|line| line.split(' ').nth(1));
+        let dir = self._dir.path().canonicalize().unwrap_or_default();
+        let drives: Vec<&str> = points
+            .filter(|at| Path::new(at).starts_with(&dir))
+            .collect();
+        for at in drives.into_iter().rev() {
+            let _ = Command::new("umount").args(["-n", "--lazy", at]).status();
+        }
     }
 }
 

@@ -228,6 +228,11 @@ impl Library {
             .map_or_else(Vec::new, |w| w.doubts_inside(source))
     }
 
+    /// Whether a doubt is only about what a container or the system mounted.
+    pub(crate) fn is_scratch(&self, path: &str) -> bool {
+        self.watcher().as_ref().is_some_and(|w| w.is_scratch(path))
+    }
+
     pub(crate) fn settle_doubt(&self, path: &str, doubt: u64) {
         if let Some(watcher) = self.watcher().as_ref() {
             watcher.settle_doubt(path, doubt);
@@ -316,7 +321,7 @@ impl Library {
                 }
                 Trigger::Scratch(at) => {
                     if let Some(watcher) = self.watcher().as_ref() {
-                        watcher.raise_doubt(&at);
+                        watcher.raise_scratch(&at);
                     }
                 }
                 // Comes back through here as an Ingest once it is written.

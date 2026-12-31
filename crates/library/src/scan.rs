@@ -2173,6 +2173,9 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 if is_gone(&path).await? {
                                     reading.end();
                                     away(&library, ctx, &target).await?;
+                                } else {
+                                    // A server that was out for a moment makes no event.
+                                    library.await_shows(&path, source_id);
                                 }
                                 continue;
                             }
@@ -2391,8 +2394,10 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         );
                     }
                     let root = path.clone();
+                    let skip = unread.iter().chain(&left_alone).map(PathBuf::from);
+                    let skip: HashSet<PathBuf> = skip.collect();
                     let mut movie_folders = tokio::task::spawn_blocking(move || {
-                        walk::find_movie_folders(Path::new(&root))
+                        walk::find_movie_folders(Path::new(&root), &skip)
                     })
                     .await
                     .map_err(|e| CoreError::internal(e.to_string()))?;
@@ -2419,7 +2424,9 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // A source that is back is read whole, whatever event said so.
                     // So is one where something was left out of an earlier pass:
                     // nothing else would ever write it.
-                    let settled = doubt.is_none() && inside.is_empty() && !owed;
+                    let drives =
+                        |(at, _): &(String, u64)| holding.contains(at) || !library.is_scratch(at);
+                    let settled = doubt.is_none() && !inside.iter().any(drives) && !owed;
                     let only = only_under
                         .clone()
                         .filter(|paths| settled && !paths.contains(&path));
@@ -4263,6 +4270,8 @@ mod tests {
         assert_eq!(rescan(), 2);
         add("Newer");
         assert_eq!(rescan(), 2);
+        library.on_watch_triggers(vec![Trigger::Scratch(format!("{path}/docker/1/merged"))]);
+        assert_eq!(rescan(), 2, "no part of the source was left out");
         library.on_watch_triggers(vec![unmounted(&path, format!("{path}/Newer"))]);
         assert_eq!(rescan(), 3);
         library.stop_watcher();

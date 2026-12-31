@@ -403,6 +403,8 @@ pub struct Watcher {
     /// list, so that a watch installed in between does not answer for the scan.
     doubted: Mutex<HashMap<String, u64>>,
     doubts: AtomicU64,
+    /// Those of the doubted folders where only something that is no drive came or went.
+    scratch: Mutex<HashSet<String>>,
     /// By source, the folders inside it that something was mounted on. The next
     /// `watch` of the source goes into them.
     inner: Mutex<HashMap<String, HashSet<String>>>,
@@ -584,6 +586,7 @@ impl Watcher {
             stale: Mutex::default(),
             doubted: Mutex::default(),
             doubts: AtomicU64::new(0),
+            scratch: Mutex::default(),
             inner: Mutex::default(),
             #[cfg(target_os = "linux")]
             mounts: Mutex::new(watch_mounts(owner.clone(), places.clone())),
@@ -640,6 +643,8 @@ impl Watcher {
         };
         let mut failed = Ok(());
         for at in inner {
+            // notify keeps what it watched there of a mount that has gone.
+            let _ = debouncer.unwatch(Path::new(&at));
             let installed = watch_all(debouncer, Path::new(&at), &mut HashSet::new());
             // One that is gone again has nothing to watch, and one that refuses
             // always will: the walk finds nothing in it either.
@@ -690,8 +695,26 @@ impl Watcher {
 
     /// The same, for what is there and not for the watch on it.
     pub fn raise_doubt(&self, path: &str) {
+        recover(&self.scratch).remove(path);
+        self.doubt_again(path);
+    }
+
+    fn doubt_again(&self, path: &str) {
         let nth = self.doubts.fetch_add(1, Ordering::SeqCst);
         recover(&self.doubted).insert(path.to_string(), nth);
+    }
+
+    /// The same, for something that is no drive.
+    pub fn raise_scratch(&self, path: &str) {
+        if self.doubt(path).is_none() {
+            recover(&self.scratch).insert(path.to_string());
+        }
+        self.doubt_again(path);
+    }
+
+    /// Whether the doubt about a folder is only about something that is no drive.
+    pub fn is_scratch(&self, path: &str) -> bool {
+        recover(&self.scratch).contains(path)
     }
 
     /// Whether what is at `path` now may be another folder than the one that
@@ -717,6 +740,7 @@ impl Watcher {
         let mut doubted = recover(&self.doubted);
         if doubted.get(path) == Some(&doubt) {
             doubted.remove(path);
+            recover(&self.scratch).remove(path);
         }
     }
 
@@ -938,6 +962,7 @@ impl Watcher {
         recover(&self.roots).retain(|r| r.path != path);
         recover(&self.stale).remove(path);
         recover(&self.doubted).retain(|p, _| !under(p, path));
+        recover(&self.scratch).retain(|p| !under(p, path));
         recover(&self.inner).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);

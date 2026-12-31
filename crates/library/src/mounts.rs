@@ -175,7 +175,7 @@ impl ShareWait {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, Moved, asleep, automount_at, on_share};
+pub use table::{MountWatch, Moved, asleep, automounts, on_share};
 
 /// Whether `path` is on a mounted network share.
 #[cfg(not(target_os = "linux"))]
@@ -190,10 +190,10 @@ pub fn asleep() -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// Whether an automount is at `path`: the one that says "not there" of what it could not mount.
+/// Where the automounts are: autofs says "not there" of what it could not mount.
 #[cfg(not(target_os = "linux"))]
-pub fn automount_at(_path: &Path) -> bool {
-    false
+pub fn automounts() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[cfg(target_os = "linux")]
@@ -273,13 +273,10 @@ mod table {
         nearest(&read(), path).is_some_and(|m| m.share.is_some())
     }
 
-    /// Whether an automount is at `path`, whose own folder is there.
-    pub fn automount_at(path: &Path) -> bool {
-        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-            return false;
-        };
-        let real = dir.canonicalize().map(|dir| dir.join(name));
-        real.is_ok_and(|real| read().iter().any(|m| m.auto && m.at == real))
+    /// Where the automounts are.
+    pub fn automounts() -> Vec<PathBuf> {
+        let all = read().into_iter().filter(|m| m.auto);
+        all.map(|m| m.at).collect()
     }
 
     /// The automounts with nothing mounted on them now, and the network shares.
