@@ -56,12 +56,18 @@ fn in_folder(content: PathBuf, files: &[TorrentFile]) -> Vec<PathBuf> {
     };
     let own: HashSet<PathBuf> = files
         .iter()
-        .filter_map(|f| on_disk(base.join(&f.name), f.progress > 0.0))
+        .filter_map(|f| on_disk(base.join(&f.name), begun(f)))
         .collect();
     if has_own && holds_only(&content, &own) {
         return vec![content];
     }
     own.into_iter().collect()
+}
+
+/// Whether the client wrote `f`. A skipped file shows progress for the pieces it shares with
+/// the files beside it, and those lie in the client's `.parts`, so only a whole one counts.
+fn begun(f: &TorrentFile) -> bool {
+    f.progress >= 1.0 || (f.priority != 0 && f.progress > 0.0)
 }
 
 /// A torrent's file as it is now: under its unfinished name while there is one, with a file by
@@ -171,6 +177,23 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         assert!(in_folder(empty.clone(), &files(&[("12.mkv", 0.0)])).is_empty());
         assert!(in_folder(empty, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_skipped_file_with_a_shared_pieces_progress_is_not_the_torrents() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Example Show");
+        write(show.join("02.mkv"));
+        let own = write(show.join("03.mkv"));
+        let mut listed = files(&[("Example Show/02.mkv", 0.003), ("Example Show/03.mkv", 0.5)]);
+        listed[0].priority = 0;
+        assert_eq!(in_folder(show.clone(), &listed), [own]);
+        listed[0].progress = 1.0;
+        assert_eq!(
+            in_folder(show.clone(), &listed),
+            [show],
+            "skipped once whole"
+        );
     }
 
     #[test]
