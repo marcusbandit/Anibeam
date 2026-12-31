@@ -6,10 +6,11 @@
 //! whatever a device says of itself. While the tailnet does not say whose this
 //! computer is, nothing is exchanged, and it is asked again.
 //!
-//! A tagged computer does not merge history, in either direction. The tailnet
-//! names no person for it, so no other computer can tell whose it is: none
-//! takes history from it or gives it any. The owner picked on it (#663) is
-//! known to it alone, and says only whose devices it answers.
+//! Between computers on this version or later, a tagged one does not merge
+//! history, in either direction. The tailnet names no person for it, so no
+//! other computer can tell whose it is: none takes history from it or gives it
+//! any. The owner picked on it (#663) is known to it alone, and says only whose
+//! devices it answers.
 //!
 //! Each computer serves its own as an `anibeam-export` document at
 //! [`wire::HISTORY`]. While Share over Tailscale is on, a computer pulls from

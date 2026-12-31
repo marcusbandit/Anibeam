@@ -418,9 +418,10 @@ fn history_is_given_only_to_the_owners_devices() {
 }
 
 /// What a tagged computer answers, and no more than that: nobody but itself until its
-/// owner is picked, then the devices of that person. History does not merge with it
-/// either way, since none of them can tell whose it is (`SERVER` in the tests above and
-/// below, which a computer neither gives its history to nor takes one from).
+/// owner is picked, then the devices of that person. Between computers on this version or
+/// later history does not merge with it either way, since none of them can tell whose it
+/// is (`SERVER` in the tests above and below, which a computer neither gives its history
+/// to nor takes one from).
 #[test]
 fn a_tagged_computer_answers_only_the_devices_of_its_picked_owner() {
     let rt = tokio::runtime::Runtime::new().unwrap();
