@@ -271,6 +271,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Without the token GitHub may refuse the release list, and the AltStore source is skipped.
+      - run: node site/tools/install-check.mjs
       - run: site/build.sh "$RUNNER_TEMP/site"
         env:
           GH_TOKEN: ${{ github.token }}
