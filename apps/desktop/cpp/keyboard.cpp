@@ -41,7 +41,7 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchBegin: {
         auto *touch = static_cast<QTouchEvent *>(event);
         if (watched->isWindowType() && touch->pointCount() > 0)
-            emit touched(touch->point(0).scenePosition().x(), touch->point(0).scenePosition().y());
+            emit touched(touch->point(0).position().x(), touch->point(0).position().y());
         break;
     }
     case QEvent::MouseButtonPress:
