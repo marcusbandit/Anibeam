@@ -605,6 +605,12 @@ fn remove_show_refuses_a_library_root_and_removes_nothing() {
                 "save_path": dir.path().to_string_lossy(), "content_path": lib.to_string_lossy()}])
         .to_string(),
     );
+    http.push_for(
+        "torrents/files",
+        200,
+        json!([{"name": "lib/Example Show - 01.mkv", "size": 1, "progress": 1.0, "priority": 1}])
+            .to_string(),
+    );
     let job = started(
         &core,
         Call::RemoveShow {
@@ -650,6 +656,116 @@ fn remove_show_refuses_a_library_root_and_removes_nothing() {
         }),
         Err(CoreError::Invalid { .. })
     ));
+}
+
+/// Cancelling a download of a show takes what that download wrote (#2252): the older episode
+/// in the same folder stays, whether the torrent saved straight into the folder or is itself
+/// a folder of that name. So does a file the torrent skipped.
+#[test]
+fn cancelling_a_download_keeps_the_rest_of_the_shows_folder() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let lib = std::fs::canonicalize(dir.path()).unwrap().join("lib");
+    let show = lib.join("Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let ep = |n: u32| show.join(format!("Example Show - {n:02}.mkv"));
+    let file = |folder: &str, n: u32, progress: f64, priority: u32| {
+        json!({"name": format!("{folder}Example Show - {n:02}.mkv"), "size": 1,
+               "progress": progress, "priority": priority})
+    };
+
+    for (save_path, folder) in [(&show, ""), (&lib, "Example Show/")] {
+        for n in [1, 2, 12] {
+            std::fs::write(ep(n), b"x").unwrap();
+        }
+        let unfinished = show.join("Example Show - 13.mkv.!qB");
+        std::fs::write(&unfinished, b"x").unwrap();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": "aa", "name": "Example Show", "state": "downloading",
+                    "progress": 0.5, "save_path": save_path.to_string_lossy(),
+                    "content_path": show.to_string_lossy()}])
+            .to_string(),
+        );
+        http.push_for(
+            "torrents/files?hash=aa",
+            200,
+            json!([
+                file(folder, 2, 0.0, 0),
+                file(folder, 12, 0.5, 1),
+                file(folder, 13, 0.1, 1)
+            ])
+            .to_string(),
+        );
+        http.push_for("torrents/delete", 200, "");
+        let job = started(
+            &core,
+            Call::RemoveShow {
+                title: "Example Show".to_string(),
+                rule: None,
+                hashes: vec!["aa".to_string()],
+                torrents: true,
+                files: true,
+                series: None,
+            },
+        );
+        let event = common::wait_job(&c, job);
+        let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+            panic!("{:?}", event.body)
+        };
+        assert_eq!(trashed.len(), 2, "{trashed:?}");
+        assert!(!ep(12).exists() && !unfinished.exists());
+        assert!(ep(1).exists(), "the older episode stays");
+        assert!(ep(2).exists(), "the skipped file was never the torrent's");
+    }
+}
+
+/// A download of one file the client has not finished is on the disk under another name than
+/// the client says (#2252): cancelling it takes that file.
+#[test]
+fn cancelling_an_unfinished_file_takes_what_there_is_of_it() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let show = std::fs::canonicalize(dir.path())
+        .unwrap()
+        .join("lib/Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let older = show.join("Example Show - 01.mkv");
+    let unfinished = show.join("Example Show - 02.mkv.!qB");
+    for f in [&older, &unfinished] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    http.push_for(
+        "torrents/info",
+        200,
+        json!([{"hash": "aa", "name": "Example Show - 02", "state": "downloading",
+                "progress": 0.5, "save_path": show.to_string_lossy(),
+                "content_path": show.join("Example Show - 02.mkv").to_string_lossy()}])
+        .to_string(),
+    );
+    http.push_for("torrents/delete", 200, "");
+    let job = started(
+        &core,
+        Call::RemoveShow {
+            title: "Example Show".to_string(),
+            rule: None,
+            hashes: vec!["aa".to_string()],
+            torrents: true,
+            files: true,
+            series: None,
+        },
+    );
+    let event = common::wait_job(&c, job);
+    let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+        panic!("{:?}", event.body)
+    };
+    assert_eq!(trashed.len(), 1, "{trashed:?}");
+    assert!(!unfinished.exists() && older.exists());
 }
 
 /// The words the endpoint can answer go back into the feed's search: the

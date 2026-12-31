@@ -765,22 +765,28 @@ fn plural_files(n: usize) -> String {
 }
 
 /// Takes the torrent out of the client and what it wrote to the trash. The
-/// trash targets are checked first; if they are refused the torrent stays.
+/// trash targets are checked first; if they are refused the torrent stays. A
+/// client on another machine deletes its files itself.
 async fn cancel_whole(
     services: &Services,
     client: &QbtClient,
     t: &Torrent,
 ) -> Result<String, CoreError> {
+    let name = if t.name.is_empty() {
+        "a download"
+    } else {
+        &t.name
+    };
+    if !crate::settings::files_here(&crate::settings::read(services)?) {
+        client.delete(std::slice::from_ref(&t.hash), true).await?;
+        return Ok(format!(
+            "Cancelled {name}, its files deleted on the torrent client"
+        ));
+    }
     let sources = services.store.read(library_sources)?;
     let home = std::env::home_dir();
-    let targets = trash::targets(
-        &[trash::Candidate::Torrent {
-            content: t.content_path.clone(),
-            save_path: t.save_path.clone(),
-        }],
-        &sources,
-        home.as_deref(),
-    )?;
+    let wrote = crate::wrote::candidates(client, t).await?;
+    let targets = trash::targets(&wrote, &sources, home.as_deref())?;
     client.delete(std::slice::from_ref(&t.hash), false).await?;
     let n = targets.len();
     if !targets.is_empty() {
@@ -790,15 +796,7 @@ async fn cancel_whole(
                 message: format!("trash: {e}"),
             })??;
     }
-    Ok(format!(
-        "Cancelled {}, {n} {}",
-        if t.name.is_empty() {
-            "a download"
-        } else {
-            &t.name
-        },
-        trash::WHERE
-    ))
+    Ok(format!("Cancelled {name}, {n} {}", trash::WHERE))
 }
 
 // The tick ---------------------------------------------------------------------

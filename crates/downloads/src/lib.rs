@@ -37,6 +37,7 @@ pub mod settings;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod watch;
+pub(crate) mod wrote;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2127,19 +2128,9 @@ pub fn remove_show(
             // of the trash's reach, and its own delete takes them instead.
             let here = settings::files_here(&load_settings(&owner.services).await?);
             let client_deletes_files = takes_files && takes_torrents && !here;
-            // What the torrents wrote, read before they go, and the series' folder
+            // What goes to the trash: the series' folder, and what the torrents wrote outside
+            // it, read before they go
             let mut candidates = Vec::new();
-            if takes_files && here && !hashes.is_empty() {
-                let client = qbt_client(&owner).await?;
-                for t in client.torrents().await? {
-                    if hashes.contains(&t.hash.to_ascii_lowercase()) {
-                        candidates.push(trash::Candidate::Torrent {
-                            content: t.content_path,
-                            save_path: t.save_path,
-                        });
-                    }
-                }
-            }
             let mut sources = Vec::new();
             if takes_files {
                 let (series_path, all_sources) = owner.services.store.read(|c| {
@@ -2159,6 +2150,18 @@ pub fn remove_show(
                     }
                     Ok((path, all))
                 })?;
+                if here && !hashes.is_empty() {
+                    let client = qbt_client(&owner).await?;
+                    for t in client.torrents().await? {
+                        let goes = hashes.contains(&t.hash.to_ascii_lowercase());
+                        let with_series = series_path
+                            .as_ref()
+                            .is_some_and(|p| std::path::Path::new(&t.content_path).starts_with(p));
+                        if goes && !with_series {
+                            candidates.extend(wrote::candidates(&client, &t).await?);
+                        }
+                    }
+                }
                 if let Some(path) = series_path {
                     candidates.push(trash::Candidate::Series { path });
                 }
