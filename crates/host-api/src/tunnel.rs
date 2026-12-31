@@ -29,6 +29,8 @@ pub struct Tunnel {
     connect_ms: Arc<AtomicU64>,
     closed: Arc<AtomicBool>,
     stop: watch::Sender<bool>,
+    /// Drops the listener as a phone's OS may, without a word ([`Tunnel::lose_listener`]).
+    lose: Arc<tokio::sync::Notify>,
 }
 
 impl Tunnel {
@@ -49,9 +51,15 @@ impl Tunnel {
             connect_ms: connect_ms.clone(),
         };
         let shut = closed.clone();
+        let lose = Arc::new(tokio::sync::Notify::new());
+        let lost = lose.clone();
         runtime()?.spawn(async move {
             match TcpListener::from_std(listener) {
-                Ok(listener) => door.serve(listener, stopped).await,
+                Ok(listener) => {
+                    if door.serve(listener, stopped, lost).await == Served::Lost {
+                        return;
+                    }
+                }
                 Err(e) => door
                     .seen
                     .failed(Some(Failure::Unreachable(e.kind(), e.to_string()))),
@@ -65,6 +73,7 @@ impl Tunnel {
             connect_ms,
             closed,
             stop,
+            lose,
         })
     }
 
@@ -83,15 +92,43 @@ impl Tunnel {
         &self.seen
     }
 
-    /// Whether the door still takes connections. One whose listener died, as a phone's OS
-    /// may make it while the app sleeps, never does again: open another.
+    /// Whether the door still takes connections, as far as it knows. One whose listener
+    /// died, as a phone's OS may make it while the app sleeps, never does again: open
+    /// another. A listener the OS took without a word shows only as a connection to
+    /// [`Tunnel::base`] refused; close the door then.
     pub fn is_open(&self) -> bool {
         !self.closed.load(Ordering::SeqCst)
     }
 
     /// Closes the door now, and every connection still going through it.
     pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
         let _ = self.stop.send(true);
+    }
+
+    /// Whether the door takes a connection now. One that is refused closes it. Each
+    /// connection goes on to the host, so this is for handing the door to a player, not
+    /// for every request.
+    pub fn answers(&self) -> bool {
+        if !self.is_open() {
+            return false;
+        }
+        match std::net::TcpStream::connect_timeout(&self.local, Duration::from_millis(500)) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                self.close();
+                false
+            }
+            // Slow for a moment, which a refusal never is: still there.
+            Err(_) => true,
+        }
+    }
+
+    /// Drops the listener and says nothing, as a phone's OS may while the app sleeps: the
+    /// door still counts as open, and every connection to it is refused. For tests.
+    #[doc(hidden)]
+    pub fn lose_listener(&self) {
+        self.lose.notify_one();
     }
 
     /// How long each later connection to the host may take.
@@ -119,11 +156,26 @@ struct Door {
     connect_ms: Arc<AtomicU64>,
 }
 
+/// How a door's listener stopped.
+#[derive(PartialEq)]
+enum Served {
+    /// Closed, or failed in a way the door knows of.
+    Ended,
+    /// Taken without a word ([`Tunnel::lose_listener`]).
+    Lost,
+}
+
 impl Door {
-    async fn serve(self, listener: TcpListener, mut stopped: watch::Receiver<bool>) {
+    async fn serve(
+        self,
+        listener: TcpListener,
+        mut stopped: watch::Receiver<bool>,
+        lost: Arc<tokio::sync::Notify>,
+    ) -> Served {
         loop {
             tokio::select! {
-                _ = stopped.changed() => return,
+                _ = stopped.changed() => return Served::Ended,
+                _ = lost.notified() => return Served::Lost,
                 accepted = listener.accept() => match accepted {
                     Ok((local, _)) => {
                         tokio::spawn(self.clone().carry(local, stopped.clone()));
@@ -131,7 +183,7 @@ impl Door {
                     // Out of file handles or memory for a moment: wait rather than spin.
                     Err(e) if passing(&e) => tokio::time::sleep(Duration::from_millis(50)).await,
                     // The listener itself is gone, which retrying never mends.
-                    Err(_) => return,
+                    Err(_) => return Served::Ended,
                 },
             }
         }

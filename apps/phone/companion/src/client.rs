@@ -133,18 +133,49 @@ fn pinned() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-/// Remembers that the computer at `address` paired with key `host_key`, or forgets it.
+/// The key of every computer this phone paired with, whatever address it has now. An
+/// address changed or forgotten leaves its key here, so the same computer at another
+/// address is still the one this phone paired with, and nobody else is (#1811). Kept on
+/// disk by `Store::keep_paired_key`.
+static PAIRED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+
+fn paired() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>> {
+    PAIRED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remembers that the computer at `address` paired with key `host_key`, or forgets which
+/// key that address takes. The key itself stays paired either way ([`remember_paired`]).
 pub fn pin_host_key(address: &HostAddress, host_key: Option<&str>) {
     let base = address.base_url();
     match host_key.filter(|k| !k.is_empty()) {
-        Some(k) => pinned().insert(base, k.to_ascii_lowercase()),
+        Some(k) => {
+            remember_paired(k);
+            pinned().insert(base, k.to_ascii_lowercase())
+        }
         None => pinned().remove(&base),
     };
 }
 
+/// Counts the computer whose key is `key` as one this phone paired with, at any address.
+pub fn remember_paired(key: &str) {
+    if !key.is_empty() {
+        paired().insert(key.to_ascii_lowercase());
+    }
+}
+
 /// Whether this phone paired with the computer whose key is `key`, at any address.
 fn paired_with(key: &str) -> bool {
-    pinned().values().any(|k| k.eq_ignore_ascii_case(key))
+    paired().contains(&key.to_ascii_lowercase())
+}
+
+/// Forgets `key` for this run only, as an app restart does before the store is read.
+#[cfg(test)]
+pub(crate) fn forget_paired_for_test(key: &str) {
+    paired().remove(&key.to_ascii_lowercase());
+    pinned().retain(|_, k| !k.eq_ignore_ascii_case(key));
 }
 
 /// The address an Android emulator reaches the machine it runs on at. The emulator's own
@@ -243,7 +274,19 @@ fn open_tunnel(at: SocketAddr, pin: Pin) -> Result<Tunnel, HostError> {
         .map_err(|e| HostError::Bad(tr!("client-pair-failed", why = e.to_string())))
 }
 
-/// Where a request goes, as [`HostClient::dial`] worked it out.
+/// `sent`, a request through `tunnel`. A connection refused there came from the door's own
+/// port on loopback, as the host's side of a door only ever drops: the door is gone, so it
+/// is closed and [`tunnel_to`] opens another.
+fn mark_gone<T>(tunnel: Option<&Tunnel>, sent: Result<T, ureq::Error>) -> Result<T, ureq::Error> {
+    if let (Some(tunnel), Err(ureq::Error::Io(e))) = (tunnel, &sent)
+        && e.kind() == std::io::ErrorKind::ConnectionRefused
+    {
+        tunnel.close();
+    }
+    sent
+}
+
+/// Where a request goes, as [`HostClient::dial_with`] worked it out.
 struct Dialed {
     /// What the path goes after.
     base: String,
@@ -439,14 +482,9 @@ impl HostClient {
         self.proof_to(&host, ahead, method, path)
     }
 
-    /// Where a request for `path` goes: the base, and the path with the address in it once
-    /// the host answered at one, for the proof to sign ([`reached`]). Off the tailnet the
-    /// base is the door to it ([`Tunnel`]) that takes only the key its last hello named.
-    fn dial(&self, path: &str) -> Result<Dialed, HostError> {
-        self.dial_with(self.reach()?, None, path)
-    }
-
-    /// [`Self::dial`] to `at`, through a door that takes only `key`. With None, only a
+    /// Where a request for `path` to `at` goes: the base, and the path with the address in
+    /// it once the host answered at one, for the proof to sign ([`reached`]). Off the
+    /// tailnet the base is a door to it ([`Tunnel`]) that takes only `key`. With None, only a
     /// computer this phone paired with is reached off the tailnet: the key it pinned for
     /// this address, or the one the last hello named when the phone paired with that key
     /// at another address. Any other computer is not sent a call, link or login.
@@ -547,11 +585,31 @@ impl HostClient {
 
     /// One `GET`, whatever status came back: the status and the body.
     fn fetch(&self, path: &str, limit: u64) -> Result<(u16, Vec<u8>), HostError> {
-        let d = self.dial(path)?;
-        let tunnel = d.tunnel.as_deref();
-        self.fetch_signed(&d.base, &d.path, limit, CONNECT, tunnel, || {
-            self.proof("GET", &d.path)
+        self.with_door(self.reach()?, None, path, |d| {
+            let tunnel = d.tunnel.as_deref();
+            self.fetch_signed(&d.base, &d.path, limit, CONNECT, tunnel, || {
+                self.proof("GET", &d.path)
+            })
         })
+    }
+
+    /// What `send` makes of the way [`Self::dial_with`] gives to `at`. When it failed
+    /// because the door it went through is gone ([`mark_gone`]), it is sent once more
+    /// through a new one: nothing reached the computer the first time.
+    fn with_door<T>(
+        &self,
+        at: Option<SocketAddr>,
+        key: Option<&str>,
+        path: &str,
+        send: impl Fn(&Dialed) -> Result<T, HostError>,
+    ) -> Result<T, HostError> {
+        let d = self.dial_with(at, key, path)?;
+        let sent = send(&d);
+        let gone = d.tunnel.as_ref().is_some_and(|t| !t.is_open());
+        if sent.is_err() && gone {
+            return send(&self.dial_with(at, key, path)?);
+        }
+        sent
     }
 
     /// [`Self::fetch`] of `path` as it is at `base`, which gets `connect` to take the
@@ -589,7 +647,7 @@ impl HostClient {
         // Through the door, a connection it closed because the computer could not be
         // reached looks dropped too; that is said once, not tried again.
         let unreached = || tunnel.is_some_and(|t| t.seen().failure().is_some());
-        let response = match call() {
+        let response = match mark_gone(tunnel, call()) {
             Err(e) if dropped(&e) && !unreached() => call(),
             other => other,
         };
@@ -759,24 +817,28 @@ impl HostClient {
     /// answers too, up to the two minutes a pairing lasts; true once both trusted.
     pub fn pair_answer(&self, pairing: &Pairing, trust: bool) -> Result<bool, HostError> {
         let path = api::pair_answer_query(&pairing.host_nonce, trust);
-        let d = self.dial_with(self.reach()?, Some(&pairing.host_key), &path)?;
-        let (path, url) = (d.path.clone(), format!("{}{}", d.base, d.path));
-        let mut request = self
-            .agent
-            .post(&url)
-            .config()
-            .timeout_global(Some(PAIR_ANSWER_WAITS))
-            .build();
-        // Signed to the key this pairing started with, not the pinned one: a sync
-        // meanwhile may have dropped a pin that no longer matches this computer.
-        if let Some(p) = self.proof_to(&pairing.host_key, pairing.ahead, "POST", &path) {
-            request = request.header(proof::HEADER, p);
-        }
-        let (status, body) = self
-            .answer(request.send_empty(), 64 * 1024)
-            .map_err(|e| self.through(d.tunnel.as_deref(), e))?;
-        let outcome: api::PairOutcome = self.read_answer(status, &body, &path, &pairing.host)?;
-        Ok(outcome.paired)
+        let key = Some(pairing.host_key.as_str());
+        self.with_door(self.reach()?, key, &path, |d| {
+            let (path, url) = (d.path.clone(), format!("{}{}", d.base, d.path));
+            let mut request = self
+                .agent
+                .post(&url)
+                .config()
+                .timeout_global(Some(PAIR_ANSWER_WAITS))
+                .build();
+            // Signed to the key this pairing started with, not the pinned one: a sync
+            // meanwhile may have dropped a pin that no longer matches this computer.
+            if let Some(p) = self.proof_to(&pairing.host_key, pairing.ahead, "POST", &path) {
+                request = request.header(proof::HEADER, p);
+            }
+            let tunnel = d.tunnel.as_deref();
+            let (status, body) = self
+                .answer(mark_gone(tunnel, request.send_empty()), 64 * 1024)
+                .map_err(|e| self.through(tunnel, e))?;
+            let outcome: api::PairOutcome =
+                self.read_answer(status, &body, &path, &pairing.host)?;
+            Ok(outcome.paired)
+        })
     }
 
     /// `POST`s `path` with an empty body and the proof `sign` makes for it as it is sent,
@@ -790,17 +852,19 @@ impl HostClient {
         host: &str,
         sign: impl Fn(&str) -> Option<String>,
     ) -> Result<T, HostError> {
-        let d = self.dial_with(self.reach()?, key, path)?;
-        let path = d.path.as_str();
-        let url = format!("{}{path}", d.base);
-        let mut request = self.agent.post(&url);
-        if let Some(p) = sign(path) {
-            request = request.header(proof::HEADER, p);
-        }
-        let (status, body) = self
-            .answer(request.send_empty(), 64 * 1024)
-            .map_err(|e| self.through(d.tunnel.as_deref(), e))?;
-        self.read_answer(status, &body, path, host)
+        self.with_door(self.reach()?, key, path, |d| {
+            let path = d.path.as_str();
+            let url = format!("{}{path}", d.base);
+            let mut request = self.agent.post(&url);
+            if let Some(p) = sign(path) {
+                request = request.header(proof::HEADER, p);
+            }
+            let tunnel = d.tunnel.as_deref();
+            let (status, body) = self
+                .answer(mark_gone(tunnel, request.send_empty()), 64 * 1024)
+                .map_err(|e| self.through(tunnel, e))?;
+            self.read_answer(status, &body, path, host)
+        })
     }
 
     fn read_answer<T: serde::de::DeserializeOwned>(
@@ -883,10 +947,11 @@ impl HostClient {
     fn hello_signed(&self, host_key: &str, ahead: i64) -> Result<Hello, HostError> {
         let at = reached().get(&self.address.base_url()).copied();
         let nonce = at.map(|at| self.hello_nonce(at)).transpose()?.flatten();
-        let d = self.dial_with(at, Some(host_key), &hello_path(nonce.as_deref()))?;
-        let tunnel = d.tunnel.as_deref();
-        self.hello_at(&d.base, &d.path, nonce.as_deref(), CONNECT, tunnel, || {
-            self.proof_to(host_key, ahead, "GET", &d.path)
+        self.with_door(at, Some(host_key), &hello_path(nonce.as_deref()), |d| {
+            let tunnel = d.tunnel.as_deref();
+            self.hello_at(&d.base, &d.path, nonce.as_deref(), CONNECT, tunnel, || {
+                self.proof_to(host_key, ahead, "GET", &d.path)
+            })
         })
     }
 
@@ -1019,16 +1084,26 @@ impl HostClient {
             // Where the hello was answered, which may not be the first address the name
             // has.
             return match at {
-                Some(at) if self.sealed(at) => Ok(self.dial("")?.base),
+                Some(at) if self.sealed(at) => self.live_door(at),
                 Some(at) => Ok(base_of(at)),
                 None => self.lookup().map(base_of),
             };
         }
         // Asked for at the address the player will use, so it is bound to the source
-        // address the phone uses for it.
-        let base = self.dial("")?.base;
+        // address the phone uses for it. The ticket goes through the door first, so a
+        // door found gone on the way is replaced before the player is given one.
         let ticket = self.ticket(file)?;
+        let base = self.dial_with(at, None, "")?.base;
         Ok(format!("{base}{}", api::ticket_base(&ticket.token)))
+    }
+
+    /// The base of a door to `at` that takes a connection now, for a player.
+    fn live_door(&self, at: SocketAddr) -> Result<String, HostError> {
+        let d = self.dial_with(Some(at), None, "")?;
+        match d.tunnel {
+            Some(tunnel) if !tunnel.answers() => Ok(self.dial_with(Some(at), None, "")?.base),
+            _ => Ok(d.base),
+        }
     }
 
     /// A ticket for `file`'s routes, asked for with a signed request (#558).
@@ -1062,18 +1137,20 @@ impl HostClient {
                 host = self.address.host.as_str()
             )));
         }
-        let d = self.dial_with(at, None, path)?;
-        let path = &proof::with_body(&d.path, body);
-        let url = format!("{}{path}", d.base);
-        let mut request = self
-            .agent
-            .post(&url)
-            .header("content-type", "application/json");
-        if let Some(p) = self.proof("POST", path) {
-            request = request.header(proof::HEADER, p);
-        }
-        self.answer(request.send(body), 4 * 1024 * 1024)
-            .map_err(|e| self.through(d.tunnel.as_deref(), e))
+        self.with_door(at, None, path, |d| {
+            let path = &proof::with_body(&d.path, body);
+            let url = format!("{}{path}", d.base);
+            let mut request = self
+                .agent
+                .post(&url)
+                .header("content-type", "application/json");
+            if let Some(p) = self.proof("POST", path) {
+                request = request.header(proof::HEADER, p);
+            }
+            let tunnel = d.tunnel.as_deref();
+            self.answer(mark_gone(tunnel, request.send(body)), 4 * 1024 * 1024)
+                .map_err(|e| self.through(tunnel, e))
+        })
     }
 
     /// The other Anibeams the host sees on the tailnet.
@@ -1864,6 +1941,111 @@ mod sealed_tests {
         let again = tunnel_to(at, &host.public()).unwrap();
         assert!(again.is_open());
         assert_ne!(again.base(), first.base());
+    }
+
+    /// Waits until a connection to `base`, a door's, is refused.
+    fn refused(base: &str) {
+        let local: SocketAddr = base.trim_start_matches("http://").parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while std::net::TcpStream::connect(local).is_ok() && Instant::now() < until {
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn a_door_the_os_took_without_a_word_is_opened_again_and_never_handed_to_a_player() {
+        let host = DeviceKey::from_seed([16; 32]);
+        let ticket = serde_json::json!({ "token": "cd", "file": 7, "idle_for": 600 }).to_string();
+        let answers = vec![hello(&host.public()), "{}".into(), ticket];
+        let (address, seen) = sealed_host(host.clone(), answers);
+        let at: SocketAddr = address.base_url()[7..].parse().unwrap();
+        pin_host_key(&address, Some(&host.public()));
+        let client = HostClient::new(agent(), address)
+            .with_key(DeviceKey::from_seed([7; 32]))
+            .sealing_loopback();
+        client.hello().unwrap();
+        seen.recv().unwrap();
+        // The app slept, and its door's port is gone while the door still counts as open.
+        let first = tunnel_to(at, &host.public()).unwrap();
+        first.lose_listener();
+        refused(&first.base());
+        assert!(first.is_open());
+        client.get_bytes("/api/v1/posters/3").unwrap();
+        assert!(seen.recv().unwrap().0.starts_with("GET "));
+        let second = tunnel_to(at, &host.public()).unwrap();
+        assert_ne!(second.base(), first.base(), "a new door");
+        // Once more, then a player asks: it gets the door that works.
+        second.lose_listener();
+        refused(&second.base());
+        let base = client.stream_base(7).unwrap();
+        assert!(seen.recv().unwrap().0.starts_with("POST "));
+        let live = tunnel_to(at, &host.public()).unwrap();
+        assert_eq!(base, format!("{}/t/cd", live.base()));
+        assert_ne!(live.base(), second.base());
+        assert!(live.answers());
+    }
+
+    #[test]
+    fn a_player_without_a_ticket_is_never_handed_a_door_that_is_gone() {
+        let host = DeviceKey::from_seed([17; 32]);
+        let mut said: serde_json::Value = serde_json::from_str(&hello(&host.public())).unwrap();
+        said["tickets"] = false.into();
+        let (address, seen) = sealed_host(host.clone(), vec![said.to_string()]);
+        let at: SocketAddr = address.base_url()[7..].parse().unwrap();
+        pin_host_key(&address, Some(&host.public()));
+        let client = HostClient::new(agent(), address).sealing_loopback();
+        client.hello().unwrap();
+        seen.recv().unwrap();
+        let first = tunnel_to(at, &host.public()).unwrap();
+        first.lose_listener();
+        refused(&first.base());
+        let base = client.stream_base(7).unwrap();
+        assert_ne!(base, first.base());
+        assert_eq!(base, tunnel_to(at, &host.public()).unwrap().base());
+    }
+
+    #[test]
+    fn a_computer_paired_at_one_address_works_at_another_after_a_restart_and_nobody_else_does() {
+        use crate::store::Store;
+        let host = DeviceKey::from_seed([18; 32]);
+        let dir = std::env::temp_dir().join(format!("anibeam-paired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir).unwrap();
+        let old = HostAddress::parse("desk.example:8790").unwrap();
+        store.save_host(&old).unwrap();
+        assert!(store.keep_host_key(&old, &host.public()).unwrap());
+        // The computer's address is forgotten, then saved anew where it answers now.
+        let answers = vec![generous(&host.public()), "{}".into()];
+        let (address, seen) = sealed_host(host.clone(), answers);
+        pin_host_key(&old, None);
+        store.forget_host().unwrap();
+        store.save_host(&address).unwrap();
+        assert_eq!(store.settings().host_key, "", "the new address took no key");
+        // The app restarts: nothing paired is left in memory, and the store is read again.
+        forget_paired_for_test(&host.public());
+        Store::open(&dir).unwrap().pin_saved_host();
+        let client = HostClient::new(agent(), address)
+            .with_key(DeviceKey::from_seed([7; 32]))
+            .sealing_loopback();
+        let said = client.hello().unwrap();
+        seen.recv().unwrap();
+        assert!(said.features.iter().any(|f| f == api::FEATURE_DOWNLOADS));
+        let (status, _) = client.post(api::CALL, CALL).unwrap();
+        assert_eq!(status, 200);
+        assert!(asked_again(&seen).is_some_and(|line| line.starts_with("POST ")));
+        // Another computer at an address of its own is still nobody this phone paired with.
+        let other = DeviceKey::from_seed([19; 32]);
+        let (elsewhere, seen) = sealed_host(other.clone(), vec![generous(&other.public())]);
+        let client = HostClient::new(agent(), elsewhere)
+            .with_key(DeviceKey::from_seed([7; 32]))
+            .sealing_loopback();
+        client.hello().unwrap();
+        seen.recv().unwrap();
+        assert_eq!(
+            client.post(api::CALL, CALL).unwrap_err(),
+            HostError::Bad(tr!("core-host-pair-first"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! <dir>/settings.json        the host address
+//! <dir>/paired-keys.json     the key of every computer this phone paired with
 //! <dir>/cache.json           the last snapshot, and when and from where it came
 //! <dir>/anilist.json         airing times AniList gave while the host was away
 //! <dir>/posters/<id>         one series' poster as the host sent it
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::address::HostAddress;
 use crate::anilist::Schedule;
 use crate::api::Snapshot;
-use crate::client::pin_host_key;
+use crate::client::{pin_host_key, remember_paired};
 
 /// The last snapshot and where it came from.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -81,6 +82,9 @@ pub struct Store {
 /// screen saves the address and a pairing thread saves the key (#1820), each through a
 /// `Store` of its own.
 static SETTINGS: Mutex<()> = Mutex::new(());
+
+/// Held while paired-keys.json is read, changed and written.
+static PAIRED_KEYS: Mutex<()> = Mutex::new(());
 
 fn settings_turn() -> MutexGuard<'static, ()> {
     SETTINGS.lock().unwrap_or_else(PoisonError::into_inner)
@@ -161,9 +165,11 @@ impl Store {
         self.write_json("settings.json", &Settings::default())
     }
 
-    /// Keeps the key of the computer at `address`, which this phone just paired with.
-    /// False, with nothing written, when another computer is the saved one by now.
+    /// Keeps the key of the computer at `address`, which this phone just paired with. The
+    /// key counts as paired at any address ([`Self::keep_paired_key`]); the saved address
+    /// takes it only while that computer is the saved one, and false says it is not.
     pub fn keep_host_key(&self, address: &HostAddress, host_key: &str) -> std::io::Result<bool> {
+        self.keep_paired_key(host_key)?;
         let _turn = settings_turn();
         let mut settings = self.settings();
         if settings.address != address.display() {
@@ -175,13 +181,51 @@ impl Store {
         Ok(true)
     }
 
-    /// Makes the saved computer keep the key this phone paired with, from the start.
+    /// Makes the saved computer keep the key this phone paired with, from the start, and
+    /// every computer this phone paired with count as paired at whatever address it has.
     pub fn pin_saved_host(&self) {
-        let _turn = settings_turn();
-        let settings = self.settings();
+        let settings = {
+            let _turn = settings_turn();
+            self.settings()
+        };
         if let Some(address) = settings.host() {
             pin_host_key(&address, Some(&settings.host_key));
         }
+        // A key saved before paired-keys.json existed joins it here.
+        self.remember_paired_keys([settings.host_key.as_str()]);
+    }
+
+    /// Keeps `key` among the computers this phone paired with: on disk, and for this run.
+    pub fn keep_paired_key(&self, key: &str) -> std::io::Result<()> {
+        let key = key.to_ascii_lowercase();
+        if key.is_empty() {
+            return Ok(());
+        }
+        remember_paired(&key);
+        let _turn = PAIRED_KEYS.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut keys = self.paired_keys();
+        if !keys.contains(&key) {
+            keys.push(key);
+            self.write_json("paired-keys.json", &keys)?;
+        }
+        Ok(())
+    }
+
+    /// Counts every computer this phone paired with as paired, as the app starts, along
+    /// with `also`, keys kept elsewhere before paired-keys.json existed, which join it.
+    pub fn remember_paired_keys<'a>(&self, also: impl IntoIterator<Item = &'a str>) {
+        for key in self.paired_keys() {
+            remember_paired(&key);
+        }
+        for key in also {
+            // Counted for this run even when the write fails, and tried again next start.
+            let _ = self.keep_paired_key(key);
+        }
+    }
+
+    /// What paired-keys.json holds.
+    fn paired_keys(&self) -> Vec<String> {
+        self.read_json("paired-keys.json").unwrap_or_default()
     }
 
     pub fn cache(&self) -> Option<Cache> {
