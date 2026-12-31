@@ -9,7 +9,7 @@
 //! it off, only the old torrent stays in it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -17,11 +17,11 @@ use tokio::sync::Notify;
 
 use crate::Downloads;
 use crate::qbt::QbtClient;
-use crate::replace::{self, Elsewhere, Followup, Replacement};
+use crate::replace::{self, BIND_SLACK_SECS, Elsewhere, Followup, Replacement};
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
-use anibeam_foundation::time::now_secs;
+use anibeam_foundation::time::{now_secs, to_secs};
 use anibeam_library::{Library, scan};
 
 /// How long a new file has to hold still before it counts as whole, and how long after the
@@ -44,6 +44,8 @@ pub(crate) struct Arrivals {
     looking: AtomicBool,
     woken: Arc<Notify>,
     quiet: Mutex<Duration>,
+    /// When the whole library was last walked, as far as this knows.
+    walked: AtomicI64,
 }
 
 impl Default for Arrivals {
@@ -53,6 +55,7 @@ impl Default for Arrivals {
             looking: AtomicBool::new(false),
             woken: Arc::default(),
             quiet: Mutex::new(QUIET),
+            walked: AtomicI64::new(0),
         }
     }
 }
@@ -66,6 +69,13 @@ impl Downloads {
     pub fn settle_arrivals_in(&self, quiet: Duration) {
         *recover(&self.arrivals.quiet) = quiet;
     }
+}
+
+/// `look`, right after the scan at launch.
+pub fn resume(downloads: &Arc<Downloads>) {
+    let walked = &downloads.arrivals.walked;
+    walked.store(now_secs(), Ordering::SeqCst);
+    look(downloads);
 }
 
 /// Looks now, and goes on for as long as a replacement waits for its file.
@@ -166,69 +176,60 @@ struct Found {
     shared: bool,
 }
 
+impl Found {
+    fn client_id(&self) -> Option<&String> {
+        self.entry.elsewhere.as_ref().map(|e| &e.client_id)
+    }
+}
+
 #[derive(Default)]
 struct Looks {
     seen: Seen,
-    /// The last finish a scan was made for.
-    scanned: i64,
-    /// Each series and time to tell of it that a scan was made for.
-    called: HashSet<(u64, i64)>,
 }
 
 impl Looks {
     /// One look. How long until the next, or None when nothing waits.
     async fn step(&mut self, downloads: &Arc<Downloads>) -> Option<Duration> {
         let quiet = *recover(&downloads.arrivals.quiet);
-        let settle = quiet.as_secs() as i64;
+        let settle = quiet.as_secs().max(1) as i64;
+        let walked = &downloads.arrivals.walked;
+        // A scan is due a while after the last finish, and before anyone is told
+        let scans = |waiting: &[(u64, Elsewhere)]| {
+            let still = waiting.iter().filter(|(_, e)| !e.told && !e.loading);
+            let rested = still.map(|(_, e)| e.at + settle).max();
+            let walked = walked.load(Ordering::SeqCst);
+            let all = tell_at(waiting).into_values().chain(rested);
+            all.filter(|at| *at > walked).min()
+        };
         let before = waiting(&downloads.services);
         let now = now_secs();
-        let newest = before
-            .iter()
-            .filter(|(_, e)| !e.told)
-            .map(|(_, e)| e.at)
-            .max();
-        let due: BTreeMap<u64, i64> = tell_at(&before)
-            .into_iter()
-            .filter(|(_, at)| *at <= now)
-            .collect();
-        let rested = newest.filter(|at| *at > self.scanned && now - at >= settle);
-        let called = self.called.len();
-        self.called.extend(due.clone());
-        if rested.is_some() || self.called.len() > called {
+        if scans(&before).is_some_and(|at| at <= now) {
+            walked.store(now, Ordering::SeqCst);
             scan_library(downloads).await;
-            self.scanned = rested.unwrap_or(self.scanned);
         }
         let again = if before.is_empty() {
             None
         } else {
-            self.pass(downloads, &due, quiet).await
+            self.pass(downloads, &tell_at(&before), now, quiet).await
         };
 
         let after = waiting(&downloads.services);
         if after.is_empty() {
             self.seen.0.clear();
-            self.called.clear();
             return None;
         }
         let now = now_secs();
-        let scan_at = after
-            .iter()
-            .filter(|(_, e)| !e.told && e.at > self.scanned)
-            .map(|(_, e)| e.at + settle)
-            .max();
-        let tell = tell_at(&after).into_iter();
-        let tell = tell.filter(|t| !self.called.contains(t)).map(|(_, at)| at);
-        let next = tell.chain(scan_at).min();
-        let wait = next.map(|at| Duration::from_secs((at - now).max(0) as u64).max(quiet));
+        let wait = scans(&after).map(|at| Duration::from_secs((at - now).max(0) as u64).max(quiet));
         [again, wait].into_iter().flatten().min()
     }
 
-    /// Replaces what has arrived and settled, and tells the person of the series in `due`
-    /// what has not. How long until a file that is here is worth another look.
+    /// Replaces what has arrived and settled, and tells the person of the series that are due
+    /// at `now` what has not. How long until a file that is here is worth another look.
     async fn pass(
         &mut self,
         downloads: &Arc<Downloads>,
-        due: &BTreeMap<u64, i64>,
+        tell: &BTreeMap<u64, i64>,
+        now: i64,
         quiet: Duration,
     ) -> Option<Duration> {
         let services: &Services = &downloads.services;
@@ -243,7 +244,7 @@ impl Looks {
         // The client's paths are this machine's only when its new file is at the very path
         // the library lists; otherwise no old torrent is looked for by path
         let client = if found.values().any(|f| f.shared) {
-            reach(downloads).await
+            reach(downloads, &found).await
         } else {
             None
         };
@@ -280,10 +281,11 @@ impl Looks {
                     continue;
                 }
                 if !here.whole.is_empty() && here.there {
-                    let carriers = client.as_ref().filter(|_| here.shared);
+                    let its = |id: &String| here.shared && here.client_id() == Some(id);
+                    let carriers = client.as_ref().filter(|(id, ..)| its(id));
                     replace::replace_or_say(
                         services,
-                        carriers.map(|(c, t)| (&**c, t.as_slice())),
+                        carriers.map(|(_, c, t)| (&**c, t.as_slice())),
                         &entry,
                         &here.whole,
                         &new_hashes,
@@ -300,8 +302,10 @@ impl Looks {
                     }
                     continue;
                 }
-                if let Some(there) = entry.elsewhere.as_mut().filter(|e| !e.told)
-                    && due.contains_key(&series)
+                let due = tell.get(&series).is_some_and(|at| *at <= now);
+                let late = |e: &Elsewhere| !e.told && !e.loading && e.at + TELL_AFTER_SECS <= now;
+                if let Some(there) = entry.elsewhere.as_mut().filter(|e| late(e))
+                    && due
                     && !here.changing
                 {
                     there.told = true;
@@ -411,15 +415,21 @@ impl Seen {
     }
 }
 
-/// The client on the other machine and its torrents, when it answers.
-async fn reach(downloads: &Arc<Downloads>) -> Option<(Arc<QbtClient>, Vec<Torrent>)> {
+/// The client on the other machine and its torrents, when it answers. The one in use, which
+/// may not be the one whose paths were found here.
+async fn reach(
+    downloads: &Arc<Downloads>,
+    found: &HashMap<(u64, u32), Found>,
+) -> Option<(String, Arc<QbtClient>, Vec<Torrent>)> {
     let settings = crate::settings::read(&downloads.services).ok()?;
-    if crate::settings::files_here(&settings) {
+    let id = settings.active_client.clone();
+    let its = |f: &Found| f.shared && f.client_id() == Some(&id);
+    if crate::settings::files_here(&settings) || !found.values().any(its) {
         return None;
     }
     let client = crate::qbt_client(downloads).await.ok()?;
     let torrents = client.torrents().await.ok()?;
-    Some((client, torrents))
+    Some((id, client, torrents))
 }
 
 /// Whether no other program can still write to the file. Windows gives a copy its full
@@ -486,17 +496,15 @@ fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, C
 }
 
 /// The files of `listed` with the new one's exact size on disk. One that was here before the
-/// new one was done is it only at the new one's own path, or when it was written since
-/// `asked_at`: the same release got again has the size of the damaged one, and another
-/// folder can hold it too. The writer's clock may be behind this one.
+/// new one was done is it only at the new one's own path, or when it was written since: the
+/// same release got again has the size of the damaged one, and another folder can hold it
+/// too, which `asked_at` tells apart with room for a writer's clock that is behind.
 fn arrived(
     entry: &Replacement,
     there: &Elsewhere,
     listed: &[String],
     asked_at: i64,
 ) -> Vec<(String, Stamp)> {
-    let asked_at = (asked_at - replace::BIND_SLACK_SECS).max(0) as u64;
-    let asked_at = SystemTime::UNIX_EPOCH + Duration::from_secs(asked_at);
     let mut out = Vec::new();
     for path in listed {
         let Ok(meta) = std::fs::metadata(path) else {
@@ -506,9 +514,15 @@ fn arrived(
             continue;
         }
         let modified = meta.modified().ok();
-        let was_here = (entry.old.contains(path) || there.others.contains(path))
-            && !replace::same_file(path, &there.path)
-            && modified.is_none_or(|m| m < asked_at);
+        let at = modified.map(to_secs);
+        let before = if let Some(was) = entry.modified.get(path) {
+            at.is_none_or(|at| at == *was)
+        } else if entry.old.contains(path) {
+            at.is_none_or(|at| at < asked_at)
+        } else {
+            there.others.contains(path) && at.is_none_or(|at| at < asked_at - BIND_SLACK_SECS)
+        };
+        let was_here = before && !replace::same_file(path, &there.path);
         if !was_here {
             out.push((path.clone(), (meta.len(), modified)));
         }
@@ -689,6 +703,7 @@ mod tests {
         Replacement {
             episode,
             old,
+            modified: BTreeMap::new(),
             elsewhere: Some(Elsewhere {
                 path: format!("/srv/TV/Example Show - {episode:02}.mkv"),
                 size: NEW as u64,
@@ -807,6 +822,28 @@ mod tests {
         rig.teams.shutdown();
     }
 
+    /// Another download of the show is due, and one still loads.
+    #[test]
+    fn an_episode_of_a_torrent_that_still_loads_is_not_called_missing() {
+        let rig = Rig::open();
+        rig.finished(&[2, 3], now_secs() - TELL_AFTER_SECS);
+        let store = &rig.teams.services.store;
+        let mut all = replace::load(&rig.teams.services).unwrap();
+        all[1].replace[0].elsewhere.as_mut().unwrap().loading = true;
+        store
+            .write(move |c| settings::set(c, replace::FOLLOWUPS, &all))
+            .unwrap();
+        look(&rig.teams.downloads);
+        assert!(within(|| !rig.said().is_empty()));
+        // Said a moment before it is saved
+        let told = || {
+            let all = waiting(&rig.teams.services);
+            all.iter().map(|(_, e)| e.told).collect::<Vec<_>>()
+        };
+        assert!(within(|| told() == [true, false]), "{:?}", told());
+        rig.teams.shutdown();
+    }
+
     #[test]
     fn a_show_is_told_of_an_hour_after_its_last_file() {
         let there = |at, told| {
@@ -855,7 +892,7 @@ mod tests {
     fn a_new_file_is_listed_whole_and_not_the_one_it_replaces() {
         let rig = Rig::open();
         let old = rig.old(2);
-        let asked = now_secs() + replace::BIND_SLACK_SECS + 60;
+        let asked = now_secs() + BIND_SLACK_SECS + 60;
         let listed = |size: usize| {
             let path = rig.old(2);
             let store = &rig.teams.services.store;
@@ -886,6 +923,12 @@ mod tests {
             std::slice::from_ref(&old),
             "written over since"
         );
+        let mut again = same();
+        let at = std::fs::metadata(&old).unwrap().modified().map(to_secs);
+        again.modified = BTreeMap::from([(old.clone(), at.unwrap())]);
+        assert!(found(again.clone(), 0).is_empty(), "by its own time");
+        *again.modified.get_mut(&old).unwrap() -= 1;
+        assert_eq!(found(again, asked), std::slice::from_ref(&old));
         let mut shared = same();
         // As a client on Windows and the library can spell one path two ways
         shared.elsewhere.as_mut().unwrap().path = old.replace("/lib/", "/lib//");
