@@ -874,6 +874,7 @@ mod tests {
             code: labels::episode_code(None, number),
             title: None,
             watched: false,
+            finished: false,
             aired_at: None,
             versions: Vec::new(),
             resume: None,
