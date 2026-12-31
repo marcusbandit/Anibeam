@@ -905,6 +905,7 @@ core-library-source-back = 文件夹 { $folder } 已恢复。
 core-library-source-unavailable = 文件夹 { $folder } 不可用。请检查所在磁盘是否已连接。
 core-library-source-unreadable = 无法读取文件夹 { $folder }。请检查所在磁盘是否已连接。
 core-library-source-looks-empty = 文件夹 { $folder } 看起来是空的，你的番剧保持不变。
+core-library-source-other-folder = 文件夹 { $folder } 存在，但里面没有你的番剧，所以没有做任何更改。请检查是否连接了正确的磁盘，或扫描媒体库以使用里面现有的内容。
 core-library-source-reconcile-failed = 无法更新 { $folder } 中的番剧。
 core-library-scan-done =
     已检查文件夹：{ $added ->

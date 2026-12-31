@@ -5,10 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::frames::Frames;
+use crate::mounts;
 use crate::reads::KeptLoad;
 use crate::scan::{self, LibraryState, ScanScope};
 use crate::watcher::{self, Trigger, Watcher};
-use anibeam_contract::{CoreError, SeriesCard, SeriesDetail};
+use anibeam_contract::{CoreError, EventBody, SeriesCard, SeriesDetail, Stage};
 use anibeam_foundation::above::Above;
 use anibeam_foundation::events::Signal;
 use anibeam_foundation::services::Services;
@@ -60,6 +61,9 @@ pub struct Library {
     /// The core's own shut-down flag, so a watcher trigger that lands while
     /// the core is going away starts nothing.
     closed: Arc<AtomicBool>,
+    /// Held while a trigger starts its scan, so that shutting down can wait for
+    /// one that had already looked at `closed`.
+    dispatch: Mutex<()>,
     /// Off unless a shell turns it on: the whole-library load is kept for
     /// the rest of its state generation (`library::reads`). Off by default
     /// because a test that writes rows behind the core's back emits no
@@ -86,6 +90,7 @@ impl Library {
             state: LibraryState::default(),
             watcher: Mutex::new(None),
             closed,
+            dispatch: Mutex::default(),
             snapshot_cache: AtomicBool::new(false),
             kept_load: Mutex::new(None),
             incoming: Above::default(),
@@ -104,10 +109,12 @@ impl Library {
         *self.watcher() = Some(Arc::new(watcher));
     }
 
-    /// Takes the watcher out of its slot and stops it. Taken out of the mutex
-    /// before it is stopped: the debouncer's thread dispatches into this
-    /// team, so it has to be gone before the runtime and the store are.
+    /// Takes the watcher out of its slot and stops it, once `closed` is set.
+    /// Taken out of the mutex before it is stopped: its threads dispatch into
+    /// this team, and not all of them are waited for. Whatever they still say
+    /// after this starts nothing.
     pub fn stop_watcher(&self) {
+        drop(recover(&self.dispatch));
         let watcher = self.watcher().take();
         if let Some(watcher) = watcher {
             watcher.stop();
@@ -130,7 +137,15 @@ impl Library {
         let placed = watcher.place(path, false);
         let watched = watcher.watch(path);
         self.unwatch_removed(&watcher, path);
-        watched.and(placed.map(|_| ()))
+        // The source itself is watched all the same, so not a thing to act on.
+        if let Err(e) = placed {
+            self.services.bus.debug(
+                Stage::Library,
+                format!("cannot watch the folders above {path}: {e}"),
+                EventBody::Notice,
+            );
+        }
+        watched
     }
 
     /// A source's folder is not there: watch for its return. Called by the
@@ -149,11 +164,79 @@ impl Library {
         Ok(())
     }
 
+    /// A source's folder is there and cannot be read. On a network share that
+    /// may be the server, and nothing says when that answers again.
+    pub(crate) fn await_share(&self, path: &str) {
+        if let Some(watcher) = self.watcher().clone() {
+            let source = std::path::PathBuf::from(path);
+            watcher.await_share(path, true, move || mounts::readable(&source));
+        }
+    }
+
+    /// A source's folder can be read and its shows are not in it: on a network
+    /// share, wait until they are.
+    pub(crate) fn await_shows(self: &Arc<Self>, path: &str, source: u64) {
+        if let Some(watcher) = self.watcher().clone() {
+            let library = Arc::downgrade(self);
+            let root = path.to_string();
+            let back = move || scan::shows_are_back(&library, source, &root);
+            watcher.await_share(path, true, back);
+        }
+    }
+
+    /// The same for a source where some of it failed to read and nothing else
+    /// is there.
+    pub(crate) fn await_a_video(self: &Arc<Self>, path: &str) {
+        if let Some(watcher) = self.watcher().clone() {
+            let library = Arc::downgrade(self);
+            let root = path.to_string();
+            let back = move || scan::gives_a_video(&library, &root);
+            watcher.await_share(path, true, back);
+        }
+    }
+
+    /// The same for the folders `inside` a source that it was read without.
+    pub(crate) fn await_inside(self: &Arc<Self>, path: &str, source: u64, inside: Vec<String>) {
+        if let Some(watcher) = self.watcher().clone() {
+            let library = Arc::downgrade(self);
+            let looked = inside.clone();
+            let back = move || {
+                let mut inside = looked.iter();
+                inside.any(|at| scan::shows_are_back(&library, source, at))
+            };
+            watcher.await_inside(path, &inside, back);
+        }
+    }
+
+    /// Whether a source is looked for now and then, on a network share.
+    pub(crate) fn awaits(&self, path: &str) -> bool {
+        self.watcher().as_ref().is_some_and(|w| w.awaits(path))
+    }
+
     /// Whether the folder at a source's path came or went since a scan last
-    /// asked.
-    pub(crate) fn take_doubt(&self, path: &str) -> bool {
-        let watcher = self.watcher().clone();
-        watcher.is_some_and(|w| w.take_doubt(path))
+    /// read it: see `Watcher::doubt`.
+    pub(crate) fn doubt(&self, path: &str) -> Option<u64> {
+        self.watcher().as_ref()?.doubt(path)
+    }
+
+    /// The folders inside a source where a drive came or went since a scan last
+    /// read them, each with its doubt.
+    pub(crate) fn doubts_inside(&self, source: &str) -> Vec<(String, u64)> {
+        let watcher = self.watcher();
+        watcher
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.doubts_inside(source))
+    }
+
+    /// Whether a doubt is only about what a container or the system mounted.
+    pub(crate) fn is_scratch(&self, path: &str) -> bool {
+        self.watcher().as_ref().is_some_and(|w| w.is_scratch(path))
+    }
+
+    pub(crate) fn settle_doubt(&self, path: &str, doubt: u64) {
+        if let Some(watcher) = self.watcher().as_ref() {
+            watcher.settle_doubt(path, doubt);
+        }
     }
 
     pub(crate) fn distrust(&self, path: &str) {
@@ -188,14 +271,20 @@ impl Library {
     /// a lock and a spawn. Everything that touches the disk happens in the
     /// job that comes out of it.
     pub(crate) fn on_watch_triggers(self: &Arc<Self>, triggers: Vec<Trigger>) {
+        let _dispatch = recover(&self.dispatch);
         if self.closed.load(Ordering::SeqCst) {
             return;
         }
         let mut paths: Vec<String> = Vec::new();
-        let mut rescan = false;
         for trigger in triggers {
             match trigger {
-                Trigger::Rescan => rescan = true,
+                // Each source by its path rather than a full scan, which is
+                // what a person asks for and takes whatever folder is there.
+                Trigger::Rescan => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        paths.extend(watcher.sources());
+                    }
+                }
                 // A file speaks for the folder it is in: that is the series
                 // the reconcile has to look at, whether the file arrived or
                 // went away.
@@ -209,22 +298,41 @@ impl Library {
                     }
                     paths.push(p);
                 }
+                Trigger::Mounted { source, at } => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.moved_inside(&source, &at);
+                    }
+                    paths.push(at);
+                }
+                // Nothing to read: only that what is there now is not it.
+                Trigger::Unmounted { source, at } => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.moved_inside(&source, &at);
+                    }
+                }
+                Trigger::Woken { source, at } => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.owe_inner(&source, at);
+                        // Something may be saving an episode there right now.
+                        let watcher = watcher.clone();
+                        let watch = move || watcher.watch_owed(&source);
+                        self.services.handle.spawn_blocking(watch);
+                    }
+                }
+                Trigger::Scratch(at) => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.raise_scratch(&at);
+                    }
+                }
                 // Comes back through here as an Ingest once it is written.
                 Trigger::Settling(p) => self.settle_file(p),
             }
         }
-        if paths.is_empty() && !rescan {
+        if paths.is_empty() {
             return;
         }
         self.state.push_pending(paths);
-        // A full scan covers every queued path, so the job takes them off
-        // the queue itself rather than being asked for them twice.
-        let scope = if rescan {
-            ScanScope::All
-        } else {
-            ScanScope::Paths(Vec::new())
-        };
-        scan::start(self, scope);
+        scan::start(self, ScanScope::Paths(Vec::new()));
     }
 
     /// Waits, on the runtime, for a file a backend without close-write
