@@ -45,6 +45,14 @@ pub const JIKAN_OWED: &str = "jikan_owed";
 /// The marks a tracker could not be told of (#2082), sent when it answers again
 /// (`trackers::owed`). Per machine, like the accounts they go to.
 pub const TRACKER_OWED: &str = "tracker_owed";
+/// `true` once a launch has signed the owner out of a MyAnimeList account that
+/// used 2.5.0's app id (#1416), until they close the notice about it, sign in
+/// again or sign out on purpose. Per machine.
+pub const MAL_SIGN_IN_AGAIN: &str = "mal_sign_in_again";
+/// The names of the secrets that belonged to that account and may still be
+/// stored (`trackers::accounts`): never read, and deleted at launch. A JSON
+/// list, per machine.
+pub const MAL_RETIRED_SECRETS: &str = "mal_retired_secrets";
 
 pub fn get<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>, CoreError> {
     let raw: Option<String> = conn

@@ -392,9 +392,7 @@ fn account(
     };
     let hint = row.secret_store;
     let secrets = services.secrets();
-    let read = |key: String| -> Result<Option<String>, CoreError> {
-        Ok(secrets.get(&key, hint)?.map(|(value, _)| value))
-    };
+    let read = |key: String| accounts::read_secret(&services.store, secrets, &key, hint);
     Ok(Some(Account {
         user_id: row.user_id,
         username: row.username.clone(),

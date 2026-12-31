@@ -232,6 +232,11 @@ pub enum Call {
     SetMainTracker {
         tracker: Tracker,
     },
+    /// The line a launch left for the owner about their tracker accounts
+    /// (#1416). Reading it does not clear it. Replies `TrackerNotice`.
+    GetTrackerNotice,
+    /// The user closed that notice.
+    DismissTrackerNotice,
     MarkEpisode {
         series: u64,
         episode: f64,
@@ -1179,6 +1184,8 @@ impl Call {
             Call::DisconnectTracker { .. } => "DisconnectTracker",
             Call::HandOverTracker { .. } => "HandOverTracker",
             Call::SetMainTracker { .. } => "SetMainTracker",
+            Call::GetTrackerNotice => "GetTrackerNotice",
+            Call::DismissTrackerNotice => "DismissTrackerNotice",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",
             Call::SetScore { .. } => "SetScore",
@@ -1432,6 +1439,10 @@ pub enum Reply {
     },
     Trackers {
         state: TrackerState,
+    },
+    /// In the user's language; none when there is nothing to say.
+    TrackerNotice {
+        message: Option<String>,
     },
     ListMove {
         rows: Vec<MoveRow>,

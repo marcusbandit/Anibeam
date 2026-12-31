@@ -1083,12 +1083,11 @@ async fn write_secret(
     value: String,
     hint: Option<StoreKind>,
 ) -> Result<Option<StoreKind>, CoreError> {
-    let read = key.clone();
-    let held = accounts::with_secrets(services, move |s| s.get(&read, hint)).await?;
-    if held.as_ref().map(|(v, _)| v.as_str()) == Some(value.as_str()) {
+    let held = accounts::read_secret_async(services, key.clone(), hint).await?;
+    if held.as_ref() == Some(&value) {
         return Ok(None);
     }
-    accounts::with_secrets(services, move |s| s.set(&key, &value))
+    accounts::write_secret_async(services, key, value)
         .await
         .map(Some)
 }

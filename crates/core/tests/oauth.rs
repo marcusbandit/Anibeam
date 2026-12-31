@@ -186,6 +186,20 @@ fn mal_pkce_flow_checks_state_and_exchanges_the_code() {
     let http = anibeam_core::net::FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     core.set_oauth_port(0);
+    // As a launch leaves it that signed 2.5.0's app out and could not delete
+    // its tokens (#1416): this sign-in is the one the notice asks for.
+    let tokens = [
+        accounts::access_key(Tracker::Mal),
+        accounts::refresh_key(Tracker::Mal),
+    ];
+    let left = tokens.clone();
+    core.services()
+        .store
+        .write(move |c| {
+            store::settings::set(c, store::settings::MAL_SIGN_IN_AGAIN, &true)?;
+            store::settings::set(c, store::settings::MAL_RETIRED_SECRETS, &left)
+        })
+        .unwrap();
     core.call(Call::SetTrackerCredentials {
         tracker: Tracker::Mal,
         client_id: "mid".into(),
@@ -293,6 +307,21 @@ fn mal_pkce_flow_checks_state_and_exchanges_the_code() {
         }
         other => panic!("{other:?}"),
     }
+    accounts::forget_retired_secrets(core.services()).unwrap();
+    let secrets = core.services().secrets();
+    let kept = tokens.map(|key| secrets.get(&key, None).unwrap().map(|(token, _)| token));
+    assert_eq!(kept, [Some("mtok".into()), Some("mref".into())]);
+    core.services()
+        .store
+        .write(|c| {
+            c.execute("UPDATE tracker_accounts SET connected_at = NULL", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        core.call(Call::GetTrackerNotice).unwrap(),
+        Reply::TrackerNotice { message: None }
+    );
 }
 
 /// A token AniList will not accept fails the job, and the tab that
