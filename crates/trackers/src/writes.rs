@@ -351,88 +351,6 @@ pub fn counts(trackers: &Trackers, series: u64, season: u32) -> Result<bool, Cor
     Ok(cards::on_the_entry(&episodes, format.as_deref(), season))
 }
 
-/// Episodes of one season set watched or not on this device and on no list, as
-/// another of the owner's devices set them at `at` (#2165). Whatever was last
-/// done with an episode stands, here or there, so a call that comes late or
-/// twice changes nothing newer.
-pub fn keep_episodes(
-    trackers: &Trackers,
-    series: u64,
-    season: u32,
-    watched: Vec<f64>,
-    unwatched: Vec<f64>,
-    at: i64,
-) -> Result<(), CoreError> {
-    let at = at.min(time::now_secs());
-    trackers.services.store.tx(move |tx| {
-        let who = OWNER as i64;
-        for n in watched {
-            let key = number_key(Some(season), n);
-            let stands: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM completed
-                     WHERE profile_id = ?1 AND series_id = ?2 AND episode_key = ?3)
-                   OR EXISTS (SELECT 1 FROM history_removed
-                     WHERE profile_id = ?1 AND series_id = ?2 AND episode_key = ?3 AND at > ?4)",
-                params![who, series as i64, key, at],
-                |r| r.get(0),
-            )?;
-            if stands {
-                continue;
-            }
-            log_finish(tx, OWNER, series, &key, at, How::Marked)?;
-            tx.execute(
-                "INSERT INTO completed (profile_id, series_id, episode_key, at) VALUES (?1, ?2, ?3, ?4)",
-                params![who, series as i64, key, at],
-            )?;
-        }
-        for n in unwatched {
-            let key = number_key(Some(season), n);
-            let these = params![who, series as i64, key, at];
-            tx.execute(
-                "DELETE FROM completed
-                 WHERE profile_id = ?1 AND series_id = ?2 AND episode_key = ?3 AND at <= ?4",
-                these,
-            )?;
-            tx.execute(
-                "DELETE FROM watch_log WHERE profile_id = ?1 AND series_id = ?2
-                   AND episode_key = ?3 AND at <= ?4 AND how <> ?5",
-                params![who, series as i64, key, at, How::Played.as_str()],
-            )?;
-            tx.execute(
-                "INSERT INTO history_removed (profile_id, series_id, episode_key, at)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at
-                 WHERE excluded.at > history_removed.at",
-                these,
-            )?;
-        }
-        Ok(())
-    })?;
-    push_card(&trackers.services, series, "watched episodes set elsewhere");
-    Ok(())
-}
-
-/// What [`set_progress`] did with a count.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Set {
-    /// Its write to the lists is under way, as this job.
-    Job(u64),
-    /// Kept on this device: the count of the entry's own season, with no list
-    /// to write, or the place of a rewatch kept here.
-    Here,
-    /// Kept on this device, in a season the list entry does not hold (#2165).
-    Apart,
-}
-
-impl Set {
-    pub fn job(self) -> Option<u64> {
-        match self {
-            Set::Job(job) => Some(job),
-            Set::Here | Set::Apart => None,
-        }
-    }
-}
-
 /// One episode finished on this device and nowhere else, as [`mark_here`]
 /// finishes several.
 fn finish_here(
@@ -460,6 +378,7 @@ fn finish_here(
              ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
             params![profile as i64, series as i64, key, now],
         )?;
+        local::finish_rewatch(tx, profile, series, &key, now)?;
         Ok(())
     })?;
     if profile == OWNER {
@@ -686,14 +605,15 @@ fn cached_id(target: &Targets, main: Tracker) -> Option<(Tracker, u64)> {
 /// or a matched show with no tracker connected) keeps its watched episodes here
 /// instead (#1569): the episodes of `season` up to `progress` are marked
 /// completed on this device and the ones after it are not, at once, with no
-/// job. A count in a season the list entry does not hold is kept here the same
-/// way, whatever is connected (#2165).
+/// job. None then, where a tracker write answers with its job. A count in a
+/// season the list entry does not hold is kept here the same way, whatever is
+/// connected (#2165).
 pub fn set_progress(
     trackers: &Arc<Trackers>,
     series: u64,
     progress: u32,
     season: Option<u32>,
-) -> Result<Set, CoreError> {
+) -> Result<Option<u64>, CoreError> {
     set_progress_as(trackers, OWNER, series, progress, season)
 }
 
@@ -705,7 +625,7 @@ pub fn set_progress_as(
     series: u64,
     progress: u32,
     season: Option<u32>,
-) -> Result<Set, CoreError> {
+) -> Result<Option<u64>, CoreError> {
     let target = trackers
         .services
         .store
@@ -737,7 +657,7 @@ pub fn set_progress_as(
             if profile == OWNER {
                 push_card(&trackers.services, series, "rewatch moved here");
             }
-            return Ok(Set::Here);
+            return Ok(None);
         }
         mark_here(
             &trackers.services,
@@ -748,15 +668,14 @@ pub fn set_progress_as(
         )?;
         if counts(trackers, series, season.unwrap_or(1))? {
             owed::keep_for_sign_in(trackers, &target, progress, true);
-            return Ok(Set::Here);
         }
-        return Ok(Set::Apart);
+        return Ok(None);
     }
     if let Some(season) = season
         && !counts(trackers, series, season)?
     {
         mark_here(&trackers.services, profile, series, progress, season)?;
-        return Ok(Set::Apart);
+        return Ok(None);
     }
     owed::keep_for_sign_in(trackers, &target, progress, true);
     start(
@@ -765,7 +684,7 @@ pub fn set_progress_as(
         target,
         Action::Progress { progress },
     )
-    .map(Set::Job)
+    .map(Some)
 }
 
 /// The local half of `set_progress`, within one season (a file naming none

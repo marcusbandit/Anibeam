@@ -485,6 +485,7 @@ core-target-away = 지금 { $device }이(가) 응답하지 않아요.
 # $device is the other computer's name
 core-edit-not-yours = { $device }은(는) 다른 사람의 기기라 여기서 이 작품을 변경할 수 없어요.
 core-edit-not-taken = { $device }에서 아직 이 기기의 변경을 받지 않아요. { $device }의 Anibeam을 업데이트하세요.
+core-episode-elsewhere = { $device }에만 있는 에피소드는 여기서 시청 표시를 변경할 수 없어요.
 core-target-no-downloads = { $device }에서 이 기기의 다운로드를 받지 않아요.
 core-target-no-films = { $device }에서 영화를 다운로드하려면 더 새로운 Anibeam이 필요해요.
 core-target-downloads-sent =

@@ -509,6 +509,7 @@ core-target-away = { $device }は今応答していません。
 # $device is the other computer's name
 core-edit-not-yours = { $device }は他の人のものなので、この作品はここからは変更できません。
 core-edit-not-taken = { $device }はこのデバイスからの変更にまだ対応していません。{ $device }のAnibeamを更新してください。
+core-episode-elsewhere = { $device }にしかないエピソードは、ここからは視聴状況を変更できません。
 core-target-no-downloads = { $device }はこのデバイスからのダウンロードを受け付けていません。
 core-target-no-films = { $device }で映画をダウンロードするには新しいAnibeamが必要です。
 core-target-downloads-sent =

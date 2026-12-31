@@ -182,14 +182,6 @@ pub enum Later {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         once: Option<String>,
     },
-    /// Sets episodes of one season watched or not, on no list (`Call::KeepEpisodes`).
-    Keep {
-        series: u64,
-        season: u32,
-        watched: Vec<f64>,
-        unwatched: Vec<f64>,
-        at: i64,
-    },
     /// Opens a file and closes it at `position`, as the player did here: the computer
     /// keeps the place, or marks it watched past its end line.
     Leave {
@@ -205,16 +197,6 @@ impl Later {
     fn once(&self) -> Option<&str> {
         match self {
             Later::Mark { once, .. } | Later::Leave { once, .. } => once.as_deref(),
-            Later::Keep { .. } => None,
-        }
-    }
-
-    /// Whether it may be sent again when the computer may have taken it already: it carries
-    /// an id to count it once by, for a computer that does, or does the same done twice.
-    fn repeats(&self, host: &Host, index: u16) -> bool {
-        match self {
-            Later::Keep { .. } => true,
-            _ => self.once().is_some() && takes_once(host, index),
         }
     }
 }
@@ -1058,111 +1040,30 @@ pub fn any(host: &Host) -> bool {
     !host.libraries.libraries().is_empty()
 }
 
-/// What setting `season` to `progress` changes on the other devices (#2165): for each of the
-/// owner's that holds one, the episodes `page` drew the other way round. One the page did not
-/// show as watched is never taken back there. Refused when no device that takes the change
-/// holds any of them, this one included, so a tick is never lost without a word.
-pub fn ticks(
+/// What to say of a count set in `season` of this device's own show and kept off every list,
+/// when it was to change an episode only another device holds: that one is saved nowhere
+/// (#2165). `page` is as it was drawn when the count was set.
+pub fn beyond_reach(
     host: &Host,
     page: &SeriesDetail,
     season: u32,
     progress: u32,
-) -> Result<Vec<(u16, Later)>, CoreError> {
+) -> Option<CoreError> {
     let past = f64::from(progress) + 1.0;
-    let rows = page.episodes.iter();
-    let changed: Vec<&Episode> = rows
+    let index = page
+        .episodes
+        .iter()
         .filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0)
         .filter(|e| e.watched != (e.number < past))
-        .collect();
-    let at = anibeam_foundation::time::now_secs();
+        .find_map(|e| overlay::split(e.file))?
+        .0;
     let hosts = host.libraries.libraries();
-    let mut out = Vec::new();
-    for (library, theirs) in overlay::host_series(&page.card, &hosts) {
-        if !library.own || !library.features.iter().any(|f| f == wire::FEATURE_KEEP) {
-            continue;
-        }
-        let of = |watched: bool| -> Vec<f64> {
-            let there = |n: f64| {
-                let same = |e: &wire::Episode| e.season.unwrap_or(1) == season && e.number == n;
-                theirs.episodes.iter().any(same)
-            };
-            let rows = changed.iter().filter(|e| e.watched != watched);
-            let mut numbers: Vec<f64> = rows.map(|e| e.number).filter(|n| there(*n)).collect();
-            numbers.dedup();
-            numbers
-        };
-        let (watched, unwatched) = (of(true), of(false));
-        if !(watched.is_empty() && unwatched.is_empty()) {
-            let what = Later::Keep {
-                series: theirs.id,
-                season,
-                watched,
-                unwatched,
-                at,
-            };
-            out.push((library.index, what));
-        }
-    }
-    let here = |e: &&Episode| overlay::split(e.file).is_none() && e.file != 0;
-    if out.is_empty() && !changed.iter().any(here) {
-        let holder = changed.iter().find_map(|e| {
-            let place = e.places.iter().find(|p| p.holder == Holder::Host)?;
-            hosts.iter().find(|l| l.id == place.id)
-        });
-        if let Some(library) = holder {
-            let device = library.name.clone().into();
-            let (code, words) = match library.own {
-                true => ("no-edits", "core-edit-not-taken"),
-                false => ("not-yours", "core-edit-not-yours"),
-            };
-            let said = anibeam_contract::i18n::tr(words, &[("device", device)]);
-            return Err(CoreError::service("host", code, said));
-        }
-    }
-    Ok(out)
-}
-
-/// Sends what [`ticks`] read, once the count is kept here. The rows drawn from those devices
-/// show it at once, so a second tick is read off what the first one did. A named computer that
-/// is away gets it through the queue.
-pub fn keep(host: &Arc<Host>, ticks: Vec<(u16, Later)>) {
-    if ticks.is_empty() {
-        return;
-    }
-    {
-        let mut read = recover(&host.libraries.read);
-        let mut next = (**read).clone();
-        for (index, what) in &ticks {
-            let Later::Keep {
-                series,
-                season,
-                watched,
-                unwatched,
-                ..
-            } = what
-            else {
-                continue;
-            };
-            let library = next.iter_mut().find(|l| l.index == *index);
-            let shows = library.into_iter().flat_map(|l| &mut l.snapshot.series);
-            let episodes = shows
-                .filter(|s| s.id == *series)
-                .flat_map(|s| &mut s.episodes);
-            for e in episodes.filter(|e| e.season.unwrap_or(1) == *season) {
-                if watched.contains(&e.number) || unwatched.contains(&e.number) {
-                    e.finished = watched.contains(&e.number);
-                    e.watched = e.finished;
-                }
-            }
-        }
-        *read = Arc::new(next);
-    }
-    for (index, what) in ticks {
-        hand_back(host, index, what);
-    }
-    let host = host.clone();
-    let handle = host.services.handle.clone();
-    handle.spawn_blocking(move || announce(&host));
+    let device = hosts.iter().find(|l| l.index == index)?.name.clone();
+    Some(CoreError::service(
+        "host",
+        "episode-elsewhere",
+        anibeam_contract::i18n::tr("core-episode-elsewhere", &[("device", device.into())]),
+    ))
 }
 
 /// The AniList and MyAnimeList ids of a series here.
@@ -1223,12 +1124,8 @@ fn hand_back(host: &Arc<Host>, index: u16, what: Later) {
     let host = host.clone();
     host.services.handle.clone().spawn(async move {
         match deliver(&host, index, &what).await {
-            Err(e) if unreached(&e) || (late(&e) && what.repeats(&host, index)) => {
-                queue(&host, index, what)
-            }
+            Err(e) if again(&host, index, &e) => queue(&host, index, what),
             Err(e) => tracing::debug!("host libraries: a write back to host {index}: {e}"),
-            // The rows here were drawn ahead of it
-            Ok(()) if matches!(what, Later::Keep { .. }) => read(&host, true),
             Ok(()) => {}
         }
     });
@@ -1247,19 +1144,6 @@ async fn deliver(host: &Arc<Host>, index: u16, what: &Later) -> Result<(), CoreE
             series: *series,
             episode: *episode,
             season: *season,
-        },
-        Later::Keep {
-            series,
-            season,
-            watched,
-            unwatched,
-            at,
-        } => Call::KeepEpisodes {
-            series: *series,
-            season: *season,
-            watched: watched.clone(),
-            unwatched: unwatched.clone(),
-            at: *at,
         },
         Later::Leave {
             file,
@@ -1304,8 +1188,10 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
         while let Some(q) = left.next() {
             if let Err(e) = deliver(&host, index, &q.what).await {
                 tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
-                // Refused, or taken too late to say and not safe to send twice
-                if !(unreached(&e) || (late(&e) && q.what.repeats(&host, index))) {
+                // Refused, or taken too late to say: without an id to count it once by,
+                // sent again it could count twice.
+                let once = q.what.once().is_some();
+                if !(unreached(&e) || (late(&e) && once && takes_once(&host, index))) {
                     continue;
                 }
                 // Back in front, in order, for the next time it answers.

@@ -256,18 +256,6 @@ pub enum Call {
         #[serde(default)]
         season: Option<u32>,
     },
-    /// Episodes of one season set watched or not on this device and on no list,
-    /// sent by another of the owner's devices that knows the list entry holds a
-    /// different season (#2165). A device that holds only this one cannot tell.
-    /// `at` is when they were set, in seconds since 1970: whatever was last done
-    /// with an episode stands.
-    KeepEpisodes {
-        series: u64,
-        season: u32,
-        watched: Vec<f64>,
-        unwatched: Vec<f64>,
-        at: i64,
-    },
     SetScore {
         series: u64,
         score: Option<f64>,
@@ -1217,7 +1205,6 @@ impl Call {
             Call::DismissTrackerNotice => "DismissTrackerNotice",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",
-            Call::KeepEpisodes { .. } => "KeepEpisodes",
             Call::SetScore { .. } => "SetScore",
             Call::SetListStatus { .. } => "SetListStatus",
             Call::StartRewatch { .. } => "StartRewatch",

@@ -509,8 +509,6 @@ struct Pair {
     http: Arc<FakeHttp>,
     phone: Arc<Core>,
     computer: Arc<Core>,
-    stand: Arc<Stand>,
-    heard: Arc<anibeam_core::events::Collector>,
     mine: u64,
     theirs: u64,
     _dirs: [common::Dir; 2],
@@ -519,16 +517,11 @@ struct Pair {
 
 /// The two holding these episodes, given as season and number, with the computer read.
 fn pair(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)]) -> Pair {
-    pair_with(on_phone, on_computer, true, true)
+    pair_with(on_phone, on_computer, true)
 }
 
-/// [`pair`], with the computer's copy `matched` or not, and AniList connected or not.
-fn pair_with(
-    on_phone: &[(u32, u32)],
-    on_computer: &[(u32, u32)],
-    matched: bool,
-    tracker: bool,
-) -> Pair {
+/// [`pair`], with AniList connected or not.
+fn pair_with(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)], tracker: bool) -> Pair {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let http = FakeHttp::new();
     let (a_dir, a, a_c) = common::open_core_with_http(http.clone());
@@ -544,21 +537,18 @@ fn pair_with(
             std::fs::write(folder.join(name), b"x").unwrap();
         }
         show(dir.path(), core, c, &[]);
-        if matched || Arc::ptr_eq(core, &a) {
-            fixtures::media(4242, "Lumo Vante")
-                .episodes(24)
-                .insert(core);
-            fixtures::match_series(core, id_of(core, "Lumo Vante"), Some(4242), None);
-        }
+        fixtures::media(4242, "Lumo Vante")
+            .episodes(24)
+            .insert(core);
+        fixtures::match_series(core, id_of(core, "Lumo Vante"), Some(4242), None);
     }
     let (theirs, mine) = (id_of(&b, "Lumo Vante"), id_of(&a, "Lumo Vante"));
     if tracker {
         fixtures::connect_tracker(&a, Tracker::Anilist, 42, "atok");
         fixtures::insert_tracker_entry(&a, "anilist", 4242, 12, "watching", None);
     }
-    let stand = Stand::new(&rt);
     a.set_tailscale_status(Some(ALONE.to_vec()));
-    a.set_host_reach(stand.clone());
+    a.set_host_reach(Stand::new(&rt));
     a.set_host_libraries(true);
     a.set_host_computers(vec![Computer {
         address: serve(&rt, &b),
@@ -569,8 +559,6 @@ fn pair_with(
         http,
         phone: a,
         computer: b,
-        stand,
-        heard: a_c,
         mine,
         theirs,
         _dirs: [a_dir, b_dir],
@@ -628,18 +616,34 @@ fn the_button_on_a_later_season_reaches_the_computer_with_a_tracker_connected() 
     assert!(!wrote(&p.http));
 }
 
-/// A tick on a later season that only the computer holds is kept there, though the computer
-/// alone would take the season for the entry's own, and shows on the page here (#2165).
+/// A tick on a later season is kept for the files here. One that was to change an episode only
+/// the computer holds says so, with no list written and nothing changed there (#2165).
 #[test]
-fn a_tick_on_a_season_only_the_computer_holds_is_kept_there() {
+fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
+    let set = |p: &Pair, progress| {
+        let (series, season) = (p.mine, Some(2));
+        p.phone.call(Call::SetProgress {
+            series,
+            progress,
+            season,
+        })
+    };
+    let said = |set: Result<Reply, CoreError>| match set {
+        Err(CoreError::Service { code, .. }) => code == "episode-elsewhere",
+        _ => false,
+    };
     let p = pair(&run(1, 1..=12), &run(2, 1..=5));
-    for (progress, there) in [(3, vec![1, 2, 3]), (1, vec![1])] {
-        assert_eq!(tick(&p, 2, progress), Reply::Ok);
-        for (core, series) in [(&p.computer, p.theirs), (&p.phone, p.mine)] {
-            until(Duration::from_secs(10), || seen(core, series, 2) == there)
-                .expect("the tick never showed");
-        }
-    }
+    assert!(said(set(&p, 3)));
+    assert!(seen(&p.phone, p.mine, 2).is_empty());
+
+    let mine = [run(1, 1..=12), run(2, 1..=3)].concat();
+    let p = pair(&mine, &run(2, 3..=5));
+    // Episode 3 is on both, 4 on the computer alone
+    assert_eq!(set(&p, 3).unwrap(), Reply::Ok);
+    assert_eq!(set(&p, 1).unwrap(), Reply::Ok);
+    assert!(said(set(&p, 4)));
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3]);
+    assert!(seen(&p.computer, p.theirs, 2).is_empty());
     assert_eq!(seen(&p.phone, p.mine, 1).len(), 12);
     assert!(!wrote(&p.http));
 }
@@ -656,63 +660,6 @@ fn the_entrys_season_is_read_over_every_device() {
     let p = pair(&run(1, 1..=12), &run(2, 13..=24));
     let set = tick(&p, 2, 13);
     assert!(matches!(set, Reply::Started { .. }), "{set:?}");
-}
-
-/// Waits for the computer to show just these episodes of a season watched.
-fn there(p: &Pair, season: u32, numbers: &[u32]) {
-    let shown = || seen(&p.computer, p.theirs, season) == numbers;
-    until(Duration::from_secs(10), shown).unwrap_or_else(|| {
-        panic!("{:?}", seen(&p.computer, p.theirs, season));
-    });
-}
-
-/// A tick changes on the computer what it changed on the page and nothing else: the page here
-/// never said that the computer had finished its own copies.
-#[test]
-fn a_tick_takes_back_no_finish_the_page_did_not_show() {
-    let both = [run(1, 1..=6), run(2, 1..=6)].concat();
-    let p = pair(&both, &both);
-    let now = anibeam_core::time::now_secs();
-    for key in ["S02E04", "S02E05", "S02E06"] {
-        fixtures::insert_completed(&p.computer, p.theirs, key, now - 60);
-    }
-    read(&p.phone, &p.heard);
-    assert_eq!(tick(&p, 2, 3), Reply::Ok);
-    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3]);
-    there(&p, 2, &[1, 2, 3, 4, 5, 6]);
-
-    // Ticked here and unticked again, they go on both
-    assert_eq!(tick(&p, 2, 5), Reply::Ok);
-    assert_eq!(tick(&p, 2, 2), Reply::Ok);
-    there(&p, 2, &[1, 2, 6]);
-    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2]);
-}
-
-/// Ticks made while the computer is away wait for it, and a later one made once it is back
-/// stands, whichever reaches it first.
-#[test]
-fn a_kept_tick_never_overwrites_a_newer_one() {
-    let p = pair(&run(1, 1..=12), &run(2, 1..=6));
-    p.stand.down.store(true, Ordering::SeqCst);
-    assert_eq!(tick(&p, 2, 5), Reply::Ok);
-    // Shown at once, as it will be there
-    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4, 5]);
-    std::thread::sleep(Duration::from_millis(1100));
-    p.stand.down.store(false, Ordering::SeqCst);
-    assert_eq!(tick(&p, 2, 3), Reply::Ok);
-    there(&p, 2, &[1, 2, 3]);
-    read(&p.phone, &p.heard);
-    std::thread::sleep(Duration::from_millis(500));
-    there(&p, 2, &[1, 2, 3]);
-}
-
-/// A copy the page finds by its title gets the tick too.
-#[test]
-fn a_tick_reaches_a_copy_with_no_match() {
-    let p = pair_with(&run(1, 1..=12), &run(2, 1..=5), false, true);
-    assert_eq!(tick(&p, 2, 3), Reply::Ok);
-    there(&p, 2, &[1, 2, 3]);
-    assert!(!wrote(&p.http));
 }
 
 /// A list's rewatch of season 1, which only the computer holds, leaves what was finished of
@@ -735,13 +682,13 @@ fn a_rewatch_of_a_season_held_elsewhere_leaves_this_one_alone() {
     assert_eq!((next.season, next.number), (Some(1), 3.0));
 }
 
-/// With no tracker, a special only the computer holds is ticked there during a rewatch kept
-/// here, and the player's button on a later season finishes it on both.
+/// With no tracker, the player's button on a later season finishes it on both, and a special
+/// only the computer holds is no place in a rewatch kept here.
 #[test]
-fn with_no_tracker_a_special_and_the_button_reach_the_computer() {
+fn with_no_tracker_the_button_reaches_the_computer_and_a_special_moves_no_rewatch() {
     let mine = [run(1, 1..=12), run(2, 1..=3)].concat();
     let theirs = [run(0, 1..=2), run(2, 1..=3)].concat();
-    let p = pair_with(&mine, &theirs, true, false);
+    let p = pair_with(&mine, &theirs, false);
     let button = Call::MarkEpisode {
         series: p.mine,
         episode: 2.0,
@@ -749,7 +696,10 @@ fn with_no_tracker_a_special_and_the_button_reach_the_computer() {
     };
     assert_eq!(p.phone.call(button).unwrap(), Reply::Ok);
     assert_eq!(seen(&p.phone, p.mine, 2), [2]);
-    there(&p, 2, &[2]);
+    until(Duration::from_secs(10), || {
+        seen(&p.computer, p.theirs, 2) == [2]
+    })
+    .expect("the finish never reached the computer");
 
     for call in [
         Call::SetListStatus {
@@ -764,7 +714,11 @@ fn with_no_tracker_a_special_and_the_button_reach_the_computer() {
     ] {
         p.phone.call(call).unwrap();
     }
-    assert_eq!(tick(&p, 0, 2), Reply::Ok);
-    there(&p, 0, &[1, 2]);
+    let special = Call::SetProgress {
+        series: p.mine,
+        progress: 2,
+        season: Some(0),
+    };
+    assert!(p.phone.call(special).is_err());
     assert_eq!(seen(&p.phone, p.mine, 1).len(), 8);
 }

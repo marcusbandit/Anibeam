@@ -527,6 +527,7 @@ core-target-away = { $device } сейчас не отвечает.
 # $device is the other computer's name
 core-edit-not-yours = { $device } принадлежит другому пользователю, поэтому этот сериал нельзя изменить отсюда.
 core-edit-not-taken = { $device } пока не принимает изменения с этого устройства. Обновите Anibeam на { $device }.
+core-episode-elsewhere = Серии, которые есть только на устройстве { $device }, нельзя отмечать отсюда.
 core-target-no-downloads = { $device } не принимает загрузки с этого устройства.
 core-target-no-films = На { $device } нужна более новая версия Anibeam, чтобы скачивать фильмы.
 core-target-downloads-sent =

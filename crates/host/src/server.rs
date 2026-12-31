@@ -1042,7 +1042,6 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     }
     if owner {
         out.push(wire::FEATURE_EDITS.to_string());
-        out.push(wire::FEATURE_KEEP.to_string());
         out.push(wire::FEATURE_PICTURES.to_string());
     }
     if owner && !away {

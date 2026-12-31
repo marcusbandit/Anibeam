@@ -278,9 +278,6 @@ pub const FEATURE_RECEIVE: &str = "receive";
 /// In [`Hello::features`] when the host takes [`EDIT_CALLS`], said only to the owner's
 /// devices, the only ones it takes them from.
 pub const FEATURE_EDITS: &str = "edits";
-/// In [`Hello::features`] beside [`FEATURE_EDITS`] when `KeepEpisodes` is among the
-/// [`EDIT_CALLS`] the host takes (#2165). One from before it refuses that call alone.
-pub const FEATURE_KEEP: &str = "keep-episodes";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_EDITS`]: a show's page and
 /// everything it changes, from the owner's devices (#1979). `SetProgress`, `SetScore` and
 /// `SetListStatus` are among the [`TRACKER_CALLS`].
@@ -300,7 +297,6 @@ pub const EDIT_CALLS: &[&str] = &[
     "SetSeriesNotes",
     "StartRewatch",
     "StopRewatch",
-    "KeepEpisodes",
     "FixFiles",
     "ReportFix",
     "DeleteEpisodes",

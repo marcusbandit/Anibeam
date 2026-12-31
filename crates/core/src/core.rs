@@ -744,7 +744,7 @@ impl Core {
                     *progress,
                     *season,
                 )
-                .map(|set| started_or_ok(set.job()));
+                .map(started_or_ok);
             }
             Call::SetScore { series, score } => {
                 return writes::set_score_as(&self.trackers, profile, *series, *score)
@@ -1114,39 +1114,23 @@ impl Core {
                 progress,
                 season,
             } => {
-                // A count kept off the list goes to the devices that hold its episodes, read
-                // off the page as it was when it was set (#2165)
-                let apart = match season {
-                    Some(season) if crate::host::libraries::any(&self.host) => {
-                        (!writes::counts(&self.trackers, series, season)?).then_some(season)
-                    }
-                    _ => None,
-                };
-                let ticks = match apart {
-                    Some(season) => {
-                        let page =
-                            reads::get_series(&self.library, series, frames::Reach::Continue)?;
-                        let Reply::SeriesDetail { detail } = page else {
-                            return Err(CoreError::internal("the page's reply was not one"));
-                        };
-                        crate::host::libraries::ticks(&self.host, &detail, season, progress)?
-                    }
-                    None => Vec::new(),
-                };
-                let set = writes::set_progress(&self.trackers, series, progress, season)?;
-                if set == writes::Set::Apart {
-                    crate::host::libraries::keep(&self.host, ticks);
+                // A count kept off the list is saved for the files here. One that was to
+                // change an episode only another device holds says so (#2165)
+                let mut missed = None;
+                if let Some(season) = season
+                    && crate::host::libraries::any(&self.host)
+                    && !writes::counts(&self.trackers, series, season)?
+                {
+                    let page = reads::get_series(&self.library, series, frames::Reach::Continue)?;
+                    let Reply::SeriesDetail { detail } = page else {
+                        return Err(CoreError::internal("the page's reply was not one"));
+                    };
+                    missed =
+                        crate::host::libraries::beyond_reach(&self.host, &detail, season, progress);
                 }
-                Ok(started_or_ok(set.job()))
+                let set = writes::set_progress(&self.trackers, series, progress, season)?;
+                missed.map_or_else(|| Ok(started_or_ok(set)), Err)
             }
-            Call::KeepEpisodes {
-                series,
-                season,
-                watched,
-                unwatched,
-                at,
-            } => writes::keep_episodes(&self.trackers, series, season, watched, unwatched, at)
-                .map(|()| Reply::Ok),
             Call::SetScore { series, score } => {
                 writes::set_score(&self.trackers, series, score).map(started_or_ok)
             }

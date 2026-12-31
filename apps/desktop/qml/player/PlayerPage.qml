@@ -798,7 +798,8 @@ FocusScope {
     }
     function markDone(r, series, episode, season) {
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode, season) })
-        else if (page.session && series === page.session.series && episode === page.episodeNumber) {
+        else if (page.session && series === page.session.series && episode === page.episodeNumber
+                 && (season ?? null) === (page.episodeSeason ?? null)) {
             // A host's episode is marked on the host, and one the list entry does not hold is
             // finished on this device: no job here to follow (#1778, #2165)
             if (r.reply && r.reply.job !== undefined) markJob = r.reply.job

@@ -79,7 +79,6 @@ fn with_streaming_off_only_the_library_answers() {
             wire::FEATURE_ONCE,
             wire::FEATURE_TRACKERS,
             wire::FEATURE_EDITS,
-            wire::FEATURE_KEEP,
             wire::FEATURE_PICTURES,
             wire::FEATURE_DOWNLOADS,
             wire::FEATURE_FILMS,

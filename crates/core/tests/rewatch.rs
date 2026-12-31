@@ -319,6 +319,49 @@ fn a_rewatch_of_specials_ends_at_the_last() {
     }
 }
 
+/// The player's button on the show's last episode ends a rewatch kept here, in
+/// a later season too, as playing it to the end does (#2165).
+#[test]
+fn the_players_button_on_the_last_episode_ends_the_rewatch() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Example Show");
+    for (season, n) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+        let path = format!("/lib/Show/Example Show S{season:02}E{n:02}.mkv");
+        fixtures::insert_file(
+            &core,
+            series,
+            &path,
+            f64::from(n),
+            Some(season),
+            "episode",
+            0,
+        );
+    }
+    fixtures::media(4242, "Example Show")
+        .episodes(2)
+        .insert(&core);
+    fixtures::match_series(&core, series, Some(4242), None);
+    let status = |status| Call::SetListStatus { series, status };
+    core.call(status(ListStatus::Completed)).unwrap();
+    let again = Call::StartRewatch {
+        series,
+        episode: 1.0,
+        season: Some(2),
+    };
+    core.call(again).unwrap();
+    for (episode, status) in [(1.0, ListStatus::Repeating), (2.0, ListStatus::Completed)] {
+        let season = Some(2);
+        core.call(Call::MarkEpisode {
+            series,
+            episode,
+            season,
+        })
+        .unwrap();
+        assert_eq!(detail(&core, series).card.list_status, Some(status));
+    }
+}
+
 /// With no tracker the list kept here holds the rewatch: where it began, what
 /// is finished from then on, and a count set by hand, which leaves the first
 /// watch's history alone. The last episode completes the show again.

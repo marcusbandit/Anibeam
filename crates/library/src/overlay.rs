@@ -450,7 +450,7 @@ pub fn holds(s: &wire::Series) -> bool {
 }
 
 /// The host's series this card is, from each host that holds it.
-pub fn host_series<'a>(
+fn host_series<'a>(
     card: &SeriesCard,
     hosts: &'a [HostLibrary],
 ) -> Vec<(&'a HostLibrary, &'a wire::Series)> {
