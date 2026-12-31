@@ -73,6 +73,32 @@ pub fn on_the_entry(episodes: &[(u32, f64)], format: Option<&str>, season: u32) 
     !real || counted.contains(&season) || counted.first().is_some_and(|first| season < *first)
 }
 
+/// Every device's episodes of one show, as [`on_the_entry`] reads them: `ours`, this device's
+/// own, and `theirs`, with the season None where the file names none. Such a one may be of any
+/// season, so it says nothing beside episodes of this device's own, and is season 1's without.
+pub fn on_every_device(
+    mut ours: Vec<(u32, f64)>,
+    theirs: impl IntoIterator<Item = (Option<u32>, f64)>,
+) -> Vec<(u32, f64)> {
+    let real = ours.iter().any(|(s, n)| *s > 0 && *n > 0.0);
+    let placed = |(season, n): (Option<u32>, f64)| Some((season.or((!real).then_some(1))?, n));
+    ours.extend(theirs.into_iter().filter_map(placed));
+    ours
+}
+
+/// [`SeriesDetail::on_entry`] of a page whose show has `episodes`, over every device.
+pub(crate) fn seasons_on_entry(detail: &SeriesDetail, episodes: &[(u32, f64)]) -> Vec<u32> {
+    let files = detail.episodes.iter().chain(&detail.unmatched_files);
+    let absent = detail.absent.iter().map(|a| a.counts_in.or(a.season));
+    let rows: BTreeSet<u32> = (files.map(|e| e.season).chain(absent))
+        .map(|season| season.unwrap_or(1))
+        .collect();
+    let format = detail.card.format.as_deref();
+    rows.into_iter()
+        .filter(|season| on_the_entry(episodes, format, *season))
+        .collect()
+}
+
 /// The season a mark on an episode with no file goes with, where that is not `season`: its
 /// number is the list entry's own, and `season` only the newest one on disk (#2165).
 pub(crate) fn counts_in(counted: &BTreeSet<u32>, season: Option<u32>) -> Option<u32> {
@@ -1311,6 +1337,17 @@ mod tests {
         for (format, counts) in [(Some("TV"), false), (Some("ONA"), true), (None, true)] {
             assert_eq!(on_the_entry(&specials, format, 0), counts, "{format:?}");
         }
+    }
+
+    #[test]
+    fn a_file_elsewhere_that_names_no_season_says_nothing_beside_our_own() {
+        let theirs = [(None, 1.0), (Some(3), 1.0)];
+        let ours = vec![(2, 1.0)];
+        assert_eq!(on_every_device(ours, theirs), [(2, 1.0), (3, 1.0)]);
+        // A special is no season to go by
+        let special = vec![(0, 1.0)];
+        let all = [(0, 1.0), (1, 1.0), (3, 1.0)];
+        assert_eq!(on_every_device(special, theirs), all);
     }
 
     #[test]

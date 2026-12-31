@@ -464,7 +464,7 @@ impl Snapshot {
             .map(|f| f.id)
             .collect();
 
-        let detail = SeriesDetail {
+        let mut detail = SeriesDetail {
             banner: row.banner_path.clone(),
             // Plain text in paragraphs for every shell. AniList's description is HTML;
             // TVmaze's summary was made plain when it was stored, and a second pass would
@@ -539,6 +539,7 @@ impl Snapshot {
                 .filter(|f| unmatched.contains(&f.id))
                 .map(|f| episode(f))
                 .collect(),
+            on_entry: Vec::new(),
             characters: self.characters(conn, media)?,
             recommendations: self.recommendations(conn, row.anilist_id)?,
             has_graph: row
@@ -567,6 +568,8 @@ impl Snapshot {
                 .map(|v| v != 0),
             card,
         };
+        let held: Vec<(u32, f64)> = (episodes.iter().map(|f| (season_of(f), f.number))).collect();
+        detail.on_entry = cards::seasons_on_entry(&detail, &held);
         Ok(Some((detail, stills_coming)))
     }
 

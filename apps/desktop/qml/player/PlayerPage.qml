@@ -800,6 +800,8 @@ FocusScope {
         markDone(Door.call("MarkEpisode", call), series, episode, season)
     }
     function markDone(r, series, episode, season) {
+        // No job, so no outcome will ask for it
+        if (!r.reply || r.reply.job === undefined) lastMark = null
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode, season) })
         else if (page.session && series === page.session.series && episode === page.episodeNumber
                  && (season ?? null) === (page.episodeSeason ?? null)) {
@@ -840,6 +842,7 @@ FocusScope {
         var failed = list.some(function(o) { return !o.ok && !o.reason })
         var again = lastMark && lastMark.series === series && Math.floor(lastMark.episode) === episode ? lastMark
                   : { series, episode, season: episode === Math.floor(fileNumber) ? episodeSeason : null }
+        if (again === lastMark) lastMark = null
         page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(again.series, again.episode, again.season) } : null)
         // The episode before can be tracked once this one is already open (a skipped ending
         // opens the next in seconds), and its outcome says nothing about this one

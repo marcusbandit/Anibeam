@@ -1901,13 +1901,10 @@ impl App {
         };
         let season = u32::try_from(season).unwrap_or(1).max(1);
         // Only the list entry's own count is a way back
-        let before = self.detail.as_ref().and_then(|d| {
-            let at = d.episodes.iter().map(|e| (e.season.unwrap_or(1), e.number));
-            let at: Vec<(u32, f64)> = at.collect();
-            let format = d.card.format.as_deref();
-            let on = anibeam_core::library::cards::on_the_entry(&at, format, season);
-            d.card.watched.filter(|_| on)
-        });
+        let before = self
+            .detail
+            .as_ref()
+            .and_then(|d| d.card.watched.filter(|_| d.on_entry.contains(&season)));
         self.set_progress(core, series, target, season, before);
     }
 

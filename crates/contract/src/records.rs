@@ -609,6 +609,10 @@ pub struct SeriesDetail {
     pub schedule_notes: Vec<ScheduleNote>,
     pub extras: Vec<Extra>,
     pub unmatched_files: Vec<Episode>,
+    /// The seasons with a row on this page whose mark goes to the list entry, on any device
+    /// holding the show. A mark in any other is kept on this device (#2165).
+    #[serde(default)]
+    pub on_entry: Vec<u32>,
     pub characters: Vec<Person>,
     pub recommendations: Vec<Recommendation>,
     pub has_graph: bool,

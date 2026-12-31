@@ -1047,11 +1047,13 @@ pub fn beyond_reach(page: &SeriesDetail, season: u32, progress: u32) -> Option<C
     let past = f64::from(progress) + 1.0;
     let rows = page.episodes.iter();
     let rows = rows.filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0);
-    // A count that ticks an episode leaves what was watched elsewhere after it alone
-    let ticks = |e: &&Episode| e.number < past && !e.watched;
-    let up = rows.clone().any(|e| ticks(&e));
-    let changed = rows.filter(|e| match up {
-        true => ticks(e),
+    // The page sends a tick as its own episode's number, and an untick as the one before: so a
+    // count that ends on an unwatched episode is a tick, which leaves what was watched
+    // elsewhere after it alone
+    let mut last = rows.clone().filter(|e| e.number.floor() == past - 1.0);
+    let ticked = last.any(|e| !e.watched);
+    let changed = rows.filter(|e| match ticked {
+        true => e.number < past && !e.watched,
         false => e.number >= past && e.watched,
     });
     // By its places: an episode on a computer that does not stream has no file id

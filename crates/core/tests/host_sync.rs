@@ -590,6 +590,13 @@ fn seen(core: &Core, series: u64, season: u32) -> Vec<u32> {
         .collect()
 }
 
+fn page(core: &Core, series: u64) -> SeriesDetail {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!()
+    };
+    *detail
+}
+
 fn tick(p: &Pair, season: u32, progress: u32) -> Reply {
     let call = Call::SetProgress {
         series: p.mine,
@@ -692,6 +699,21 @@ fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
     assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4, 5]);
     assert!(said(set(&p, 4)));
     assert!(!wrote(&p.http));
+
+    // An untick is one with unwatched episodes before it too, and none to end on
+    for (theirs, progress) in [(4..=5, 4), (5..=5, 4)] {
+        let p = pair(&mine, &run(2, theirs));
+        p.computer
+            .call(Call::SetProgress {
+                series: p.theirs,
+                progress: 5,
+                season: Some(2),
+            })
+            .unwrap();
+        read(&p.phone, &p.heard);
+        assert!(seen(&p.phone, p.mine, 2).ends_with(&[5]));
+        assert!(said(set(&p, progress)));
+    }
 }
 
 /// Which season the entry holds is read over every device's episodes: season 1 on the computer
@@ -711,6 +733,35 @@ fn the_entrys_season_is_read_over_every_device() {
     let p = pair(&run(2, 1..=12), &run(NO_SEASON, 1..=12));
     let set = tick(&p, 2, 4);
     assert!(matches!(set, Reply::Started { .. }), "{set:?}");
+    // And the page reads the count the same way, of both
+    fixtures::insert_tracker_entry(&p.phone, "anilist", 4242, 4, "watching", None);
+    let detail = page(&p.phone, p.mine);
+    assert_eq!(detail.on_entry, [1, 2]);
+    for season in [Some(2), None] {
+        let rows = detail.episodes.iter().filter(|e| e.season == season);
+        let ticks: Vec<bool> = rows.map(|e| e.watched).collect();
+        assert_eq!(ticks, [[true; 4], [false; 4], [false; 4]].concat());
+    }
+}
+
+/// A page says which of its seasons are on the entry by every file the show has, one past its
+/// last episode included, as the tick does.
+#[test]
+fn a_page_says_which_seasons_are_on_the_entry() {
+    let two = [run(1, 1..=2), run(2, 3..=4)].concat();
+    let p = pair(&two, &two);
+    assert_eq!(page(&p.phone, p.mine).on_entry, [1, 2]);
+    assert_eq!(page(&p.computer, p.theirs).on_entry, [1, 2]);
+
+    let stray = [two, run(1, 25..=25)].concat();
+    let p = pair(&stray, &stray);
+    for (core, series) in [(&p.phone, p.mine), (&p.computer, p.theirs)] {
+        let detail = page(core, series);
+        assert_eq!(detail.unmatched_files.len(), 1);
+        assert_eq!(detail.on_entry, [1]);
+    }
+    assert_eq!(tick(&p, 2, 3), Reply::Ok);
+    assert!(!wrote(&p.http));
 }
 
 /// A list's rewatch of season 1, which only the computer holds, leaves what was finished of

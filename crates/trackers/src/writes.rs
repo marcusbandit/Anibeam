@@ -333,23 +333,17 @@ type Numbered = Vec<(u32, f64)>;
 
 /// The season and number of every episode of a series on every device whose
 /// library is read, as the pages tick them, and the format of its match.
-/// Another device's file that names no season may be of any, so it says
-/// nothing beside this device's own episodes.
 fn held(trackers: &Trackers, series: u64) -> Result<(Numbered, Option<String>), CoreError> {
     let images = trackers.services.paths.images_dir();
-    let (mut episodes, card) = trackers.services.store.read(|c| {
+    let (ours, card) = trackers.services.store.read(|c| {
         let card = cards::cards_for(c, &images, &[series])?.pop();
         Ok((local::episodes(c, series)?, card))
     })?;
+    let mut theirs = Vec::new();
     if let (Some(card), Some(hosts)) = (&card, trackers.hosts.get()) {
-        let real = numbered(&episodes);
-        let theirs = overlay::held_elsewhere(card, &hosts.libraries());
-        let placed = |(season, n): (Option<u32>, f64)| {
-            let season = season.or((!real).then_some(1))?;
-            Some((season, n))
-        };
-        episodes.extend(theirs.into_iter().filter_map(placed));
+        theirs = overlay::held_elsewhere(card, &hosts.libraries());
     }
+    let episodes = cards::on_every_device(ours, theirs);
     Ok((episodes, card.and_then(|c| c.format)))
 }
 

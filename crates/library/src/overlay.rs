@@ -467,7 +467,7 @@ fn host_series<'a>(
 }
 
 /// The season and number of every episode of this card's series that a host holds, on
-/// whichever: what [`cards::on_the_entry`] reads beside this device's own. The season is None
+/// whichever: what [`cards::on_every_device`] lays beside this device's own. The season is None
 /// where the file there names none.
 pub fn held_elsewhere(card: &SeriesCard, hosts: &[HostLibrary]) -> Vec<(Option<u32>, f64)> {
     let theirs = host_series(card, hosts);
@@ -493,25 +493,28 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     let card = &detail.card;
     let theirs = host_series(card, hosts);
     // The seasons the tracker counts are read over every device's episodes, so the ticks are
-    // the same whichever host is read first (#2155)
-    let ours = detail.episodes.iter().map(|e| (e.season, e.number));
+    // the same whichever host is read first (#2155), and the ones a mark is judged by (#2165)
+    let ours = detail.episodes.iter().chain(&detail.unmatched_files);
+    let ours = ours.map(|e| (e.season.unwrap_or(1), e.number)).collect();
     let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
-    let all = ours.chain(host_rows.clone().map(|e| (e.season, e.number)));
+    let all = cards::on_every_device(ours, held_elsewhere(card, hosts));
     let mut tracked = Tracked {
         progress: card.watched,
         film: card.kind == SeriesKind::Movie,
         total: card.total_episodes.filter(|_| !card.total_is_estimate),
-        seasons: cards::counted_seasons(
-            all.map(|(season, n)| (season.unwrap_or(1), n)),
-            card.format.as_deref(),
-        ),
+        seasons: cards::counted_seasons(all.iter().copied(), card.format.as_deref()),
     };
+    let first = tracked.seasons.first().copied();
     // The rows with no file go by the same seasons, where the match has a list entry
     let m = card.match_info.as_ref();
     if m.is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some()) {
         for a in &mut detail.absent {
             a.counts_in = cards::counts_in(&tracked.seasons, a.season);
         }
+    }
+    // Rows there with no season are drawn as season 1's, and a mark on them goes to the entry
+    if host_rows.clone().any(|e| e.season.is_none()) {
+        tracked.seasons.insert(1);
     }
     // The seasons a rewatch under way goes over, read the same way: of the entry's own, and one
     // kept on this device of all but the specials. A finish in any other stands (#2165).
@@ -531,7 +534,6 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
         .collect();
     if card.watched.is_some() {
         // Only the entry's first season starts a rewatch of it
-        let first = tracked.seasons.first().copied();
         let rows = &detail.episodes;
         detail.asks_rewatch.retain(|f| {
             let row = rows.iter().find(|e| e.file == *f);
@@ -602,6 +604,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             .then(a.number.total_cmp(&b.number))
     });
     next_across(detail, unticked, &outside);
+    detail.on_entry = cards::seasons_on_entry(detail, &all);
 }
 
 /// What plays next once a host's rows are in: the first unwatched row that plays after
@@ -678,7 +681,10 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
             synopsis: None,
         })
         .collect();
-    Some(SeriesDetail {
+    let held: Vec<(u32, f64)> = (s.episodes.iter())
+        .map(|e| (e.season.unwrap_or(1), e.number))
+        .collect();
+    let mut detail = SeriesDetail {
         progress: ProgressLine {
             watched: card.watched,
             total: card.total_episodes,
@@ -708,6 +714,7 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         schedule_notes: Vec::new(),
         extras: Vec::new(),
         unmatched_files: Vec::new(),
+        on_entry: Vec::new(),
         characters: Vec::new(),
         recommendations: Vec::new(),
         has_graph: false,
@@ -718,7 +725,9 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         backdrop: None,
         logo_choice: None,
         card,
-    })
+    };
+    detail.on_entry = cards::seasons_on_entry(&detail, &held);
+    Some(detail)
 }
 
 /// A host's own series page, read from it (#1979), in this core's ids: every series and
@@ -728,7 +737,7 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
 /// copy this core keeps, and the rest are what `copy` has of them (#2008), by the host's
 /// path. None when the host no longer lists the series.
 pub fn from_host_detail(
-    detail: SeriesDetail,
+    mut detail: SeriesDetail,
     id: u64,
     hosts: &[HostLibrary],
     now: SystemTime,
@@ -740,6 +749,12 @@ pub fn from_host_detail(
     let thin = host_card(host, host.series(sid)?, now)?;
     let ours = |id: u64| remote(index, id);
     let file = |id: u64| ours(id).filter(|_| split(id).is_none());
+    // An older host does not say which seasons are on the entry
+    if detail.on_entry.is_empty() {
+        let files = detail.episodes.iter().chain(&detail.unmatched_files);
+        let held: Vec<_> = files.map(|e| (e.season.unwrap_or(1), e.number)).collect();
+        detail.on_entry = cards::seasons_on_entry(&detail, &held);
+    }
     // Listed in full, so a field added later is a decision here and not a leak.
     let SeriesDetail {
         mut card,
@@ -765,6 +780,7 @@ pub fn from_host_detail(
         schedule_notes,
         extras,
         unmatched_files,
+        on_entry,
         characters,
         recommendations,
         has_graph,
@@ -861,6 +877,7 @@ pub fn from_host_detail(
         schedule_notes,
         extras,
         unmatched_files: unmatched_files.into_iter().filter_map(row).collect(),
+        on_entry,
         characters: characters
             .into_iter()
             .map(|mut p| {

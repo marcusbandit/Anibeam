@@ -455,33 +455,9 @@ Item {
         if (r.error) frame.fail(r.error, page.retry(run, said))
         else { var line = said(r); if (line) frame.toast(line) }
     }
-    // The seasons one count on the list entry goes through, the core's `counted_seasons`: the
-    // first, and a later one whose numbers run on from all before it, specials aside
-    function countedSeasons() {
-        var spans = {}, last = 0
-        episodes.forEach(function(e) {
-            var s = e.season ?? 1, span = spans[s] || [e.number, e.number]
-            if (e.number > 0 && s > 0) spans[s] = [Math.min(span[0], e.number), Math.max(span[1], e.number)]
-        })
-        return Object.keys(spans).map(Number).sort(function(a, b) { return a - b }).filter(function(s) {
-            var on = spans[s][0] > last
-            last = Math.max(last, spans[s][1])
-            return on
-        })
-    }
-    // The seasons a mark in `season` moves: that one, and with a tracker behind the show every
-    // season its one count goes through, when this is one of them
-    function seasonsMarked(season, tracked) {
-        var counted = countedSeasons()
-        return tracked && counted.indexOf(season) >= 0 ? counted : [season]
-    }
-    // Whether a mark in `season` goes to the list entry, the core's `on_the_entry`. Any
-    // other is kept on this device, and the entry's count is no way back for it (#2165)
-    function onTheEntry(season) {
-        var counted = countedSeasons()
-        if (season === 0) return counted.length === 0 && card.format !== "TV"
-        return counted.length === 0 || counted.indexOf(season) >= 0 || season < counted[0]
-    }
+    // Whether a mark in `season` goes to the list entry. Any other is kept on this device, and
+    // the entry's count is no way back for it (#2165)
+    function onTheEntry(season) { return (detail.on_entry || []).indexOf(season) >= 0 }
     // The season a mark on a row goes with: a row with no file may carry a number of the list
     // entry's under the newest season's name
     function markSeason(ep) { return ep.counts_in ?? ep.season ?? 1 }
@@ -491,7 +467,8 @@ Item {
         var before = card.watched !== null && card.watched !== undefined ? card.watched : -1
         optimisticProgress = target
         var id = props.id, season = markSeason(ep)
-        optimisticSeasons = seasonsMarked(season, before >= 0)
+        // With a tracker behind the show its one count goes through every season on the entry
+        optimisticSeasons = before >= 0 && onTheEntry(season) ? detail.on_entry : [season]
         // An absent episode has no file; its integral number reads the target on its own
         optimisticFile = ep.file !== undefined ? ep.file : -1
         optimisticWatched = !watched
