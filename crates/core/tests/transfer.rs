@@ -713,9 +713,9 @@ fn a_newer_document_and_an_unreadable_one_fail_at_once() {
     );
 }
 
-/// A backup of three shows in `lib`, made without the sign-ins switch: a match made by
+/// An export of three shows in `lib`, made without the sign-ins switch: a match made by
 /// hand, a hidden show with a track choice and a count set by hand, and a fixed file.
-fn library_backup(lib: &Path) -> String {
+fn library_export(lib: &Path) -> String {
     let at = |name: &str| lib.join(name).to_string_lossy().into_owned();
     serde_json::json!({
         "format": "anibeam-export",
@@ -747,7 +747,7 @@ fn library_backup(lib: &Path) -> String {
     .to_string()
 }
 
-/// What the backup said about each show, whether it is missing, and how many files it has.
+/// What the export said about each show, whether it is missing, and how many files it has.
 fn imported(core: &Core) -> Vec<String> {
     core.store()
         .read(|c| {
@@ -785,7 +785,7 @@ fn put_episode(lib: &Path, show: &str) {
 }
 
 /// #2238: an import before the videos are in place. Until a show's folder has been found
-/// once, no scan takes the show or anything the backup said about it: not one that finds
+/// once, no scan takes the show or anything the export said about it: not one that finds
 /// another show, not one of an empty library folder, not one of the show alone, and not
 /// one that finds its folder with no video in it yet.
 #[test]
@@ -797,7 +797,7 @@ fn an_imported_show_waits_for_its_files_through_every_scan() {
         if let Some(other) = beside {
             put_episode(&lib, other);
         }
-        let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+        let path = write_document(dir.path(), "export.json", &library_export(&lib));
         let job = started(&core, Call::Import { path });
         assert_eq!(summary_of(common::wait_job(&c, job)).series_created, 3);
         // The import scans the show with the fix by itself.
@@ -839,7 +839,7 @@ fn an_imported_show_waits_for_its_files_through_every_scan() {
     }
 }
 
-/// #2238: a folder that is there with no video in it when the backup is imported, as in
+/// #2238: a folder that is there with no video in it when the export is imported, as in
 /// the middle of a copy, is no found show either. In a library folder with nothing else it
 /// does not pass for a show the source held, which would make the source unavailable.
 #[test]
@@ -851,7 +851,7 @@ fn an_imported_show_waits_in_a_folder_with_no_video_yet() {
         if let Some(other) = beside {
             put_episode(&lib, other);
         }
-        let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+        let path = write_document(dir.path(), "export.json", &library_export(&lib));
         let job = started(&core, Call::Import { path });
         common::wait_job(&c, job);
         scan_all(&core, &c);
@@ -868,44 +868,49 @@ fn an_imported_show_waits_in_a_folder_with_no_video_yet() {
 }
 
 /// #2238: a show in two season folders, each matched by hand. The first one alone reads as
-/// the show itself, and it still has its match when the second one arrives.
+/// the show itself, with its match, and takes the match along when the second one arrives.
 #[test]
 fn an_imported_season_keeps_its_match_while_the_next_is_on_its_way() {
     let (dir, core, c) = common::open_core();
     let lib = dir.path().join("anime");
     fs::create_dir_all(&lib).unwrap();
+    let at = |name: &str| lib.join("Show").join(name).to_string_lossy().into_owned();
     let season = |n: u64| {
         serde_json::json!({
             "kind": "series", "title": format!("Show {n}"), "hidden": false,
-            "path": lib.join("Show").join(format!("Season {n}")).to_string_lossy(),
+            "path": at(&format!("Season {n}")),
             "match": { "provider": "anilist", "anilistId": 100 + n, "malId": null }
         })
     };
-    let mut doc: serde_json::Value = serde_json::from_str(&library_backup(&lib)).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&library_export(&lib)).unwrap();
     doc["series"] = serde_json::json!([season(1), season(2)]);
-    let path = write_document(dir.path(), "backup.json", &doc.to_string());
+    let path = write_document(dir.path(), "export.json", &doc.to_string());
     let job = started(&core, Call::Import { path });
     common::wait_job(&c, job);
-    for n in 1..=2 {
+    let put_season = |n: u64| {
         let folder = lib.join("Show").join(format!("Season {n}"));
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join(format!("Show S0{n}E01.mkv")), b"x").unwrap();
         for _ in 0..2 {
             scan_all(&core, &c);
         }
-    }
-    assert_eq!(
+    };
+    let present = || {
         rows(
             &core,
-            "SELECT path, concat_ws(' ', anilist_id, missing_since IS NOT NULL) FROM series ORDER BY path"
-        ),
-        [1, 2].map(|n| (
-            lib.join("Show")
-                .join(format!("Season {n}"))
-                .to_string_lossy()
-                .into_owned(),
-            format!("{} 0", 100 + n)
-        ))
+            "SELECT path, CAST(anilist_id AS TEXT) FROM series WHERE missing_since IS NULL ORDER BY path",
+        )
+    };
+    put_season(1);
+    let show = lib.join("Show").to_string_lossy().into_owned();
+    assert_eq!(present(), [(show, "101".to_string())]);
+    put_season(2);
+    assert_eq!(
+        present(),
+        [
+            (at("Season 1"), "101".to_string()),
+            (at("Season 2"), "102".to_string())
+        ]
     );
 }
 
@@ -917,7 +922,7 @@ fn an_import_keeps_a_listed_show_whose_folder_is_gone() {
     let lib = dir.path().join("anime");
     put_episode(&lib, "Another");
     put_episode(&lib, "Matched");
-    let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+    let path = write_document(dir.path(), "export.json", &library_export(&lib));
     core.call(Call::AddSource {
         path: lib.to_string_lossy().into_owned(),
     })
@@ -939,7 +944,7 @@ fn an_imported_show_found_once_goes_with_its_folder() {
     let lib = dir.path().join("anime");
     put_episode(&lib, "Another");
     put_episode(&lib, "Matched");
-    let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+    let path = write_document(dir.path(), "export.json", &library_export(&lib));
     let job = started(&core, Call::Import { path: path.clone() });
     common::wait_job(&c, job);
     scan_all(&core, &c);

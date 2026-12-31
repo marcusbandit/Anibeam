@@ -256,18 +256,68 @@ fn previously_tracked(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
     )?)
 }
 
-/// A show now read one folder up keeps its old row, moved to the new path.
-/// The move needs one old row under that path that shares a file with the
-/// show (or a missing direct child): a sample it held or an episode deleted
-/// since need not be there, or else the only one with a match or a
+/// A show's row whose path the walk did not produce.
+struct Orphan {
+    path: String,
+    id: u64,
+    missing: bool,
+    awaits_files: bool,
+}
+
+/// Specials, OVA, Extras or a later season, by the folder's own name.
+fn is_side(path: &str) -> bool {
+    Path::new(path)
+        .file_name()
+        .is_some_and(|n| walk::is_side_folder(&n.to_string_lossy()))
+}
+
+fn shares_a_file(tx: &Transaction, id: u64, s: &ScannedSeries) -> Result<bool, CoreError> {
+    let mut stmt = tx.prepare_cached("SELECT path FROM files WHERE series_id = ?1")?;
+    let old: HashSet<String> = stmt
+        .query_map(params![id as i64], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(s.files.iter().any(|f| old.contains(&f.path)))
+}
+
+/// Gives a row the path of the show the walk read its files as. A row already
+/// there is dropped when blank, and keeps the path otherwise.
+fn repoint(
+    tx: &Transaction,
+    (id, from): (u64, &str),
+    s: &ScannedSeries,
+    existing: &mut HashMap<(String, String), Existing>,
+    deleted: &mut Vec<u64>,
+) -> Result<bool, CoreError> {
+    let show = SeriesKind::Show.as_str().to_string();
+    let key = (show.clone(), s.path.clone());
+    if let Some(e) = existing.get(&key) {
+        if !is_blank(tx, e.id)? {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM series WHERE id = ?1", params![e.id as i64])?;
+        deleted.push(e.id);
+    }
+    tx.execute(
+        "UPDATE series SET path = ?2, folder_name = ?3 WHERE id = ?1",
+        params![id as i64, s.path, s.name],
+    )?;
+    if let Some(e) = existing.remove(&(show, from.to_string())) {
+        existing.insert(key, e);
+    }
+    Ok(true)
+}
+
+/// A show now read one folder up, or one down, keeps its old row, moved to the
+/// new path. The move up needs one old row under that path that shares a file
+/// with the show (or a missing direct child): a sample it held or an episode
+/// deleted since need not be there, or else the only one with a match or a
 /// history; a Specials, OVA, Extras or later-season row never moves, and a
 /// new-path row is dropped first only when blank. Returns (moved, dropped).
 ///
-/// A row that waits for its files (#2238) has none to share, so it moves only
-/// when the show's files are in its own folder. While any other show waits at
-/// or under the new path the layout is not whole yet, and it stays: the first
-/// of two season folders reads as the show itself until the second is there.
-/// It never competes with a row whose files are known.
+/// A row that waits for its files (#2238) has none to share, so the show's
+/// files being in its own folder stand in for that. It gives way to a row that
+/// could take the path and whose files are known, and to a blank one that
+/// waits at the path itself, whose own files are still on their way.
 fn repoint_moved_shows(
     tx: &Transaction,
     scanned: &[&ScannedSeries],
@@ -279,118 +329,114 @@ fn repoint_moved_shows(
         .iter()
         .map(|s| (s.kind.as_str(), s.path.as_str()))
         .collect();
-    let mut orphans: Vec<(String, u64, bool)> = existing
+    let mut orphans: Vec<Orphan> = existing
         .iter()
         .filter(|((kind, path), _)| {
             kind == show
                 && !scanned_keys.contains(&(kind.as_str(), path.as_str()))
                 && in_scope(path)
         })
-        .map(|((_, path), e)| (path.clone(), e.id, e.missing))
+        .map(|((_, path), e)| Orphan {
+            path: path.clone(),
+            id: e.id,
+            missing: e.missing,
+            awaits_files: e.awaits_files,
+        })
         .collect();
     if orphans.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
-    orphans.sort_unstable();
-    let waiting = still_waiting(existing, scanned);
+    orphans.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     let mut moved: Vec<u64> = Vec::new();
     let mut deleted: Vec<u64> = Vec::new();
     for s in scanned.iter().filter(|s| s.kind == SeriesKind::Show) {
-        let files: HashSet<&str> = s.files.iter().map(|f| f.path.as_str()).collect();
-        let mut found: Vec<(&str, u64)> = Vec::new();
-        let (mut known, mut waits) = (false, Vec::new());
         let above_waits = existing
             .get(&(show.to_string(), s.path.clone()))
             .is_some_and(|e| e.awaits_files);
-        for (path, id, missing) in &orphans {
-            if path == &s.path || !under(path, &s.path) || moved.contains(id) {
+        let mut found: Vec<&Orphan> = Vec::new();
+        let mut read_here: Vec<&Orphan> = Vec::new();
+        let mut known = false;
+        for o in &orphans {
+            if o.path == s.path || !under(&o.path, &s.path) || moved.contains(&o.id) {
                 continue;
             }
-            if waiting.iter().any(|(_, w)| w == id) {
-                if !above_waits
-                    && s.files.iter().any(|f| under(&f.path, path))
-                    && !waiting.iter().any(|(p, w)| w != id && under(p, &s.path))
-                {
-                    waits.push((path.as_str(), *id));
+            let fits = if o.awaits_files {
+                let here = s.files.iter().any(|f| under(&f.path, &o.path));
+                if here {
+                    read_here.push(o);
                 }
-                continue;
-            }
-            let fits = if *missing {
-                Path::new(path).parent() == Some(Path::new(&s.path))
+                here && !above_waits
+            } else if o.missing {
+                Path::new(&o.path).parent() == Some(Path::new(&s.path))
             } else {
-                let mut stmt = tx.prepare_cached("SELECT path FROM files WHERE series_id = ?1")?;
-                let old: Vec<String> = stmt
-                    .query_map(params![*id as i64], |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
-                old.iter().any(|p| files.contains(p.as_str()))
+                shares_a_file(tx, o.id, s)?
             };
             if fits {
-                known |= !missing;
-                found.push((path, *id));
+                known |= !o.missing && !o.awaits_files && !is_side(&o.path) && !is_blank(tx, o.id)?;
+                found.push(o);
             }
         }
-        if !known {
-            found.append(&mut waits);
+        if known {
+            found.retain(|o| !o.awaits_files);
         }
-        let side = |path: &str| {
-            Path::new(path)
-                .file_name()
-                .is_some_and(|n| walk::is_side_folder(&n.to_string_lossy()))
-        };
         // Several old rows fit when a wrapper used to split the show: the
-        // one with a match or a history wins, if only one has.
+        // one with a match or a history wins, if only one has, or else the
+        // only one with anything else the user gave it.
         if found.len() > 1 {
-            let mut held = Vec::new();
-            for f in found {
-                if !side(f.0) && has_match_or_history(tx, f.1)? {
-                    held.push(f);
+            found.retain(|o| !is_side(&o.path));
+            let (mut held, mut kept) = (Vec::new(), Vec::new());
+            for o in found {
+                if has_match_or_history(tx, o.id)? {
+                    held.push(o);
+                } else if !is_blank(tx, o.id)? {
+                    kept.push(o);
                 }
             }
-            found = held;
+            found = if held.is_empty() { kept } else { held };
         }
-        let [(old_path, id)] = found[..] else {
-            continue;
-        };
-        if side(old_path) {
-            continue;
-        }
-        let key = (show.to_string(), s.path.clone());
-        if let Some(e) = existing.get(&key) {
-            if !is_blank(tx, e.id)? {
-                continue;
+        let took = match found[..] {
+            [o] if !is_side(&o.path) => {
+                repoint(tx, (o.id, &o.path), s, existing, &mut deleted)?.then_some(o.id)
             }
-            tx.execute("DELETE FROM series WHERE id = ?1", params![e.id as i64])?;
-            deleted.push(e.id);
+            _ => None,
+        };
+        moved.extend(took);
+        // The rest of the rows an import stored for this one show have been
+        // found, here. One with a match or a history of its own is kept.
+        for o in read_here.into_iter().filter(|o| took != Some(o.id)) {
+            if !has_match_or_history(tx, o.id)? && (took.is_some() || is_blank(tx, o.id)?) {
+                tx.execute(
+                    "UPDATE series SET awaits_files = 0 WHERE id = ?1",
+                    params![o.id as i64],
+                )?;
+                if let Some(e) = existing.get_mut(&(show.to_string(), o.path.clone())) {
+                    e.awaits_files = false;
+                }
+            }
         }
-        tx.execute(
-            "UPDATE series SET path = ?2, folder_name = ?3 WHERE id = ?1",
-            params![id as i64, s.path, s.name],
-        )?;
-        if let Some(e) = existing.remove(&(show.to_string(), old_path.to_string())) {
-            existing.insert(key, e);
+    }
+    // The other way: the first of a show's season folders reads as the show
+    // itself until the second is there. The row goes back down to the one
+    // folder that has its files.
+    for o in orphans.iter().filter(|o| !o.missing) {
+        if moved.contains(&o.id) {
+            continue;
         }
-        moved.push(id);
+        let mut parts: Vec<&ScannedSeries> = Vec::new();
+        for s in scanned {
+            if s.kind == SeriesKind::Show && under(&s.path, &o.path) && shares_a_file(tx, o.id, s)?
+            {
+                parts.push(s);
+            }
+        }
+        if let [s] = parts[..]
+            && !is_side(&s.path)
+            && repoint(tx, (o.id, &o.path), s, existing, &mut deleted)?
+        {
+            moved.push(o.id);
+        }
     }
     Ok((moved, deleted))
-}
-
-/// The rows an import stored that this walk did not find either, by path.
-fn still_waiting(
-    existing: &HashMap<(String, String), Existing>,
-    scanned: &[&ScannedSeries],
-) -> Vec<(String, u64)> {
-    let mut waiting: HashMap<(&str, &str), u64> = existing
-        .iter()
-        .filter(|(_, e)| e.awaits_files)
-        .map(|((kind, path), e)| ((kind.as_str(), path.as_str()), e.id))
-        .collect();
-    for s in scanned {
-        waiting.remove(&(s.kind.as_str(), s.path.as_str()));
-    }
-    waiting
-        .into_iter()
-        .map(|((_, path), id)| (path.to_string(), id))
-        .collect()
 }
 
 /// Writes one source's walk into the tables. `only_under` limits the work to
@@ -432,11 +478,36 @@ pub fn reconcile_source(
             existing.insert(key, value);
         }
     }
-    let in_scope_series: Vec<&ScannedSeries> =
-        scanned.iter().filter(|s| in_scope(&s.path)).collect();
+    let scanned_keys: HashSet<(&str, &str)> = scanned
+        .iter()
+        .map(|s| (s.kind.as_str(), s.path.as_str()))
+        .collect();
+    // A show in scope that now reads as several takes them all into scope: its
+    // row belongs to one of them.
+    let split: Vec<&str> = existing
+        .iter()
+        .filter(|((kind, path), e)| {
+            !e.missing
+                && kind == SeriesKind::Show.as_str()
+                && in_scope(path)
+                && !scanned_keys.contains(&(kind.as_str(), path.as_str()))
+        })
+        .map(|((_, path), _)| path.as_str())
+        .collect();
+    let in_scope_series: Vec<&ScannedSeries> = scanned
+        .iter()
+        .filter(|s| in_scope(&s.path) || split.iter().any(|path| under(&s.path, path)))
+        .collect();
     let (moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &in_scope, &mut existing)?;
     out.deleted = deleted;
-    let waiting = still_waiting(&existing, &in_scope_series);
+    // What an import stored that this walk did not find either.
+    let waiting: Vec<String> = existing
+        .iter()
+        .filter(|((kind, path), e)| {
+            e.awaits_files && !scanned_keys.contains(&(kind.as_str(), path.as_str()))
+        })
+        .map(|((_, path), _)| path.clone())
+        .collect();
 
     // What the user said files are (#170), by path; few, so read once.
     let fixes = readings::load_fixes(tx)?;
@@ -462,17 +533,16 @@ pub fn reconcile_source(
                         params![e.id as i64],
                     )?;
                 }
-                // Read only from the folder of a show that waits inside it, it
-                // is not found itself, and that show keeps its claim (#2238).
-                let inside: Vec<&str> = waiting
-                    .iter()
-                    .map(|(path, _)| path.as_str())
-                    .filter(|path| e.awaits_files && under(path, &s.path))
-                    .collect();
-                let still_waits = !inside.is_empty()
-                    && s.files
-                        .iter()
-                        .all(|f| inside.iter().any(|path| under(&f.path, path)));
+                // A blank show read only from the folder of one that waits inside
+                // it is not found itself, and that one keeps its claim (#2238).
+                let still_waits = e.awaits_files
+                    && !s.files.is_empty()
+                    && s.files.iter().all(|f| {
+                        waiting
+                            .iter()
+                            .any(|path| under(path, &s.path) && under(&f.path, path))
+                    })
+                    && is_blank(tx, e.id)?;
                 tx.execute(
                     "UPDATE series SET folder_name = ?2, missing_since = NULL, awaits_files = ?3 WHERE id = ?1",
                     params![e.id as i64, s.name, still_waits],
@@ -2532,7 +2602,7 @@ mod tests {
         store.close();
     }
 
-    /// #2238: a backup with a show and one inside it, of which only the inner folder is
+    /// #2238: an export with a show and one inside it, of which only the inner folder is
     /// there yet. It reads as the outer show, scan after scan, and neither takes the other.
     #[test]
     fn a_show_read_from_a_waiting_folder_is_not_found_yet() {
@@ -2562,7 +2632,7 @@ mod tests {
         store.close();
     }
 
-    /// #2238: a backup from before the walk read the show one folder up. Its files are there,
+    /// #2238: an export from before the walk read the show one folder up. Its files are there,
     /// so it takes the place of the row the scan made for them.
     #[test]
     fn a_waiting_show_whose_files_are_read_one_folder_up_moves_there() {
@@ -2585,7 +2655,7 @@ mod tests {
 
     /// #2238: a show on disk moves up with its match past one that waits beside it, whose
     /// files may be there too, and past a blank one that waits above it. One that waits above
-    /// it with a status from the backup keeps its place.
+    /// it with a status from the export keeps its place.
     #[test]
     fn a_waiting_show_costs_no_other_show_its_match() {
         for files in [&[EP11, LOOSE][..], &[EP11, EP12, LOOSE][..]] {
@@ -2623,6 +2693,154 @@ mod tests {
             assert_eq!(paths_of(&store), expected);
             store.close();
         }
+    }
+
+    const INNER12: &str = "/lib/Show/Show.S01E12-GRP";
+
+    /// #2238: an export with a row for each episode folder of one show, all there. The one
+    /// with a match takes the show, or the only one with anything set, and the rest are found
+    /// with it. Two with a match each keep theirs.
+    #[test]
+    fn waiting_rows_of_one_show_do_not_hold_each_other_up() {
+        for set in [MATCHED, "hidden = 1"] {
+            let (_dir, store) = store_with_source();
+            let first = old_row(&store, INNER, None, set);
+            let second = old_row(&store, INNER12, None, "");
+            waits(&store, &[first, second]);
+            reconcile_parent(&store, &[EP11, EP12]);
+            assert_eq!(paths_of(&store), vec![(first, "/lib/Show".to_string())]);
+            assert!(!shows(&store)[0].3);
+            store.close();
+        }
+
+        let (_dir, store) = store_with_source();
+        let first = old_row(&store, INNER, None, MATCHED);
+        let second = old_row(&store, INNER12, None, MATCHED);
+        waits(&store, &[first, second]);
+        for _ in 0..2 {
+            reconcile_parent(&store, &[EP11, EP12]);
+        }
+        assert_eq!(
+            paths_of(&store)[..2],
+            [(first, INNER.to_string()), (second, INNER12.to_string())]
+        );
+        store.close();
+
+        let (_dir, store) = store_with_source();
+        let blank = [INNER, INNER12].map(|path| old_row(&store, path, None, ""));
+        waits(&store, &blank);
+        let r = reconcile_parent(&store, &[EP11, EP12]);
+        assert_eq!(
+            paths_of(&store),
+            vec![(r.added[0], "/lib/Show".to_string())]
+        );
+        store.close();
+    }
+
+    /// #2238: rows on disk that cannot take the path, a Specials folder and one with nothing
+    /// set, leave it to the show that waits, on the first scan.
+    #[test]
+    fn a_row_that_cannot_take_the_path_leaves_it_to_a_waiting_show() {
+        for (path, file) in [("/lib/Show/Specials", SPECIAL), (INNER12, EP12)] {
+            let (_dir, store) = store_with_source();
+            old_row(&store, path, Some(file), "");
+            let waiting = old_row(&store, INNER, None, MATCHED);
+            waits(&store, &[waiting]);
+            let files: &'static [&'static str] = if file == EP12 {
+                &[EP11, EP12]
+            } else {
+                &[EP11, SPECIAL]
+            };
+            reconcile_parent(&store, files);
+            assert_eq!(paths_of(&store), vec![(waiting, "/lib/Show".to_string())]);
+            store.close();
+        }
+    }
+
+    /// #2238: a scan of one show knows what the walk found outside its scope.
+    #[test]
+    fn a_film_out_of_scope_does_not_hold_a_waiting_show_up() {
+        const FILM: &str = "/lib/Show/Show - Movie.mkv";
+        let (_dir, store) = store_with_source();
+        let film = old_row(&store, FILM, None, "kind = 'movie'");
+        let waiting = old_row(&store, INNER, None, MATCHED);
+        waits(&store, &[film, waiting]);
+        store
+            .tx(|tx| {
+                let both = [
+                    scanned(SeriesKind::Show, "/lib/Show", "Show", &[EP11]),
+                    scanned(SeriesKind::Movie, FILM, "Show - Movie", &[FILM]),
+                ];
+                reconcile_source(tx, 1, &both, Some(&[INNER.to_string()]), 20)
+            })
+            .unwrap();
+        assert_eq!(
+            paths_of(&store),
+            vec![(film, FILM.to_string()), (waiting, "/lib/Show".to_string())]
+        );
+        store.close();
+    }
+
+    /// #2238: a show that waits with a match, above one that waits inside it, is found by the
+    /// files of the inner folder, and goes with them.
+    #[test]
+    fn a_matched_show_read_from_a_waiting_folder_is_found() {
+        let (_dir, store) = store_with_source();
+        let outer = old_row(&store, "/lib/Show", None, MATCHED);
+        let inner = old_row(&store, INNER, None, "");
+        watched(&store, inner);
+        waits(&store, &[outer, inner]);
+        reconcile_parent(&store, &[EP11]);
+        reconcile_empty(&store);
+        assert_eq!(paths_of(&store), vec![(inner, INNER.to_string())]);
+        store.close();
+    }
+
+    const S1: &str = "/lib/Show/Season 1";
+    const S1E1: &str = "/lib/Show/Season 1/Show S01E01.mkv";
+    const S2: &str = "/lib/Show/Season 2";
+    const S2E1: &str = "/lib/Show/Season 2/Show S02E01.mkv";
+
+    /// #2238: a show read from its first season alone goes back down to that folder when the
+    /// second arrives, also when the scan is only of the second. A later season never takes it.
+    #[test]
+    fn a_show_that_splits_into_seasons_keeps_its_row_on_the_first() {
+        for scope in [None, Some(S2)] {
+            let (_dir, store) = store_with_source();
+            let show = old_row(&store, "/lib/Show", Some(S1E1), MATCHED);
+            store
+                .tx(move |tx| {
+                    let seasons = [
+                        scanned(SeriesKind::Show, S1, "Show Season 1", &[S1E1]),
+                        scanned(SeriesKind::Show, S2, "Show Season 2", &[S2E1]),
+                    ];
+                    let scope = scope.map(|path| [path.to_string()]);
+                    reconcile_source(tx, 1, &seasons, scope.as_ref().map(|s| &s[..]), 20)
+                })
+                .unwrap();
+            let rows = shows(&store);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(
+                rows[0],
+                (show, S1.to_string(), Some("anilist".to_string()), false)
+            );
+            assert_eq!((rows[1].1.as_str(), &rows[1].2), (S2, &None));
+            store.close();
+        }
+
+        let (_dir, store) = store_with_source();
+        old_row(&store, "/lib/Show", Some(S2E1), MATCHED);
+        store
+            .tx(|tx| {
+                let seasons = [
+                    scanned(SeriesKind::Show, S1, "Show Season 1", &[S1E1]),
+                    scanned(SeriesKind::Show, S2, "Show Season 2", &[S2E1]),
+                ];
+                reconcile_source(tx, 1, &seasons, None, 20)
+            })
+            .unwrap();
+        assert!(shows(&store).iter().all(|r| r.2.is_none()));
+        store.close();
     }
 
     #[test]
