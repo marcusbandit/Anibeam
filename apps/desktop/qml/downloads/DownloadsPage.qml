@@ -681,7 +681,8 @@ Item {
         var title = page.showName(t.name)
         if (folder !== "" && keyOf(folder) !== "" && keyOf(t.name).indexOf(keyOf(folder)) >= 0) title = folder
         if (title === "") title = folder !== "" ? folder : String(t.name || "")
-        var total = 0, files = t.files || []
+        var total = 0, files = t.files || [], own = (t.parts || []).filter(function(p) { return p.own })
+        if (own.length) files = own.reduce(function(out, p) { return out.concat(p.files.map(function(f) { return t.files[f.file] })) }, [])
         for (var i = 0; i < files.length; i++) if (files[i].episode !== null && files[i].episode !== undefined) total = Math.max(total, files[i].episode)
         if (t.episode !== null && t.episode !== undefined) total = Math.max(total, t.episode)
         return { title: title, query: title, poster: "", cubes: "", total: total, seriesId: -1, status: "", format: "", year: 0, nextAiring: null, airing: false,

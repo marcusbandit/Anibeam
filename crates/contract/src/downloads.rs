@@ -395,6 +395,11 @@ pub struct Torrent {
     /// several files that is not finished; empty otherwise.
     #[serde(default)]
     pub files: Vec<TorrentFile>,
+    /// What a batch is made of, a show at a time: its seasons in order, then
+    /// the specials, OVAs, films and extras beside them. Empty for a torrent
+    /// with fewer than two parts.
+    #[serde(default)]
+    pub parts: Vec<TorrentPart>,
     /// qBittorrent's "download in order" is on for this torrent.
     #[serde(default)]
     pub seq_dl: bool,
@@ -434,6 +439,47 @@ pub struct TorrentFile {
     pub priority: i64,
     #[serde(default)]
     pub episode: Option<f64>,
+}
+
+/// What the files of one part of a batch are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+pub enum TorrentPartKind {
+    Episodes,
+    Specials,
+    Ova,
+    Movie,
+    /// Openings, endings, promos and the like.
+    Extras,
+}
+
+/// One part of a batch: a season of a show in it, or that show's specials,
+/// OVAs, films or extras.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct TorrentPart {
+    /// The show it is of, set on every part when the batch holds more than
+    /// one show and empty otherwise.
+    pub show: String,
+    pub kind: TorrentPartKind,
+    /// The season its names give, for `Episodes`.
+    pub season: Option<u32>,
+    /// Its folder, set when kind and season do not tell it from another part.
+    pub folder: String,
+    /// It is the season the torrent's show is, so its episodes are that
+    /// show's. Several are when their files share one folder.
+    pub own: bool,
+    pub files: Vec<TorrentPartFile>,
+}
+
+/// One video of a part.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct TorrentPartFile {
+    /// Its position in the torrent's `files`.
+    pub file: u32,
+    /// The number its name gives.
+    pub number: Option<f64>,
+    /// What its name calls it, for a file that is no regular episode; empty
+    /// when it has only a number.
+    pub title: String,
 }
 
 /// One release in a subscription's feed, read by the core straight from

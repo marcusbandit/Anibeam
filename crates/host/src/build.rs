@@ -372,6 +372,7 @@ mod tests {
             episode: None,
             batch: false,
             files: Vec::new(),
+            parts: Vec::new(),
             seq_dl: false,
             f_l_piece_prio: false,
             tracker: String::new(),

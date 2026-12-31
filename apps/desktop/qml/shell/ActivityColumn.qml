@@ -67,7 +67,8 @@ Item {
         var out = [], at = {}
         for (var i = 0; i < list.length; i++) {
             var t = list[i]
-            var key = showOf(t) ? "s" + t.series_id : "h" + t.hash
+            // A batch of several seasons shares its episode numbers with nothing: its own line
+            var key = showOf(t) && !root.mixed(t) ? "s" + t.series_id : "h" + t.hash
             if (at[key] === undefined) { at[key] = out.length; out.push([t]) }
             else out[at[key]].push(t)
         }
@@ -143,8 +144,13 @@ Item {
     function showOf(t) { return t.series_id !== null && t.series_id !== undefined ? root.shows[t.series_id] || null : null }
     // A batch read file by file: one cube per episode, done ones on disk, the rest
     // filling as they come; files with no episode number are left out
+    function mixed(t) { return (t.parts || []).length > 1 }
     function episodesOf(t) {
         var out = []
+        if (root.mixed(t)) {
+            t.parts.forEach(function(p) { p.files.forEach(function(f) { var file = t.files[f.file]; if (file) out.push({ n: f.number || 0, p: file.progress || 0, skip: file.priority === 0 }) }) })
+            return out
+        }
         var files = t.files || []
         for (var i = 0; i < files.length; i++) {
             var n = files[i].episode
@@ -432,9 +438,15 @@ Item {
                 text: words.t("activity-column-episodes-done", { done: line.epsDone, count: line.eps.length })
                 role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim
             }
+            Loader {
+                active: !line.done && root.mixed(line.t)
+                visible: active
+                width: parent.width
+                sourceComponent: BatchParts { topPadding: theme.space(2); parts: line.t.parts; files: line.t.files; compact: true; cubeSize: theme.space(5.25) }
+            }
             // Six to a row, so a season reads as two short rows
             EpisodeCubes {
-                visible: !line.done && line.eps.length > 1
+                visible: !line.done && line.eps.length > 1 && !root.mixed(line.t)
                 width: Math.min(parent.width, 6 * (cubeSize + gap) - gap)
                 height: implicitHeight
                 codes: line.eps.map(function(e) { return e.skip ? "o" : e.p >= 1 ? "d" : "t" })
@@ -449,6 +461,7 @@ Item {
             }
             RollControls {
                 width: parent.width
+                mixed: root.mixed(line.t)
                 // A group shows the roll of whichever member belongs to one
                 roll: root.afar ? null : (line.t.grouped ? (line.t.members.filter(function(m) { return !!m.roll })[0] || {}).roll : line.t.roll) || null
             }

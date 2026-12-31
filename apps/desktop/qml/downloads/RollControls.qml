@@ -9,6 +9,9 @@ import com.marcusrosado.Anibeam
 Column {
     id: root
     property var roll: null
+    // The batch holds several seasons or specials: a place in the queue is no episode number,
+    // and its cubes show what the window holds
+    property bool mixed: false
     readonly property bool on: !!roll
     readonly property int remaining: on ? Math.max(0, roll.total - roll.through) : 0
     property bool confirming: false
@@ -26,6 +29,7 @@ Column {
 
     Label {
         objectName: "roll-window"
+        visible: !root.mixed
         width: parent.width
         text: !root.on ? "" : words.t(root.roll.watched > 0 ? "roll-controls-window-watched" : "roll-controls-window",
                                       { ahead: root.roll.ahead, next: root.roll.next, through: root.roll.through, total: root.roll.total, watched: root.roll.watched })

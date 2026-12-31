@@ -134,6 +134,13 @@ Item {
         for (var k in inFlight) t = Math.max(t, Number(k))
         return Math.min(t, 2000)
     }
+    // The files that are this show's episodes: of a batch with several seasons, the season
+    // it is (the core's `own` parts)
+    function ownFiles(t) {
+        var files = t.files || [], parts = t.parts || []
+        if (!parts.length) return files
+        return parts.reduce(function(out, p) { return p.own ? out.concat(p.files.map(function(f) { return files[f.file] })) : out }, [])
+    }
     // Episode number to how far along its torrent is, for every episode a torrent of this
     // show carries and has not finished; a batch is read file by file
     readonly property var inFlight: {
@@ -143,8 +150,8 @@ Item {
         for (var i = 0; i < torrents.length; i++) {
             var t = torrents[i]
             if ((t.progress || 0) >= 1) continue
-            var files = t.files || []
-            if (files.length) {
+            var files = ownFiles(t)
+            if ((t.files || []).length) {
                 for (var j = 0; j < files.length; j++) {
                     var f = files[j], n = f.episode
                     if (n === null || n === undefined || n !== Math.floor(n) || f.priority === 0) continue
@@ -1557,8 +1564,11 @@ Item {
         readonly property bool stopped: root.stoppedState(t)
         readonly property bool broken: t.state === "error" || t.state === "missingFiles"
         readonly property var files: t.files || []
+        // Seasons, specials and films in one torrent, each with episodes of its own
+        readonly property bool mixed: (t.parts || []).length > 1
         readonly property var eps: {
             var out = []
+            if (mixed) return out
             for (var i = 0; i < files.length; i++) {
                 var n = files[i].episode
                 if (n === null || n === undefined || n !== Math.floor(n) || n < 1) continue
@@ -1571,6 +1581,7 @@ Item {
         readonly property bool seq: !!t.seq_dl
         // The episodes in words: "Episodes 1 to 12", or the one a single file carries
         readonly property string episodeWords: {
+            if (mixed) return ""
             if (live.length > 1) return root.episodesPhrase(live)
             if (live.length === 1) return words.t("episode-number", { number: live[0].n })
             if (t.episode !== null && t.episode !== undefined) return words.t("episode-number", { number: t.episode })
@@ -1611,7 +1622,8 @@ Item {
             // the figures
             Item {
                 width: parent.width
-                height: headCol.implicitHeight
+                // A batch's parts take the whole width, so they start under the controls too
+                height: card.mixed ? Math.max(headCol.implicitHeight, controls.implicitHeight) : headCol.implicitHeight
                 z: 1
                 Column {
                     id: headCol
@@ -1647,7 +1659,7 @@ Item {
                             role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim
                         }
                     }
-                    RollControls { width: parent.width; roll: card.t.roll || null }
+                    RollControls { width: parent.width; roll: card.t.roll || null; mixed: card.mixed }
                 }
                 Column {
                     id: controls
@@ -1720,8 +1732,14 @@ Item {
                 badgeText: badgeIndex >= 0 ? Math.floor(card.eps[badgeIndex].p * 100) + "%" : ""
                 tipFor: function(i, code) { var e = card.eps[i]; return e.skip ? words.t("get-show-cube-skipped", { number: e.n }) : e.p >= 1 ? words.t("get-show-cube-done", { number: e.n }) : words.t("get-show-cube-percent", { number: e.n, percent: Math.floor(e.p * 100) }) }
             }
+            Loader {
+                active: card.mixed
+                visible: active
+                width: parent.width
+                sourceComponent: BatchParts { objectName: "get-torrent-parts"; parts: card.t.parts; files: card.files }
+            }
             EpisodeCubes {
-                visible: card.eps.length <= 1
+                visible: !card.mixed && card.eps.length <= 1
                 width: parent.width
                 height: implicitHeight
                 codes: theme.cubeSteps(card.t.progress || 0, 40, card.broken ? "e" : "t", "g")
