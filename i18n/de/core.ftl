@@ -480,6 +480,7 @@ core-pair-bad = Die Kopplungsanfrage konnte nicht gelesen werden.
 core-pair-unsigned = Für die Kopplung braucht das Gerät eine neuere Version von Anibeam.
 core-host-pair-first = Kopple dieses Gerät zuerst mit dem Computer.
 core-host-ticket-refused = Der Link zur Folge funktioniert nicht mehr. Öffne die Folge erneut.
+core-host-through-proxy = Der Computer antwortet nicht über einen Proxy. Verbinde dich direkt mit seiner Tailscale-Adresse.
 core-host-starting = Startet
 core-host-serving = Erreichbar unter { $addresses }
 core-host-no-tailscale = Tailscale ist nicht verbunden

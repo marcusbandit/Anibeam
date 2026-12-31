@@ -498,6 +498,7 @@ core-pair-bad = ペアリングのリクエストを読み取れませんでし�
 core-pair-unsigned = ペアリングにはそのデバイス側で新しいAnibeamが必要です。
 core-host-pair-first = 先にこのデバイスとそのパソコンをペアリングしてください。
 core-host-ticket-refused = エピソードへのリンクが使えなくなりました。エピソードをもう一度開いてください。
+core-host-through-proxy = そのパソコンはプロキシ経由では応答しません。Tailscaleアドレスに直接接続してください。
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = { $addresses }で公開中

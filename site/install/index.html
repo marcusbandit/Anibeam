@@ -52,12 +52,21 @@
 // to install one IPA.
 const SCHEMES = { altstore: "altstore", sidestore: "sidestore", livecontainer: "livecontainer" };
 const KEYS = { stable: "phone", nightly: "phone_nightly" };
-const PREFIX = "https://github.com/marcusbandit/Anibeam/releases/download/";
 const SOURCE = "https://anibeam.app/altstore/source.json";
-const okIpa = (ipa) => typeof ipa === "string" && ipa.startsWith(PREFIX) && ipa.endsWith(".ipa") && !/[\s<>"]/.test(ipa);
-const done = (ipa, scheme) => okIpa(ipa)
-  ? { ipa, redirect: scheme + "://install?url=" + encodeURIComponent(ipa) }
-  : { error: "That is not an Anibeam IPA link." };
+// One tag and one .ipa under this project's releases, each of plain characters.
+const RELEASE = /^\/marcusbandit\/Anibeam\/releases\/download\/[\w.+-]+\/[\w.+-]+\.ipa$/;
+// The address as the browser resolves it, or null when it is not one of this project's IPAs.
+const ownIpa = (ipa) => {
+  let u;
+  try { u = new URL(ipa); } catch { return null; }
+  return u.origin === "https://github.com" && !u.username && !u.password && !u.search && !u.hash && RELEASE.test(u.pathname) ? u.href : null;
+};
+const done = (link, scheme) => {
+  const ipa = ownIpa(link);
+  return ipa
+    ? { ipa, redirect: scheme + "://install?url=" + encodeURIComponent(ipa) }
+    : { error: "That is not an Anibeam IPA link." };
+};
 const source = (scheme) => ({ feed: SOURCE, redirect: scheme + "://source?url=" + encodeURIComponent(SOURCE) });
 // What is wanted: from the address (url=), or from the release list (channel=, source=), null until it is read.
 function wanted(search) {

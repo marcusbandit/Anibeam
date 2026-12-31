@@ -478,6 +478,7 @@ core-pair-bad = Non è stato possibile leggere la richiesta di abbinamento.
 core-pair-unsigned = Per l'abbinamento serve un Anibeam più recente su quel dispositivo.
 core-host-pair-first = Prima abbina questo dispositivo a quel computer.
 core-host-ticket-refused = Quel link all'episodio non funziona più. Riapri l'episodio.
+core-host-through-proxy = Quel computer non risponde tramite un proxy. Collegati direttamente al suo indirizzo Tailscale.
 core-host-starting = Avvio
 core-host-serving = In servizio su { $addresses }
 core-host-no-tailscale = Tailscale non è connesso

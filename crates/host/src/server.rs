@@ -265,6 +265,11 @@ fn pair_first() -> String {
     anibeam_contract::i18n::tr("core-host-pair-first", &[])
 }
 
+/// What a request a proxy on this machine passed on is told.
+fn through_proxy() -> String {
+    anibeam_contract::i18n::tr("core-host-through-proxy", &[])
+}
+
 /// What a request under a ticket that does not open it is told.
 fn ticket_refused() -> String {
     anibeam_contract::i18n::tr("core-host-ticket-refused", &[])
@@ -278,7 +283,8 @@ fn ticket_refused() -> String {
 /// answered from off the tailnet too. With the home network shared, a device
 /// there that is not paired reaches the hello and pairing alone
 /// (`trust::limited`). A request under a ticket is the ticket's to open
-/// (`tickets`). It runs before every route.
+/// (`tickets`). One a proxy on this machine passed on is refused before any of
+/// that (`trust::forwarded`). It runs before every route.
 async fn trusted(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
@@ -288,6 +294,12 @@ async fn trusted(
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    // Passed on by a proxy here, it is not this machine's own, and nothing it carries
+    // says whose it is (#1835).
+    if trust::forwarded(request.headers()) && team.is_here(from.ip()) {
+        tracing::debug!("host refused {from}: passed on by a proxy on this machine");
+        return error(StatusCode::FORBIDDEN, &through_proxy());
+    }
     if let Some(TicketClaim(token)) = request.extensions().get::<TicketClaim>().cloned() {
         return under_ticket(team, from, token, request, next).await;
     }

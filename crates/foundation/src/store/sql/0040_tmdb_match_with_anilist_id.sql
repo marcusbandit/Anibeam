@@ -1,0 +1,14 @@
+-- A TMDB match that still carries an AniList id (#1683) draws AniList's record on its page,
+-- while its IMDb score, its pictures and its ani.zip episodes went by the provider column.
+-- No writer leaves such a row now: each clears the ids of the others. What an older build
+-- left becomes the AniList match it already reads as.
+--
+-- Only the provider changes. Every read of a TMDB title asks for it, so none of TMDB's data
+-- is drawn, though the match panel names a site for every id a row has and still names TMDB.
+-- With no id changed, `schedule_notes_follow_match` leaves the show's schedule notes alone.
+--
+-- The TMDB id also lets this device take history from one that knows the show by that id
+-- alone (`history::map` in anibeam-host). The other way round is given up: an export names
+-- only the ids of the row's provider, so that device no longer takes this show's history
+-- until its own match is AniList's too.
+UPDATE series SET provider = 'anilist' WHERE provider = 'tmdb' AND anilist_id IS NOT NULL;

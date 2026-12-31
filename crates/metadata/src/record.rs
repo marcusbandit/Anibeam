@@ -525,13 +525,13 @@ pub fn image_urls(w: &MediaWrite) -> Vec<String> {
     urls
 }
 
-/// `relations_fetched_at` and `raw` ride along with the rest: a row this
+/// `relations_fetched_at` and `raw_packed` ride along with the rest: a row this
 /// wrote is a row whose edges are known, so the crawl has nothing left to
 /// owe it and any deferral it was carrying is spent.
 const MEDIA_UPSERT: &str = "INSERT INTO anilist_media (
         id, mal_id, media_type, title_romaji, title_english, title_native, synonyms, format, status, season,
         year, start_date, end_date, episodes, duration, description, average_score, genres, studios, studio,
-        tags, characters, cover_url, banner_url, site_url, fetched_at, raw, relations_fetched_at
+        tags, characters, cover_url, banner_url, site_url, fetched_at, raw_packed, relations_fetched_at
      ) VALUES (
         ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
         ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
@@ -563,7 +563,8 @@ const MEDIA_UPSERT: &str = "INSERT INTO anilist_media (
         banner_url = excluded.banner_url,
         site_url = excluded.site_url,
         fetched_at = excluded.fetched_at,
-        raw = excluded.raw,
+        raw = NULL,
+        raw_packed = excluded.raw_packed,
         relations_fetched_at = ?26,
         crawl_deferred_until = NULL";
 
@@ -628,7 +629,7 @@ pub fn write_media(
             w.banner_url,
             w.site_url,
             now,
-            raw.to_string(),
+            anibeam_foundation::store::packed::pack(&raw.to_string()),
         ],
     )?;
 
