@@ -48,6 +48,7 @@ protected:
 
 private:
     void hand(QWindow *window, QSinglePointEvent *event);
+    void steer(int key);
     void set(bool ctrl);
     void setTab(int tab);
     bool m_ctrl = false;

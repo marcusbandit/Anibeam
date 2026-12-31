@@ -15,6 +15,10 @@ Keyboard::Keyboard(QObject *parent) : QObject(parent)
 bool Keyboard::eventFilter(QObject *watched, QEvent *event)
 {
     switch (event->type()) {
+    // A key bound to a Shortcut, as Menu is, comes as this alone and never as a press
+    case QEvent::ShortcutOverride:
+        steer(static_cast<QKeyEvent *>(event)->key());
+        break;
     // Ctrl's own press and release carry the state from before it; the key says it plainly
     case QEvent::KeyPress:
     case QEvent::KeyRelease: {
@@ -26,18 +30,8 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
             setTab(key->key() == Qt::Key_Backtab || (key->modifiers() & Qt::ShiftModifier) ? -1 : 1);
             QMetaObject::invokeMethod(this, [this] { setTab(0); }, Qt::QueuedConnection);
         }
-        if (event->type() == QEvent::KeyPress && watched->isWindowType()) {
-            switch (key->key()) {
-            case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
-            case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Space:
-            case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:
-            case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Menu: case Qt::Key_F10:
-                emit steered();
-                break;
-            default:
-                break;
-            }
-        }
+        if (event->type() == QEvent::KeyPress)
+            steer(key->key());
         if (key->key() == Qt::Key_Control)
             set(event->type() == QEvent::KeyPress);
         else
@@ -83,6 +77,20 @@ void Keyboard::hand(QWindow *window, QSinglePointEvent *event)
             return;
     }
     emit touched(event->scenePosition().x(), event->scenePosition().y());
+}
+
+void Keyboard::steer(int key)
+{
+    switch (key) {
+    case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
+    case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Space:
+    case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:
+    case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Menu: case Qt::Key_F10:
+        emit steered();
+        break;
+    default:
+        break;
+    }
 }
 
 void Keyboard::set(bool ctrl)
