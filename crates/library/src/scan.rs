@@ -18,6 +18,7 @@ use crate::drives;
 use crate::history;
 use crate::mounts;
 use crate::readings;
+use crate::renames;
 use crate::sidecar::sidecars_of;
 use crate::walk::{self, ScannedSeries};
 use crate::watcher::Trigger;
@@ -249,19 +250,24 @@ pub struct Reconciled {
     pub forgotten: Vec<u64>,
 }
 
-struct Existing {
-    id: u64,
-    missing: bool,
+pub(crate) struct Existing {
+    pub(crate) id: u64,
+    pub(crate) missing: bool,
     name: String,
 }
 
 /// True when a series row carries nothing the user gave it: no match, not
-/// hidden, no track choice, no episode count set by hand and no history.
-fn is_blank(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
+/// hidden, no track choice, no episode count set by hand, no list entry, no
+/// schedule note and no history.
+pub(crate) fn is_blank(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
     Ok(tx.query_row(
         "SELECT provider IS NULL AND confirmed = 0 AND anilist_id IS NULL AND mal_id IS NULL
             AND tmdb_id IS NULL AND tvmaze_id IS NULL AND hidden = 0 AND track_choice IS NULL
             AND episodes_set IS NULL AND episodes_set_season IS NULL
+            AND NOT EXISTS (SELECT 1 FROM local_lists WHERE series_id = ?1
+                             AND (status IS NOT NULL OR score IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM schedule_notes WHERE series_id = ?1)
+            AND NOT EXISTS (SELECT 1 FROM watch_log WHERE series_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM views WHERE series_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM completed WHERE series_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM resume_points WHERE series_id = ?1)
@@ -464,7 +470,9 @@ fn has_one_of(tx: &Transaction, series: u64, files: &HashSet<&str>) -> Result<bo
 /// Writes one source's walk into the tables. `only_under` limits the work to
 /// series whose path equals or lies under one of the given paths: a series
 /// inside that scope the walk did not produce is marked missing exactly as
-/// a full scan would mark it, and only series outside it are left alone.
+/// a full scan would mark it, and only series outside it are left alone. A
+/// renamed series is the exception: it moves when either of its two paths is
+/// in the scope.
 /// The containment is tested both ways: a file path deep inside a series
 /// folder still reaches the series row, and a series-level path still
 /// reaches a loose film by its file path.
@@ -510,11 +518,23 @@ pub fn reconcile_source(
         filled = as_on_record(tx, scanned, &unseen)?;
         &filled
     };
-    let in_scope_series: Vec<&ScannedSeries> =
-        scanned.iter().filter(|s| in_scope(&s.path)).collect();
+    let renamed = renames::follow(tx, source_id, scanned, &unseen, &in_scope, &mut existing)?;
+    // A series renamed out of the scope is written like one in it.
+    let followed = |s: &ScannedSeries| {
+        !renamed.moved.is_empty()
+            && existing
+                .get(&(s.kind.as_str().to_string(), s.path.clone()))
+                .is_some_and(|e| renamed.moved.contains(&e.id))
+    };
+    let in_scope_series: Vec<&ScannedSeries> = scanned
+        .iter()
+        .filter(|s| in_scope(&s.path) || followed(s))
+        .collect();
     let may_move = |p: &str, missing: bool| in_scope(p) && !(missing && touches(p, unknown));
-    let (moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &may_move, &mut existing)?;
-    out.deleted = deleted;
+    let (mut moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &may_move, &mut existing)?;
+    moved.extend(renamed.moved);
+    out.deleted = renamed.deleted;
+    out.deleted.extend(deleted);
 
     // What the user said files are (#170), by path; few, so read once.
     let fixes = readings::load_fixes(tx)?;
