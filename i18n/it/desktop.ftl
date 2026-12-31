@@ -2033,7 +2033,6 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam non è riuscito a leggere le tue iscrizioni. Riprova tra un attimo.
 downloads-removing-to-go = Rimozione, ne mancano { $count }
-downloads-cut-short = Si è fermato prima di finire.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } altro non è stato rimosso.

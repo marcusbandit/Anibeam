@@ -57,6 +57,8 @@ fn in_folder(content: PathBuf, files: &[TorrentFile], unread: bool) -> Vec<PathB
     };
     let own: HashSet<PathBuf> = files
         .iter()
+        // What it skips and has nothing of can be another download's, unfinished name and all
+        .filter(|f| f.priority != 0 || f.progress > 0.0)
         .filter_map(|f| on_disk(base.join(&f.name), begun(f, unread)))
         .collect();
     if has_own && holds_only(&content, &own) {
@@ -75,7 +77,7 @@ fn begun(f: &TorrentFile, unread: bool) -> bool {
 /// Whether the progress of `t` says nothing yet: while it checks its files, or after it found
 /// one of them missing, the client puts them all at zero, the finished ones too. One that never
 /// finished may as well be new, its files there from before it.
-fn unread(state: &str, completed_on: i64) -> bool {
+pub(crate) fn unread(state: &str, completed_on: i64) -> bool {
     matches!(state, "missingFiles" | "checkingUP")
         || (state.starts_with("checking") && completed_on > 0)
 }
@@ -273,6 +275,21 @@ mod tests {
         assert!(!unread("checkingResumeData", -1) && !unread("downloading", 1700000000));
         assert!(unread("checkingDL", 1700000000) && unread("checkingUP", -1));
         assert!(unread("missingFiles", -1));
+    }
+
+    #[test]
+    fn a_skipped_files_unfinished_name_is_another_downloads() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Example Show");
+        let own = write(show.join("04.mkv.!qB"));
+        write(show.join("05.mkv.!qB"));
+        let mut listed = files(&[("04.mkv", 0.5), ("05.mkv", 0.0)]);
+        listed[1].priority = 0;
+        assert_eq!(
+            in_folder(show.clone(), &listed, false),
+            std::slice::from_ref(&own)
+        );
+        assert_eq!(in_folder(show, &listed, true), [own]);
     }
 
     #[test]

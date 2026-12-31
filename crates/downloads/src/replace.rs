@@ -344,10 +344,13 @@ pub enum CancelPlan {
 /// How an unfinished torrent gives way to a replacement of `replace`. A
 /// finished torrent is a file to replace, not a download to stop, and so is
 /// a finished file inside an unfinished batch: the batch goes whole only
-/// when none of its files is done. A file whose episode cannot be read
-/// counts as one that is not being replaced.
+/// when none of its files is done, a skipped one included, since a client on
+/// another machine deletes them all. A file whose episode cannot be read
+/// counts as one that is not being replaced, and a torrent whose progress
+/// the client has not read again as a finished one.
 pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) -> CancelPlan {
-    if t.progress >= 1.0 || replace.is_empty() {
+    let unread = crate::wrote::unread(&t.state, t.completion_on);
+    if t.progress >= 1.0 || unread || replace.is_empty() {
         return CancelPlan::Nothing;
     }
     if files.len() <= 1 {
@@ -367,9 +370,10 @@ pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) 
     // Whole only while nothing of it is finished: a done episode is a playable file, which
     // goes to the trash once its replacement finishes, never before
     if !wanted.is_empty()
+        && files.iter().all(|f| f.progress < 1.0)
         && wanted
             .iter()
-            .all(|(i, e)| files[*i].progress < 1.0 && e.is_some_and(|e| replace.contains(&e)))
+            .all(|(_, e)| e.is_some_and(|e| replace.contains(&e)))
     {
         return CancelPlan::Whole;
     }
@@ -737,7 +741,14 @@ async fn cancel_in_flight(
         }
     };
     for t in known {
-        let files = client.files(&t.hash).await.unwrap_or_default();
+        // A batch whose files cannot be read could hold finished ones
+        let files = match client.files(&t.hash).await {
+            Ok(files) => files,
+            Err(e) => {
+                tracing::warn!("{} not cancelled: {e}", t.name);
+                continue;
+            }
+        };
         let plan = cancel_plan(replacing, &t, &files);
         let done = match &plan {
             CancelPlan::Nothing => continue,
@@ -1386,6 +1397,22 @@ mod tests {
                 ]
             ),
             CancelPlan::Whole
+        );
+        // 3 was finished and then set to not download: only 2 stops
+        assert_eq!(
+            cancel_plan(
+                &eps(&[2]),
+                &t,
+                &[files[1].clone(), file("S/[G] Show - 03.mkv", 1.0, 0)]
+            ),
+            CancelPlan::Skip(vec![0])
+        );
+        // Checked again, a finished batch reads as nothing done
+        let mut again = t.clone();
+        again.state = "missingFiles".to_string();
+        assert_eq!(
+            cancel_plan(&eps(&[2]), &again, &files[1..2]),
+            CancelPlan::Nothing
         );
         // Replacing only 2: the rest of the batch goes on, file 2 stops
         let files = vec![

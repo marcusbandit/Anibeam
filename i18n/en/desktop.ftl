@@ -2139,7 +2139,6 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam could not read your subscriptions. Try again in a moment.
 downloads-removing-to-go = Removing, { $count } to go
-downloads-cut-short = It stopped before it finished.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } more was not removed.

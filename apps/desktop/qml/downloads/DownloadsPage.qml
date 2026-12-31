@@ -1108,10 +1108,10 @@ Item {
         page.notice = ""
     }
     // One search per source that is on (or per name in `only`, which asks for the list on
-    // screen, or a show's own that just left it), all at once
+    // screen, or just gone from it while nothing is typed), all at once
     function runSearch(only) {
         var up = page.state !== null || page.searching || Object.keys(page.searchResults).length > 0
-        var q = only && page.listQuery !== "" && (up || !page.listTyped) ? page.listQuery : search.text.trim()
+        var q = only && page.listQuery !== "" && (up || search.text.trim() === "") ? page.listQuery : search.text.trim()
         if (q === "") { search.focusInput(); return }
         var names = only && only.length ? only : page.enabledEndpoints.map(function(e) { return e.name })
         if (!names.length) {
@@ -2056,12 +2056,7 @@ Item {
             page.aniState = "done"
         }
         // A core started anew knows nothing of a connect the old one had going
-        function onReadyChanged() {
-            if (!Door.ready) return
-            // The removal the old core had going ended with it
-            if (page.runningJob >= 0) page.stopRemovals(frame.downloadSends.cutShort())
-            if (page.connecting) { page.reload(); page.connectEnded() }
-        }
+        function onReadyChanged() { if (Door.ready && page.connecting) { page.reload(); page.connectEnded() } }
         function onDownloadsStatusChanged(status) {
             page.status = status
             page.checkJob = -1

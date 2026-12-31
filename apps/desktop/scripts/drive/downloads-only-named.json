@@ -343,8 +343,8 @@
   "expect": 1
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(typed) { p.clearSearch(); p.startList('Old', typed); input.text = 'New'; p.runSearch(['one']); return p.listQuery } var said = [ask(true), ask(false)]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
-  "expect": "[\"New\",\"Old\"]"
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(typed, text) { p.clearSearch(); p.startList('Old', typed); input.text = text; p.runSearch(['one']); return p.listQuery } var said = [ask(true, 'New'), ask(false, 'New'), ask(false, '')]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"New\",\"New\",\"Old\"]"
  },
  {
   "log": "7, 8: a magnet's exact name first, nothing picked for a person until it is known, and Film only for what names no episode"
@@ -468,7 +468,7 @@
   "shot": "named-removals-stopped"
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var toast = driver.item.findItem('toast-text'); sends.untold = []; sends.toastUp = false; p.startList('L', true); p.selected = { L1: true, L2: true }; var s = { title: 'One', key: p.listKey, links: ['L1'], added: null, subscribed: null, error: null, refused: false, download: {}, follow: null, taker: { to: [], name: 'Far client' } }; p.tell(Object.assign({}, s, { added: { count: 1, pending: false } })); var ticked = Object.keys(p.selected).join(); s.key = 'elsewhere'; sends.live = [s]; sends.jobs = { 90200: s }; var up = sends.sending('elsewhere'); Door.readyChanged(); var cut = [toast.text === words.t('downloads-send-said', { title: 'One', text: words.t('downloads-cut-short') }), sends.live.length, Object.keys(sends.jobs).length]; p.running = { target: { title: 'Two', rule: '', hashes: ['z'], series: -1 }, choice: { torrents: true, files: false }, keys: [] }; p.runningJob = 90300; Door.readyChanged(); JSON.stringify([ticked, up, cut, toast.text === words.t('downloads-send-said', { title: 'Two', text: words.t('downloads-cut-short') }), p.running === null])",
-  "expect": "[\"L2\",true,[true,0,0],true,true]"
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.startList('L', true); p.selected = { L1: true, L2: true }; var s = { title: 'One', key: p.listKey, links: ['L1'], added: { count: 1, pending: false }, subscribed: null, error: null, refused: false, download: {}, follow: null, taker: { to: [], name: 'Far client' } }; p.tell(s); sends.live = [Object.assign({}, s, { key: 'elsewhere' })]; var going = [p.pendingFor('elsewhere'), p.pendingFor(p.listKey), p.pendingFor('')]; sends.live = []; JSON.stringify([Object.keys(p.selected).join(), going])",
+  "expect": "[\"L2\",[true,false,false]]"
  }
 ]

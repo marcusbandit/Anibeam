@@ -1025,8 +1025,6 @@ mod tests {
         assert!(matches!(&sent[1].body, Some(Body::Form(f)) if f[0].1 == "h1|h2"));
     }
 
-    /// The HTTP client reads a backslash in an http(s) URL as a slash, so the tracker is
-    /// the host it would announce to, never its path and passkey (#493).
     #[test]
     fn a_torrent_that_never_finished_has_no_finish_time_on_any_version() {
         let at = |done: i64| {
@@ -1040,6 +1038,8 @@ mod tests {
         assert_eq!(at(1_700_000_600), 1_700_000_600);
     }
 
+    /// The HTTP client reads a backslash in an http(s) URL as a slash, so the tracker is
+    /// the host it would announce to, never its path and passkey (#493).
     #[test]
     fn a_tracker_written_with_backslashes_is_its_host() {
         assert_eq!(

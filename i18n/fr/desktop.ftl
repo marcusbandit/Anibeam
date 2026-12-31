@@ -2033,7 +2033,6 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam n'a pas pu lire vos abonnements. Réessayez dans un instant.
 downloads-removing-to-go = Retrait, encore { $count }
-downloads-cut-short = Arrêté avant la fin.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } autre n'a pas été retiré.

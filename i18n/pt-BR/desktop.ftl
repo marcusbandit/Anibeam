@@ -2035,7 +2035,6 @@ downloads-card-next-span =
     }
 downloads-rules-error = O Anibeam não conseguiu ler as séries seguidas. Tente de novo em instantes.
 downloads-removing-to-go = Removendo, faltam { $count }
-downloads-cut-short = Parou antes de terminar.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } outro não foi removido.
