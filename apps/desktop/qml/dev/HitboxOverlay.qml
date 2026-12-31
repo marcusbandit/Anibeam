@@ -19,6 +19,9 @@ import com.marcusrosado.Anibeam
 Item {
     id: overlay
     objectName: "hitbox-overlay"
+    // An enabled item over the window takes the hover from everything under it, handlers with
+    // blocking off included, so nothing in here may listen for the pointer
+    enabled: false
 
     property var targetRoot: null
     // In paint order, so the last one holding a point is the one a click there reaches
@@ -32,8 +35,13 @@ Item {
     // Where Controls keeps every open popup, which covers the page as a shield does
     readonly property Item popups: T.Overlay.overlay
 
-    // Not blocking, so the pointer still reaches everything under the overlay
-    HoverHandler { id: pointer; blocking: false }
+    // Where the pointer is, read on the window's own item: an ancestor hears the hover beside
+    // whatever takes it. Made and destroyed by hand, since it does not go with the overlay.
+    property HoverHandler pointer: null
+    Component { id: pointerMaker; HoverHandler {} }
+    function dropPointer() { if (pointer) pointer.destroy(); pointer = null }
+    onTargetRootChanged: { dropPointer(); if (targetRoot) pointer = pointerMaker.createObject(targetRoot) }
+    Component.onDestruction: dropPointer()
 
     function labelFor(item) {
         return item.objectName || (item.parent ? item.parent.objectName : "") || ""
@@ -95,10 +103,11 @@ Item {
             var z = kid.z
             if (z < last) sorted = false
             last = z
-            list.push(kid)
+            list.push({ kid: kid, z: z, i: i })
         }
-        if (!sorted) list.sort(function(a, b) { return a.z - b.z })
-        for (var k = 0; k < list.length; k++) walk(list[k], clip, faded, found)
+        // The engine's sort shuffles equals, so the place among the siblings breaks a tie
+        if (!sorted) list.sort(function(a, b) { return a.z - b.z || a.i - b.i })
+        for (var k = 0; k < list.length; k++) walk(list[k].kid, clip, faded, found)
     }
 
     function same(a, b) {
@@ -111,7 +120,7 @@ Item {
         if (!targetRoot) return
         var found = []
         walk(targetRoot, { x: 0, y: 0, w: width, h: height }, false, found)
-        if (pointer.hovered) {
+        if (pointer && pointer.hovered) {
             var p = pointer.point.position
             for (var i = found.length - 1; i >= 0; i--) {
                 var f = found[i]
@@ -144,8 +153,9 @@ Item {
             var ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
             // Scroll containers first, then the rest, then the one under the pointer on top
-            function rank(b) { return b.hovered ? 2 : b.kind === "scroll" ? 0 : 1 }
-            var list = overlay.boxes.slice().sort(function(a, b) { return rank(a) - rank(b) })
+            var list = [0, 1, 2].reduce(function(all, rank) {
+                return all.concat(overlay.boxes.filter(function(b) { return (b.hovered ? 2 : b.kind === "scroll" ? 0 : 1) === rank }))
+            }, [])
 
             ctx.font = "600 10px monospace"
             ctx.textBaseline = "top"

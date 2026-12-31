@@ -34,6 +34,10 @@
   {"wait": 400},
   {"eval": "driver.item.findItem('hitbox-overlay').boxes.filter(function(b) { return b.hovered }).map(function(b) { return b.label })", "expect": ["dev-hud"]},
 
+  {"log": "the switch under it still has the hover itself, and so has the frame, which opens the tips"},
+  {"eval": "(function() { var st = [driver.item.findItem('dev-hud')]; while (st.length) { var it = st.pop(); if (it instanceof MouseArea && it.containsMouse) return true; for (var i = 0; i < it.children.length; i++) st.push(it.children[i]) } return false })()", "expect": true},
+  {"eval": "frame.item.pointerInside(driver.item.findItem('dev-hud'))", "expect": true},
+
   {"log": "a switch faded to nothing still takes the click, so its box stays, marked"},
   {"eval": "driver.item.findItem('dev-images').opacity = 0; true", "expect": true},
   {"wait": 400},
@@ -68,6 +72,10 @@
   {"eval": "driver.item.findItem('hitbox-overlay').boxes.filter(function(b) { return b.label.indexOf('language-option-') === 0 }).length > 3", "expect": true},
   {"eval": "(function() { var p = driver.item.findItem('language-popup'), r = p.mapToItem(null, 0, 0, p.width, p.height); return driver.item.findItem('hitbox-overlay').boxes.filter(function(b) { return b.kind !== 'scroll' && b.label.indexOf('language') !== 0 && b.x > r.x && b.y > r.y && b.x + b.w < r.x + r.width - 12 && b.y + b.h < r.y + r.height }).length })()", "expect": 0},
   {"shot": "hitboxes-03-dropdown"},
+  {"hover": "language-option-2"},
+  {"wait": 400},
+  {"eval": "driver.item.findItem('hitbox-overlay').boxes.filter(function(b) { return b.hovered }).map(function(b) { return b.label })", "expect": ["language-option-2"]},
+  {"eval": "(function() { var st = [driver.item.findItem('language-option-2')]; while (st.length) { var it = st.pop(); if (it instanceof MouseArea && it.containsMouse) return true; for (var i = 0; i < it.children.length; i++) st.push(it.children[i]) } return false })()", "expect": true},
   {"key": "Escape"},
   {"until": "driver.item.findItem('language-popup') === null"},
 
@@ -114,6 +122,22 @@
   {"wait": 400},
   {"eval": "driver.item.findItem('hitbox-overlay').boxes.filter(function(b) { return b.label.indexOf('probe-') === 0 }).map(function(b) { return b.label + ' ' + b.kind })", "expect": ["probe-0 input"]},
   {"eval": "vars.texts.forEach(function(t) { t.destroy() }); true", "expect": true},
+
+  {"log": "siblings of one z keep their order when another has its own"},
+  {"eval": "vars.stack = Qt.createQmlObject('import QtQuick; Item { z: 900; Repeater { model: 4; MouseArea { required property int index; objectName: \"stack-\" + index; z: index === 2 ? 5 : 0; width: 80; height: 40 } } }', frame.item, 'probe'); true", "expect": true},
+  {"wait": 400},
+  {"eval": "driver.item.findItem('hitbox-overlay').boxes.filter(function(b) { return b.label.indexOf('stack-') === 0 }).map(function(b) { return b.label })", "expect": ["stack-0", "stack-1", "stack-3", "stack-2"]},
+  {"eval": "vars.stack.destroy(); true", "expect": true},
+
+  {"log": "switched off and on, it leaves no pointer handler behind on the window"},
+  {"eval": "window.contentItem.resources.length > 0", "expect": true},
+  {"eval": "window.contentItem.resources.length", "as": "held"},
+  {"eval": "frame.item.devKept.hitboxes = false; true", "expect": true},
+  {"wait": 300},
+  {"eval": "vars.held - window.contentItem.resources.length", "expect": 1},
+  {"eval": "frame.item.devKept.hitboxes = true; true", "expect": true},
+  {"wait": 300},
+  {"eval": "window.contentItem.resources.length === vars.held", "expect": true},
 
   {"log": "with developer options off again the overlay goes, whatever the flag says"},
   {"eval": "frame.item.devKept.enabled = false; frame.item.devApply(); frame.item.devKept.hitboxes", "expect": true},
