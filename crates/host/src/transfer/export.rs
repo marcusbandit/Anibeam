@@ -347,6 +347,7 @@ fn entry(row: &Row, lang: TitleLanguage) -> SeriesEntry {
             rewatch: row.rewatch.clone(),
             extra: HashMap::new(),
         }),
+        place: None,
         extra: HashMap::new(),
     }
 }

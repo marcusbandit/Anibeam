@@ -8,13 +8,14 @@
 //! folder ([`Spot::top`]) and the part of the show an episode is in ([`Part`]), and a match
 //! made on a series that holds several parts is taken for the first one's alone.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_library::classifier;
 use anibeam_library::walk::{self, Part};
+use rusqlite::Connection;
 
 use crate::history::{self, last_segment};
 use crate::transfer::format::SeriesEntry;
@@ -43,53 +44,55 @@ pub(crate) struct Shelf {
 
 /// Every series here, or the one asked for.
 pub(crate) fn shelves(services: &Services, only: Option<u64>) -> Result<Vec<Shelf>, CoreError> {
-    services.store.read(|c| {
-        let mut files: HashMap<i64, Vec<Held>> = HashMap::new();
-        {
-            let mut stmt = c.prepare(
-                "SELECT series_id, path, kind, number, season FROM files
-                 WHERE ?1 IS NULL OR series_id = ?1 ORDER BY path",
-            )?;
-            let mut rows = stmt.query([only.map(|id| id as i64)])?;
-            while let Some(r) = rows.next()? {
-                files.entry(r.get(0)?).or_default().push(Held {
-                    path: PathBuf::from(r.get::<_, String>(1)?),
-                    extra: r.get::<_, String>(2)? != "episode",
-                    number: r.get(3)?,
-                    season: r
-                        .get::<_, Option<i64>>(4)?
-                        .and_then(|s| u32::try_from(s).ok()),
-                });
-            }
-        }
+    services.store.read(|c| shelves_of(c, only))
+}
+
+pub(crate) fn shelves_of(c: &Connection, only: Option<u64>) -> Result<Vec<Shelf>, CoreError> {
+    let mut files: HashMap<i64, Vec<Held>> = HashMap::new();
+    {
         let mut stmt = c.prepare(
-            "SELECT s.id, s.folder_name, s.missing_since IS NOT NULL, o.path, o.available
-             FROM series s JOIN sources o ON o.id = s.source_id",
+            "SELECT series_id, path, kind, number, season FROM files
+                 WHERE ?1 IS NULL OR series_id = ?1 ORDER BY path",
         )?;
-        let mut held: HashMap<u64, (String, bool, String, bool)> = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)? as u64,
-                    (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?),
-                ))
-            })?
-            .collect::<Result<_, _>>()?;
-        Ok(history::locals(c)?
-            .into_iter()
-            .filter(|local| only.is_none_or(|id| id == local.id))
-            .filter_map(|local| {
-                let (name, missing, source, available) = held.remove(&local.id)?;
-                Some(Shelf {
-                    files: files.remove(&(local.id as i64)).unwrap_or_default(),
-                    local,
-                    name,
-                    source,
-                    available,
-                    missing,
-                })
+        let mut rows = stmt.query([only.map(|id| id as i64)])?;
+        while let Some(r) = rows.next()? {
+            files.entry(r.get(0)?).or_default().push(Held {
+                path: PathBuf::from(r.get::<_, String>(1)?),
+                extra: r.get::<_, String>(2)? != "episode",
+                number: r.get(3)?,
+                season: r
+                    .get::<_, Option<i64>>(4)?
+                    .and_then(|s| u32::try_from(s).ok()),
+            });
+        }
+    }
+    let mut stmt = c.prepare(
+        "SELECT s.id, s.folder_name, s.missing_since IS NOT NULL, o.path, o.available
+             FROM series s JOIN sources o ON o.id = s.source_id",
+    )?;
+    let mut held: HashMap<u64, (String, bool, String, bool)> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?),
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(history::locals(c)?
+        .into_iter()
+        .filter(|local| only.is_none_or(|id| id == local.id))
+        .filter_map(|local| {
+            let (name, missing, source, available) = held.remove(&local.id)?;
+            Some(Shelf {
+                files: files.remove(&(local.id as i64)).unwrap_or_default(),
+                local,
+                name,
+                source,
+                available,
+                missing,
             })
-            .collect())
-    })
+        })
+        .collect())
 }
 
 /// The names from one folder down to a path under it.
@@ -119,7 +122,7 @@ pub(crate) fn under_library(series: &str, source: &str) -> Vec<String> {
 /// How many of a series' folders are the show's own: the folders of its parts under it
 /// are not, nor is a folder the walk read straight through, which leaves the series the
 /// name of the folder above.
-fn top_len(names: &[String], name: &str) -> usize {
+pub(crate) fn top_len(names: &[String], name: &str) -> usize {
     let mut n = names.len();
     while n > 1 && walk::is_part_folder(&names[n - 1], &names[n - 2]) {
         n -= 1;
@@ -186,6 +189,29 @@ impl<'a> Spot<'a> {
             top_dir,
             below,
         }
+    }
+
+    /// The name of its show's folder.
+    pub fn show(&self) -> &str {
+        self.top.last().map_or("", String::as_str)
+    }
+
+    /// The folders from its show's to its own.
+    pub fn below(&self) -> &[String] {
+        &self.below
+    }
+
+    /// The part a season in its episodes' history keys means, 1 for a key with none. The
+    /// first part of several that share one, as the keys do not tell them apart.
+    pub fn seasons(&self) -> BTreeMap<u32, Part> {
+        let mut out = BTreeMap::new();
+        for file in self.episodes() {
+            let part = first(self.part(file));
+            out.entry(file.season.unwrap_or(1))
+                .and_modify(|p: &mut Part| *p = part.min(*p))
+                .or_insert(part);
+        }
+        out
     }
 
     pub fn part(&self, file: &Held) -> Option<Part> {
@@ -526,11 +552,7 @@ fn part_folder(sent: &Sent) -> String {
                 _ => true,
             }
     });
-    own.cloned().unwrap_or_else(|| match part {
-        Part::Season(n) => format!("Season {n}"),
-        Part::Ova => "OVA".into(),
-        Part::Special => "Specials".into(),
-    })
+    own.cloned().unwrap_or_else(|| part.folder_name())
 }
 
 /// Whether the file's own name says its part, so it reads the same beside other seasons.
