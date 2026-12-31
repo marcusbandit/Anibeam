@@ -2,7 +2,7 @@ mod common;
 use anibeam_core::*;
 use common::started;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -855,6 +855,166 @@ fn a_subtitle_put_beside_a_film_later_is_taken_in_by_the_watcher() {
     changes(2);
     assert_eq!(sidecars(), "[]");
     core.shutdown();
+}
+
+/// Each series that has files: its path below `lib`, its name, whether it is matched, its
+/// views, and its files.
+fn library_of(core: &Core, lib: &Path) -> Vec<String> {
+    let slashes = |path: &str| path.replace('\\', "/");
+    let root = slashes(&format!("{}/", lib.to_string_lossy()));
+    core.store()
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT s.path || ' | ' || s.folder_name || ' | ' || s.confirmed
+                     || ' | ' || (SELECT count(*) FROM views v WHERE v.series_id = s.id)
+                     || ' | ' || group_concat(f.path, ', ' ORDER BY f.path)
+                 FROM series s JOIN files f ON f.series_id = s.id GROUP BY s.id ORDER BY s.path",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .map(|rows: Vec<String>| {
+            let below = rows.iter().map(|r| slashes(r).replace(&root, ""));
+            below.collect()
+        })
+        .unwrap()
+}
+
+/// A path in the library as the walk writes it, which has no `/` on Windows.
+fn at(lib: &Path, path: &str) -> PathBuf {
+    lib.join(path).components().collect()
+}
+
+/// A library with these videos, scanned.
+fn core_with(videos: &[&str]) -> (common::Dir, Arc<Core>, Arc<events::Collector>) {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("lib");
+    for video in videos {
+        touch(&at(&lib, video));
+    }
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    let first = first_scan(&c);
+    common::wait_job(&c, first);
+    (dir, core, c)
+}
+
+/// A second season folder makes a show two series, and a second show folder gives the one
+/// beside it another name. A scan of the new folder alone leaves the library as a full scan
+/// does, with every file on disk in a series (#2143).
+#[test]
+fn a_folder_added_beside_a_show_is_the_same_by_a_paths_scan_as_by_a_full_one() {
+    let cases: [(&[&str], &str, &str, usize); 4] = [
+        (
+            &["Rain City/Season 1/01.mkv", "Rain City/Season 1/02.mkv"],
+            "Rain City/Season 2",
+            "Rain City - S02E01.mkv",
+            2,
+        ),
+        (
+            &["Shows/Rain City/01.mkv", "Shows/Rain City/02.mkv"],
+            "Shows/Harbor",
+            "Harbor - 01.mkv",
+            2,
+        ),
+        (
+            &["Shows/Rain City/Season 1/01.mkv", "Other/01.mkv"],
+            "Shows/Harbor/Season 1",
+            "Harbor - 01.mkv",
+            3,
+        ),
+        // Too deep to be read as a show until another season is beside it
+        (
+            &[
+                "Shows/Harbor/01.mkv",
+                "Shows/Tide/01.mkv",
+                "Shows/Rain City/Season 1/Disc 1/01.mkv",
+            ],
+            "Shows/Rain City/Season 2",
+            "01.mkv",
+            4,
+        ),
+    ];
+    for (before, folder, file, series) in cases {
+        let after = [false, true].map(|full| {
+            let (dir, core, c) = core_with(before);
+            let lib = dir.path().join("lib");
+            let new = at(&lib, folder);
+            touch(&new.join(file));
+            let scope = if full {
+                library::scan::ScanScope::All
+            } else {
+                library::scan::ScanScope::Paths(vec![new.to_string_lossy().into_owned()])
+            };
+            common::wait_job(&c, library::scan::start(core.library(), scope));
+            let after = library_of(&core, &lib);
+            core.shutdown();
+            after
+        });
+        assert_eq!(after[0], after[1]);
+        assert_eq!(after[0].len(), series, "{after:?}");
+        let files = after[0].iter().map(|s| s.matches(".mkv").count());
+        assert_eq!(files.sum::<usize>(), before.len() + 1, "{after:?}");
+    }
+}
+
+/// Once season 2 is deleted the show is one series again, and season 1's row goes on as it,
+/// whether the scan was of the deleted season's series or of its folder (#2143).
+#[test]
+fn deleting_the_second_season_keeps_the_first_ones_match_and_history() {
+    for by_series in [false, true] {
+        let (dir, core, c) = core_with(&[
+            "Rain City/Season 1/01.mkv",
+            "Rain City/Season 1/02.mkv",
+            "Rain City/Season 2/01.mkv",
+        ]);
+        let lib = dir.path().join("lib");
+        let [first, second] = [1, 2].map(|n| {
+            let path = at(&lib, &format!("Rain City/Season {n}"));
+            let path = path.to_string_lossy().into_owned();
+            core.store()
+                .read(|c| {
+                    Ok(
+                        c.query_row("SELECT id FROM series WHERE path = ?1", [path], |r| {
+                            r.get::<_, i64>(0)
+                        })? as u64,
+                    )
+                })
+                .unwrap()
+        });
+        watched(&core, first);
+        core.store()
+            .write(move |c| {
+                Ok(c.execute(
+                    "UPDATE series SET provider = 'anilist', confirmed = 1 WHERE id = ?1",
+                    [first as i64],
+                )?)
+            })
+            .unwrap();
+
+        let gone = at(&lib, "Rain City/Season 2");
+        fs::remove_file(gone.join("01.mkv")).unwrap();
+        let scope = if by_series {
+            library::scan::ScanScope::Series(second)
+        } else {
+            library::scan::ScanScope::Paths(vec![gone.to_string_lossy().into_owned()])
+        };
+        common::wait_job(&c, library::scan::start(core.library(), scope));
+        assert_eq!(
+            library_of(&core, &lib),
+            [
+                "Rain City | Rain City | 1 | 1 | Rain City/Season 1/01.mkv, Rain City/Season 1/02.mkv"
+            ]
+        );
+        let ids: Vec<u64> = common::cards(&core, Tab::All, true)
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, [first]);
+        core.shutdown();
+    }
 }
 
 /// A file with a size of its own, as a video has.

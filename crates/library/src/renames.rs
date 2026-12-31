@@ -265,7 +265,7 @@ fn is_gone(e: &io::Error) -> bool {
 }
 
 /// Whether another series holds one of the files a walked series has now.
-fn on_record(tx: &Transaction, s: &ScannedSeries) -> Result<bool, CoreError> {
+pub(crate) fn on_record(tx: &Transaction, s: &ScannedSeries) -> Result<bool, CoreError> {
     let mut stmt = tx.prepare_cached(
         "SELECT EXISTS (SELECT 1 FROM files f JOIN series s ON s.id = f.series_id
                          WHERE f.path = ?1 AND NOT (s.kind = ?2 AND s.path = ?3))",
