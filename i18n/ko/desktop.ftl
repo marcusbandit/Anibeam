@@ -1198,6 +1198,10 @@ get-show-replace-on-the-way =
     { $count ->
        *[other] { $episodes }을(를) 지금 다운로드 중이에요: 그 다운로드는 취소되고 받은 부분 파일은 휴지통으로 옮겨져요.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+       *[other] { $episodes }을(를) 지금 다운로드 중이에요: 그 다운로드는 취소되고 받은 부분 파일은 { $client }이(가) 실행 중인 컴퓨터에서 영구 삭제돼요.
+    }
 get-show-kind-on-demand = 검색할 때 시작
 get-show-kind-rss-search = RSS 검색
 get-show-kind-rss-feed = RSS 피드
@@ -1295,6 +1299,10 @@ get-show-follow-on = 켜짐: { $source }의 { $feed } 피드. 새 에피소드�
 get-show-confirm =
     { $count ->
        *[other] { $episodes }을(를) 지금 다운로드 중이에요. 교체하면 그 다운로드가 취소되고 받은 부분 파일은 휴지통으로 옮겨져요.
+    }
+get-show-confirm-remote =
+    { $count ->
+       *[other] { $episodes }을(를) 지금 다운로드 중이에요. 교체하면 그 다운로드가 취소되고 받은 부분 파일은 { $client }이(가) 실행 중인 컴퓨터에서 영구 삭제돼요.
     }
 get-show-confirm-go = 취소하고 교체
 get-show-state-error = 오류

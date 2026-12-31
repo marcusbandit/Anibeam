@@ -1364,6 +1364,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } è in download ora: quel download verrà annullato e i suoi file parziali spostati nel cestino.
        *[other] { $episodes } sono in download ora: quei download verranno annullati e i loro file parziali spostati nel cestino.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } è in download ora: quel download verrà annullato e i suoi file parziali eliminati per sempre sul computer su cui gira { $client }.
+       *[other] { $episodes } sono in download ora: quei download verranno annullati e i loro file parziali eliminati per sempre sul computer su cui gira { $client }.
+    }
 get-show-kind-on-demand = Si avvia quando serve a una ricerca
 get-show-kind-rss-search = Ricerca RSS
 get-show-kind-rss-feed = Feed RSS
@@ -1469,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } è in download ora. Sostituirlo annullerà quel download e sposterà i suoi file parziali nel cestino.
        *[other] { $episodes } sono in download ora. Sostituirli annullerà quei download e sposterà i loro file parziali nel cestino.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } è in download ora. Sostituirlo annullerà quel download ed eliminerà i suoi file parziali per sempre sul computer su cui gira { $client }.
+       *[other] { $episodes } sono in download ora. Sostituirli annullerà quei download ed eliminerà i loro file parziali per sempre sul computer su cui gira { $client }.
     }
 get-show-confirm-go = Annulla e sostituisci
 get-show-state-error = Errore

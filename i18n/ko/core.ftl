@@ -1163,7 +1163,7 @@ core-downloads-qbt-answered = qBittorrent 응답 HTTP { $status }: { $line }
 core-downloads-replace-bad-item = 항목 { $item }은(는) 릴리스 { $count }개 중 하나가 아니에요
 core-downloads-not-replaced = { $episode }화를 교체하지 않았어요.
 core-downloads-replaced = { $episode }화를 새 다운로드로 교체했어요.
-core-downloads-replace-not-here = { $episode }화는 { $client }에서 다운로드가 끝났지만 여기 라이브러리에 없어요. 들어올 때까지 기존 파일은 남아요.
+core-downloads-replace-not-here = { $title } { $episodes }화는 { $client }에서 다운로드가 끝났지만 여기 라이브러리에 없어요. 들어올 때까지 기존 파일은 남아요.
 core-downloads-no-video-moved = { $name }에는 동영상이 없어서 Anibeam에서 재생할 수 없어요. 지금은 { $folder }에 있어요.
 core-downloads-no-video = { $name }에는 동영상이 없어서 Anibeam에서 재생할 수 없어요.
 

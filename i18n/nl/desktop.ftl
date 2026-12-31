@@ -1364,6 +1364,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.
        *[other] { $episodes } worden nu gedownload: die downloads worden geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden worden voorgoed gewist op de computer waarop { $client } draait.
+       *[other] { $episodes } worden nu gedownload: die downloads worden geannuleerd en de half gedownloade bestanden worden voorgoed gewist op de computer waarop { $client } draait.
+    }
 get-show-kind-on-demand = Gestart als een zoekopdracht het nodig heeft
 get-show-kind-rss-search = RSS-zoeken
 get-show-kind-rss-feed = RSS-feed
@@ -1469,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } wordt nu gedownload. Vervangen annuleert die download en verplaatst de half gedownloade bestanden naar de prullenbak.
        *[other] { $episodes } worden nu gedownload. Vervangen annuleert die downloads en verplaatst de half gedownloade bestanden naar de prullenbak.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } wordt nu gedownload. Vervangen annuleert die download en wist de half gedownloade bestanden voorgoed op de computer waarop { $client } draait.
+       *[other] { $episodes } worden nu gedownload. Vervangen annuleert die downloads en wist de half gedownloade bestanden voorgoed op de computer waarop { $client } draait.
     }
 get-show-confirm-go = Annuleren en vervangen
 get-show-state-error = Fout

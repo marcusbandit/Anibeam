@@ -18,6 +18,8 @@ pub(crate) struct Teams {
     /// Held so the link to the downloads lives as long as the tests do.
     _releases: Arc<Releases>,
     pub(crate) downloads: Arc<Downloads>,
+    /// Held so the downloads can scan it.
+    _library: Arc<anibeam_library::Library>,
     running: Running,
 }
 
@@ -33,7 +35,13 @@ impl Teams {
             anibeam_library::cards::cards_for,
         ));
         let releases = Arc::new(Releases::new(services.clone()));
+        let library = Arc::new(anibeam_library::Library::new(
+            services.clone(),
+            net.clone(),
+            Arc::default(),
+        ));
         let downloads = Arc::new(Downloads::new(services.clone(), net));
+        downloads.land_in(&library);
         // Never the real qbittorrent-nox on the PATH: it outlives the test (#1489)
         downloads.use_own_qbittorrent(None);
         releases
@@ -44,6 +52,7 @@ impl Teams {
             services,
             _releases: releases,
             downloads,
+            _library: library,
             running,
         }
     }

@@ -1581,6 +1581,13 @@ get-show-replace-on-the-way =
         [many] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki trafią do kosza.
        *[other] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki trafią do kosza.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } pobiera się teraz: to pobieranie zostanie anulowane, a jego częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+        [few] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+        [many] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+       *[other] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+    }
 get-show-kind-on-demand = Uruchamiane, gdy wyszukiwanie go potrzebuje
 get-show-kind-rss-search = Wyszukiwanie RSS
 get-show-kind-rss-feed = Kanał RSS
@@ -1705,6 +1712,13 @@ get-show-confirm =
         [few] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i przeniesie ich częściowe pliki do kosza.
         [many] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i przeniesie ich częściowe pliki do kosza.
        *[other] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i przeniesie ich częściowe pliki do kosza.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } pobiera się teraz. Zastąpienie anuluje to pobieranie i na stałe usunie jego częściowe pliki na komputerze, na którym działa { $client }.
+        [few] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i na stałe usunie ich częściowe pliki na komputerze, na którym działa { $client }.
+        [many] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i na stałe usunie ich częściowe pliki na komputerze, na którym działa { $client }.
+       *[other] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i na stałe usunie ich częściowe pliki na komputerze, na którym działa { $client }.
     }
 get-show-confirm-go = Anuluj i zastąp
 get-show-state-error = Błąd

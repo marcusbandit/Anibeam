@@ -14,6 +14,7 @@
 //! trackers and the releases and names no team above it. The core hands it on
 //! as `anibeam_core::downloads` and `anibeam_core::phone`.
 
+pub mod arrivals;
 pub mod backend;
 pub mod child;
 pub mod contents;
@@ -65,9 +66,8 @@ pub struct Downloads {
     #[cfg_attr(not(feature = "phone"), allow(dead_code))]
     pub(crate) phone: crate::phone::Phone,
     state: Mutex<State>,
-    /// The library these downloads land in, linked by `Core::open`; unset in a team's own
-    /// tests.
-    pub library: std::sync::OnceLock<std::sync::Weak<anibeam_library::Library>>,
+    /// The files finished on another machine that replacements wait for (#2199).
+    pub(crate) arrivals: arrivals::Arrivals,
     /// One at a time for settling the torrent client and starting Anibeam's own.
     torrent_setup: tokio::sync::Mutex<()>,
     /// One rule written or removed at a time on the core's own engine:
@@ -139,7 +139,7 @@ impl Downloads {
             net,
             phone: crate::phone::Phone::default(),
             state: Mutex::new(State::default()),
-            library: std::sync::OnceLock::new(),
+            arrivals: arrivals::Arrivals::default(),
             torrent_setup: tokio::sync::Mutex::new(()),
             rules: tokio::sync::Mutex::new(()),
             follows: tokio::sync::Mutex::new(()),
@@ -223,14 +223,6 @@ impl Downloads {
             report(at);
         }
         out
-    }
-
-    /// Walks the whole library once.
-    pub(crate) fn scan_library(&self) {
-        use anibeam_library::scan;
-        if let Some(library) = self.library.get().and_then(std::sync::Weak::upgrade) {
-            scan::start(&library, scan::ScanScope::All);
-        }
     }
 
     pub(crate) fn unattended_allowed(&self) -> bool {
@@ -2123,6 +2115,7 @@ pub fn control(
                 TorrentAction::Delete { files } => {
                     client.delete(&hashes, *files).await?;
                     if *files {
+                        replace::forget(&owner.services, &hashes);
                         "Deleted, files included,"
                     } else {
                         "Removed"
@@ -2292,6 +2285,9 @@ pub fn remove_show(
                     .await?
                     .delete(&hashes, client_deletes_files)
                     .await?;
+                if client_deletes_files {
+                    replace::forget(&owner.services, &hashes);
+                }
             }
             if !targets.is_empty() {
                 let paths = targets.clone();
@@ -2451,15 +2447,16 @@ pub async fn read_torrents(owner: &Arc<Downloads>, tend: bool) -> Result<Torrent
             }
         }
         let transfer = client.transfer().await?;
+        let mut moving = false;
         if tend && owner.unattended_allowed() {
-            replace::tick(owner, &client, &torrents).await;
+            moving = replace::tick(owner, &client, &torrents).await;
             rolling::tick(owner, client.as_ref(), &torrents).await;
         }
-        Ok::<_, CoreError>((torrents, transfer))
+        Ok::<_, CoreError>((torrents, transfer, moving))
     }
     .await;
     match outcome {
-        Ok((mut torrents, transfer)) => {
+        Ok((mut torrents, transfer, moving)) => {
             let mut shows = link_torrents(&owner.services, &mut torrents);
             replace::annotate(&owner.services, &mut torrents);
             rolling::annotate(&owner.services, &mut torrents);
@@ -2488,7 +2485,7 @@ pub async fn read_torrents(owner: &Arc<Downloads>, tend: bool) -> Result<Torrent
                 writing.retain(|f| !written.contains_key(f));
                 due
             };
-            schedule_reread(owner);
+            schedule_reread(owner, moving);
             for show in shows.iter_mut() {
                 overlay_cubes(owner, show.series_id, &mut show.cubes, None);
             }
@@ -2569,12 +2566,12 @@ const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 /// downloads, so an episode that just finished plays within seconds.
 const REREAD_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// After a torrent read: while anything still downloads, one more read in
+/// After a torrent read: while anything still downloads or is `moving` once done, one more read in
 /// `REREAD_EVERY`, and only one at a time however many reads land meanwhile.
-fn schedule_reread(downloads: &Arc<Downloads>) {
+fn schedule_reread(downloads: &Arc<Downloads>, moving: bool) {
     let again = {
         let mut st = downloads.state();
-        let want = !st.downloading.is_empty() && !st.rereading;
+        let want = (moving || !st.downloading.is_empty()) && !st.rereading;
         st.rereading |= want;
         want
     };
@@ -2860,6 +2857,7 @@ pub fn stop_downloading(
             }
             if !whole.is_empty() {
                 client.delete(&whole, true).await?;
+                replace::forget(&owner.services, &whole);
             }
             if !batches.is_empty() {
                 client.delete(&batches, false).await?;
@@ -3107,7 +3105,7 @@ impl anibeam_library::Incoming for Downloads {
 
     fn files_arrived(self: Arc<Self>) {
         origins::after_scan(&self);
-        replace::look_for_arrivals(&self);
+        arrivals::look(&self);
     }
 }
 

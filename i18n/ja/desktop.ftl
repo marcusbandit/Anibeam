@@ -1067,6 +1067,7 @@ get-show-replace-on = 新しいダウンロードが完了すると、手元の{
 get-show-replace-on-remote = 新しいダウンロードは別のパソコンの{ $client }に送られます。手元の{ $episodes }のファイルは、新しいファイルがこちらのライブラリに入ってからゴミ箱に移動します。
 # $episodes is get-show-episodes
 get-show-replace-on-the-way = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
+get-show-replace-on-the-way-remote = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルは{ $client }が動いているパソコンから完全に削除されます。
 get-show-kind-on-demand = 検索時に起動
 get-show-kind-rss-search = RSS検索
 get-show-kind-rss-feed = RSSフィード
@@ -1144,6 +1145,7 @@ get-show-follow-batch-only = { $group }はここにバッチしかないため�
 # $feed is the release group and its quality
 get-show-follow-on = オン: { $source }の{ $feed }のフィード。新エピソードは現れると自動でダウンロードされます。
 get-show-confirm = { $episodes }は現在ダウンロード中です。置き換えるとそのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
+get-show-confirm-remote = { $episodes }は現在ダウンロード中です。置き換えるとそのダウンロードはキャンセルされ、途中までのファイルは{ $client }が動いているパソコンから完全に削除されます。
 get-show-confirm-go = キャンセルして置き換え
 get-show-state-error = エラー
 get-show-state-files-missing = ファイルがありません

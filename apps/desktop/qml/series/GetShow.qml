@@ -875,7 +875,7 @@ Item {
         var eps = epsWords(hadPicked)
         if (!replaceOn) return words.t("get-show-replace-off", { episodes: eps })
         var out = words.t(remoteClient !== "" ? "get-show-replace-on-remote" : "get-show-replace-on", { episodes: eps, client: remoteClient })
-        if (hadOnTheWay.length) out = [out, words.t("get-show-replace-on-the-way", { count: hadOnTheWay.length, episodes: episodesPhrase(hadOnTheWay) })].join(" ")
+        if (hadOnTheWay.length) out = [out, words.t(remoteClient !== "" ? "get-show-replace-on-the-way-remote" : "get-show-replace-on-the-way", { count: hadOnTheWay.length, episodes: episodesPhrase(hadOnTheWay), client: remoteClient })].join(" ")
         return out
     }
 
@@ -1451,7 +1451,7 @@ Item {
                         Label {
                             objectName: "get-confirm-words"
                             width: parent.width
-                            text: words.t("get-show-confirm", { count: root.hadOnTheWay.length, episodes: root.episodesPhrase(root.hadOnTheWay) })
+                            text: words.t(root.remoteClient !== "" ? "get-show-confirm-remote" : "get-show-confirm", { count: root.hadOnTheWay.length, episodes: root.episodesPhrase(root.hadOnTheWay), client: root.remoteClient })
                             role: "ui"; wrapMode: Text.Wrap
                         }
                         Button { objectName: "get-confirm"; width: parent.width; msg: "get-show-confirm-go"; icon: "trash-2"; primary: true; onClicked: root.go() }

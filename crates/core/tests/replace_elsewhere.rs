@@ -86,6 +86,7 @@ impl Rig {
     fn open() -> Rig {
         let client = Arc::new(Remote::default());
         let (dir, core, c) = common::open_core_with_http(client.clone());
+        core.settle_arrivals_in(Duration::from_millis(100));
         unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
         let settings = DownloadSettings {
             torrent_client: TorrentClient::Qbittorrent,
@@ -246,14 +247,14 @@ fn an_episode_finished_on_another_machine_replaces_nothing_until_it_is_here() {
     let there = Path::new("/srv/TV/Example Show");
     rig.lists(json!([Rig::torrent(there, &Rig::hash(), NEW, 1.0)]));
     rig.read();
-    rig.read();
+    std::thread::sleep(Duration::from_millis(500));
     assert!(rig.old(2).exists(), "the only episode 2 here stays");
 
     rig.lists(json!([]));
     let new = rig.show.join(NEW);
     std::fs::write(&new, vec![b'n'; NEW_SIZE / 2]).unwrap();
     rig.scan();
-    rig.read();
+    std::thread::sleep(Duration::from_millis(500));
     assert!(rig.old(2).exists(), "half a copy replaces nothing");
 
     std::fs::write(&new, vec![b'n'; NEW_SIZE]).unwrap();
@@ -265,7 +266,7 @@ fn an_episode_finished_on_another_machine_replaces_nothing_until_it_is_here() {
 }
 
 /// The client writes into the library's own folder over a share, under a folder it named
-/// itself. No watcher says so on a share, so the scan is the core's own.
+/// itself.
 #[test]
 fn a_client_on_another_machine_that_writes_into_the_library_still_replaces() {
     let rig = Rig::open();

@@ -1366,6 +1366,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } está baixando agora: esse download será cancelado e os arquivos parciais irão para a lixeira.
        *[other] { $episodes } estão baixando agora: esses downloads serão cancelados e os arquivos parciais irão para a lixeira.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } está baixando agora: esse download será cancelado e os arquivos parciais serão excluídos de vez no computador onde o { $client } roda.
+       *[other] { $episodes } estão baixando agora: esses downloads serão cancelados e os arquivos parciais serão excluídos de vez no computador onde o { $client } roda.
+    }
 get-show-kind-on-demand = Inicia quando uma busca precisa
 get-show-kind-rss-search = Busca RSS
 get-show-kind-rss-feed = Feed RSS
@@ -1471,6 +1476,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } está baixando agora. Substituí-lo vai cancelar esse download e mover os arquivos parciais para a lixeira.
        *[other] { $episodes } estão baixando agora. Substituí-los vai cancelar esses downloads e mover os arquivos parciais para a lixeira.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } está baixando agora. Substituí-lo vai cancelar esse download e excluir os arquivos parciais de vez no computador onde o { $client } roda.
+       *[other] { $episodes } estão baixando agora. Substituí-los vai cancelar esses downloads e excluir os arquivos parciais de vez no computador onde o { $client } roda.
     }
 get-show-confirm-go = Cancelar e substituir
 get-show-state-error = Erro

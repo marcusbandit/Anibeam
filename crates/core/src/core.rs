@@ -177,7 +177,7 @@ impl Core {
         library
             .incoming
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::library::Incoming>);
-        let _ = downloads.library.set(Arc::downgrade(&library));
+        downloads.land_in(&library);
         library
             .hosts
             .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
@@ -493,6 +493,14 @@ impl Core {
     #[doc(hidden)]
     pub fn use_own_qbittorrent(&self, binary: Option<std::path::PathBuf>) {
         self.downloads.use_own_qbittorrent(binary);
+    }
+
+    /// How long a new file has to hold still before it replaces an old one (#2199), shorter
+    /// than a minute for the tests of it. Not part of the contract and not exported to any
+    /// shell.
+    #[doc(hidden)]
+    pub fn settle_arrivals_in(&self, quiet: std::time::Duration) {
+        self.downloads.settle_arrivals_in(quiet);
     }
 
     /// The store itself, for the integration tests' fixtures: they build

@@ -1364,6 +1364,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } se está descargando ahora: esa descarga se cancelará y sus archivos parciales se moverán a la papelera.
        *[other] { $episodes } se están descargando ahora: esas descargas se cancelarán y sus archivos parciales se moverán a la papelera.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } se está descargando ahora: esa descarga se cancelará y sus archivos parciales se eliminarán para siempre en el ordenador donde se ejecuta { $client }.
+       *[other] { $episodes } se están descargando ahora: esas descargas se cancelarán y sus archivos parciales se eliminarán para siempre en el ordenador donde se ejecuta { $client }.
+    }
 get-show-kind-on-demand = Se inicia cuando una búsqueda lo necesita
 get-show-kind-rss-search = Búsqueda RSS
 get-show-kind-rss-feed = Feed RSS
@@ -1469,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } se está descargando ahora. Reemplazarlo cancelará esa descarga y moverá sus archivos parciales a la papelera.
        *[other] { $episodes } se están descargando ahora. Reemplazarlos cancelará esas descargas y moverá sus archivos parciales a la papelera.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } se está descargando ahora. Reemplazarlo cancelará esa descarga y eliminará sus archivos parciales para siempre en el ordenador donde se ejecuta { $client }.
+       *[other] { $episodes } se están descargando ahora. Reemplazarlos cancelará esas descargas y eliminará sus archivos parciales para siempre en el ordenador donde se ejecuta { $client }.
     }
 get-show-confirm-go = Cancelar y reemplazar
 get-show-state-error = Error
