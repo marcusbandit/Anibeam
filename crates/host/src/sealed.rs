@@ -26,8 +26,8 @@ const GREET_FOR: Duration = Duration::from_secs(10);
 /// How many handshakes run at once. Past that the oldest one still waiting is dropped,
 /// so a flood of silent connections cannot keep a quick one out.
 const GREETING_MAX: usize = 64;
-/// How many of those may come from one device ([`source`]). Past that its new
-/// connections are closed at once, and every other device still gets in.
+/// How many of those one device ([`source`]) may have waiting. Past that its own oldest
+/// is dropped, so it can neither take every slot nor be refused a new one.
 const GREETING_PER_SOURCE: usize = 8;
 /// The most of a plain request read before its refusal is sent.
 const PLAIN_MAX: usize = 16 * 1024;
@@ -42,12 +42,9 @@ pub struct Sealed {
     tcp: TcpListener,
     acceptor: TlsAcceptor,
     greeting: JoinSet<Option<(TlsStream<TcpStream>, SocketAddr)>>,
-    /// Whose each waiting handshake is.
-    from: HashMap<Id, IpAddr>,
-    /// How many handshakes each device has waiting.
-    waiting: HashMap<IpAddr, usize>,
-    /// The handshakes in the order they came, the oldest first.
-    order: VecDeque<AbortHandle>,
+    /// Each waiting handshake, to drop it when its slot goes to a newer one.
+    handles: HashMap<Id, AbortHandle>,
+    slots: Slots<Id>,
 }
 
 impl Sealed {
@@ -56,60 +53,106 @@ impl Sealed {
             tcp,
             acceptor: TlsAcceptor::from(config),
             greeting: JoinSet::new(),
-            from: HashMap::new(),
-            waiting: HashMap::new(),
-            order: VecDeque::new(),
+            handles: HashMap::new(),
+            slots: Slots::new(GREETING_PER_SOURCE, GREETING_MAX),
         }
     }
 
-    /// Starts the handshake of `tcp`, unless its device has its share waiting already.
+    /// Starts the handshake of `tcp`, dropping what its slot takes from older ones.
     fn greet(&mut self, tcp: TcpStream, from: SocketAddr) {
-        let source = source(from.ip());
-        let waiting = self.waiting.get(&source).copied().unwrap_or(0);
-        if waiting >= GREETING_PER_SOURCE {
-            return;
-        }
-        if self.greeting.len() >= GREETING_MAX {
-            while let Some(oldest) = self.order.pop_front() {
-                if !oldest.is_finished() {
-                    oldest.abort();
-                    break;
-                }
+        let source = source(from.ip(), tcp.local_addr().ok().map(|a| a.ip()));
+        let handle = self.greeting.spawn(greet(tcp, from, self.acceptor.clone()));
+        for dropped in self.slots.admit(source, handle.id()) {
+            if let Some(old) = self.handles.remove(&dropped) {
+                old.abort();
             }
         }
-        *self.waiting.entry(source).or_default() += 1;
-        let handle = self.greeting.spawn(greet(tcp, from, self.acceptor.clone()));
-        self.from.insert(handle.id(), source);
-        self.order.push_back(handle);
-        if self.order.len() > GREETING_MAX * 2 {
-            self.order.retain(|h| !h.is_finished());
-        }
+        self.handles.insert(handle.id(), handle);
     }
 
     /// Counts the handshake `id` as no longer waiting.
     fn done(&mut self, id: Id) {
-        let Some(source) = self.from.remove(&id) else {
-            return;
-        };
-        if let Some(n) = self.waiting.get_mut(&source) {
-            *n -= 1;
-            if *n == 0 {
-                self.waiting.remove(&source);
-            }
-        }
+        self.handles.remove(&id);
+        self.slots.done(id);
     }
 }
 
-/// Who a connection from `ip` counts as: the address, or for IPv6 its /64, which one
-/// device can fill with as many addresses as it likes.
-fn source(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => {
-            let mut s = v6.segments();
-            s[4..].fill(0);
-            IpAddr::V6(s.into())
+/// Who a connection from `ip` to `local` counts as. An IPv4 address is itself. An IPv6
+/// address on the listener's own /64 is itself too, as every device on the home network
+/// shares that prefix; from anywhere else it is its /64, which one device can fill with
+/// as many addresses as it likes.
+fn source(ip: IpAddr, local: Option<IpAddr>) -> IpAddr {
+    let prefix = |v6: std::net::Ipv6Addr| {
+        let mut s = v6.segments();
+        s[4..].fill(0);
+        s
+    };
+    match (ip.to_canonical(), local.map(|l| l.to_canonical())) {
+        (IpAddr::V6(v6), Some(IpAddr::V6(here))) if prefix(v6) == prefix(here) => IpAddr::V6(v6),
+        (IpAddr::V6(v6), _) => IpAddr::V6(prefix(v6).into()),
+        (v4, _) => v4,
+    }
+}
+
+/// The handshakes waiting, by whose they are and in the order they came. A new one always
+/// gets a slot: when its device has its share it takes that device's oldest, and when
+/// every slot is taken it takes the oldest of all, so no device keeps another out.
+struct Slots<K> {
+    per_source: usize,
+    max: usize,
+    /// Whose each waiting one is.
+    of: HashMap<K, IpAddr>,
+    /// Each device's waiting ones, its oldest first.
+    by_source: HashMap<IpAddr, VecDeque<K>>,
+    /// All of them, the oldest first.
+    order: VecDeque<K>,
+}
+
+impl<K: Copy + Eq + std::hash::Hash> Slots<K> {
+    fn new(per_source: usize, max: usize) -> Slots<K> {
+        Slots {
+            per_source,
+            max,
+            of: HashMap::new(),
+            by_source: HashMap::new(),
+            order: VecDeque::new(),
         }
-        v4 => v4,
+    }
+
+    /// Gives `key` from `source` a slot, and says which older ones lost theirs.
+    fn admit(&mut self, source: IpAddr, key: K) -> Vec<K> {
+        let mut dropped = Vec::new();
+        let own = self.by_source.get(&source).map_or(0, VecDeque::len);
+        if own >= self.per_source
+            && let Some(oldest) = self.by_source.get(&source).and_then(|q| q.front().copied())
+        {
+            self.done(oldest);
+            dropped.push(oldest);
+        }
+        if self.order.len() >= self.max
+            && let Some(oldest) = self.order.front().copied()
+        {
+            self.done(oldest);
+            dropped.push(oldest);
+        }
+        self.of.insert(key, source);
+        self.by_source.entry(source).or_default().push_back(key);
+        self.order.push_back(key);
+        dropped
+    }
+
+    /// Frees the slot of `key`.
+    fn done(&mut self, key: K) {
+        let Some(source) = self.of.remove(&key) else {
+            return;
+        };
+        if let Some(q) = self.by_source.get_mut(&source) {
+            q.retain(|k| *k != key);
+            if q.is_empty() {
+                self.by_source.remove(&source);
+            }
+        }
+        self.order.retain(|k| *k != key);
     }
 }
 
@@ -210,7 +253,6 @@ mod tests {
 
     use anibeam_host_api::proof::DeviceKey;
     use anibeam_host_api::tls::{self, Pin, Seen};
-    use tokio::net::TcpSocket;
     use tokio_rustls::TlsConnector;
 
     use super::*;
@@ -230,11 +272,9 @@ mod tests {
         at
     }
 
-    /// A connection from `ip`, which says nothing.
-    async fn silent(ip: &str, to: SocketAddr) -> TcpStream {
-        let socket = TcpSocket::new_v4().unwrap();
-        socket.bind(format!("{ip}:0").parse().unwrap()).unwrap();
-        socket.connect(to).await.unwrap()
+    /// A connection that says nothing.
+    async fn silent(to: SocketAddr) -> TcpStream {
+        TcpStream::connect(to).await.unwrap()
     }
 
     async fn handshake(key: &DeviceKey, to: SocketAddr) -> std::io::Result<()> {
@@ -251,30 +291,81 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn one_device_holding_handshakes_open_keeps_no_other_out() {
+    async fn a_device_holding_handshakes_open_still_gets_in_itself() {
         let key = DeviceKey::from_seed([5; 32]);
         let at = listening(&key).await;
-        // One device opens more than every slot there is and says nothing.
+        // One address opens more than its share, and more than every slot there is, and
+        // says nothing. Its next connection takes its own oldest slot, never a refusal.
         let mut held = Vec::new();
         for _ in 0..GREETING_MAX + 6 {
-            held.push(silent("127.0.0.2", at).await);
+            held.push(silent(at).await);
         }
         let started = Instant::now();
         handshake(&key, at)
             .await
-            .expect("another device still gets in");
+            .expect("a new connection still gets in");
         assert!(started.elapsed() < Duration::from_secs(3));
         drop(held);
     }
 
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
     #[test]
-    fn a_device_counts_by_its_address_or_its_ipv6_64() {
-        let a: IpAddr = "2001:db8:1:2:aaaa::1".parse().unwrap();
-        let b: IpAddr = "2001:db8:1:2:bbbb::9".parse().unwrap();
-        assert_eq!(source(a), source(b));
-        let v4: IpAddr = "198.51.100.7".parse().unwrap();
-        assert_eq!(source(v4), v4);
-        let mapped: IpAddr = "::ffff:198.51.100.7".parse().unwrap();
-        assert_eq!(source(mapped), v4);
+    fn a_device_counts_by_its_address_on_this_64_and_by_its_64_elsewhere() {
+        let here = Some(ip("2001:db8:1:2::10"));
+        // Two devices on the listener's own /64 are two devices.
+        let a = ip("2001:db8:1:2:aaaa::1");
+        let b = ip("2001:db8:1:2:bbbb::9");
+        assert_ne!(source(a, here), source(b, here));
+        assert_eq!(source(a, here), a);
+        // From another /64, its addresses are one.
+        let c = ip("2001:db8:7:7:aaaa::1");
+        let d = ip("2001:db8:7:7:bbbb::9");
+        assert_eq!(source(c, here), source(d, here));
+        assert_eq!(source(c, here), ip("2001:db8:7:7::"));
+        // A listener with no IPv6 of its own counts every IPv6 by its /64.
+        assert_eq!(source(a, Some(ip("198.51.100.1"))), source(b, None));
+        let v4 = ip("198.51.100.7");
+        assert_eq!(source(v4, here), v4);
+        assert_eq!(source(ip("::ffff:198.51.100.7"), here), v4);
+    }
+
+    #[test]
+    fn a_device_at_its_share_drops_its_own_oldest_and_keeps_no_other_out() {
+        let here = Some(ip("fd00:1:2:3::1"));
+        let mut slots = Slots::new(GREETING_PER_SOURCE, GREETING_MAX);
+        let mut next = 0u32;
+        let mut admit = |slots: &mut Slots<u32>, from: &str| {
+            next += 1;
+            (next, slots.admit(source(ip(from), here), next))
+        };
+        // A device on the home network holds its share, and its next takes its own oldest.
+        let mut first = None;
+        for _ in 0..GREETING_PER_SOURCE {
+            let (key, dropped) = admit(&mut slots, "fd00:1:2:3::aa");
+            first.get_or_insert(key);
+            assert!(dropped.is_empty());
+        }
+        let (_, dropped) = admit(&mut slots, "fd00:1:2:3::aa");
+        assert_eq!(dropped, first.into_iter().collect::<Vec<_>>());
+        // Another device on the same /64 is not counted with it.
+        let (_, dropped) = admit(&mut slots, "fd00:1:2:3::bb");
+        assert!(dropped.is_empty());
+        // Every slot taken by many addresses: a new one takes the oldest of all.
+        for n in 0..GREETING_MAX {
+            admit(&mut slots, &format!("fd00:1:2:3::1:{n:x}"));
+        }
+        assert_eq!(slots.order.len(), GREETING_MAX);
+        let oldest = slots.order[0];
+        let (key, dropped) = admit(&mut slots, "fd00:1:2:3::cc");
+        assert_eq!(dropped, [oldest]);
+        assert_eq!(slots.order.back(), Some(&key));
+        assert_eq!(slots.order.len(), GREETING_MAX);
+        // A finished one frees its slot everywhere.
+        slots.done(key);
+        assert!(!slots.of.contains_key(&key));
+        assert!(!slots.by_source.contains_key(&ip("fd00:1:2:3::cc")));
     }
 }
