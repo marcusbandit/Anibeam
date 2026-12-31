@@ -524,6 +524,8 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
             skip.extend(seen.iter().copied());
             // A series Find a match is searching right now is that job's (#208)
             skip.extend(recover(&owner.library.state.match_in_flight).iter().copied());
+            // One the user is picking a match for is theirs (#2238)
+            skip.extend(owner.picks.under_way());
             skip.sort_unstable();
             skip.dedup();
             let Some((series, folder, kind)) = owner.services.store.write_async(move |c| next_candidate(c, &skip)).await? else { break };
@@ -612,8 +614,8 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
 /// where the automatic run leaves both alone; a cleared one that still finds
 /// nothing stays cleared, so a later matcher version never picks it up. A
 /// series that has a match is counted and left as it is, one gone from disk
-/// is left out, and one the automatic run is searching right now is left
-/// to it.
+/// is left out, and one that the automatic run is searching or the user is
+/// picking a match for right now is left to that.
 pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
     let owner = metadata.clone();
     metadata.services.jobs.clone().start(JobKind::ApplyMatch, async move |ctx| {
@@ -649,9 +651,9 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
         let mut rows = rows;
         rows.sort_by_key(|row| series.iter().position(|s| *s == row.0));
         let mut had = rows.iter().filter(|r| r.3).count() as u64;
-        let busy: Vec<u64> = rows
+        let mut busy: Vec<u64> = rows
             .iter()
-            .filter(|r| !r.3 && !r.4 && owner.library.state.is_matching(r.0))
+            .filter(|r| !r.3 && !r.4 && (owner.library.state.is_matching(r.0) || owner.picks.is_under_way(r.0)))
             .map(|r| r.0)
             .collect();
         let todo: Vec<Row> = rows
@@ -680,6 +682,11 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
                     None => break None,
                     Some((_, true)) => {
                         had += 1;
+                        break None;
+                    }
+                    // The user is picking one themselves
+                    Some(_) if owner.picks.is_under_way(series) => {
+                        busy.push(series);
                         break None;
                     }
                     Some((name, false)) if name != folder => folder = name,
@@ -799,7 +806,7 @@ fn find_line(
 /// resets, unlike a miss, which always carries the version that made it.
 pub fn clear_match(metadata: &Metadata, series: u64) -> Result<Reply, CoreError> {
     let now = time::now_secs();
-    metadata.picks.next(series);
+    metadata.picks.clear(series);
     let changed = metadata.services.store.write(move |c| {
         Ok(c.execute(
             "UPDATE series SET provider = NULL, anilist_id = NULL, mal_id = NULL, tmdb_id = NULL, tmdb_kind = NULL,

@@ -32,11 +32,11 @@ use anibeam_net::tvmaze::Show;
 /// (#2238).
 #[derive(Clone, Debug)]
 pub enum Claim {
-    /// The user picked it: written, and confirmed, unless they picked another or cleared
-    /// the match since.
+    /// The user picked it: written, and confirmed, unless another they picked since is
+    /// written, or they cleared the match.
     Picked(Pick),
     /// A room plays the show by it: written the same, but never over a match the user
-    /// confirmed.
+    /// confirmed, nor once they have picked or cleared one since.
     Offered(Pick),
     /// A search for this folder name found it: written while the series goes by
     /// that name and has no match, unless the user picked or cleared one since.
@@ -46,27 +46,76 @@ pub enum Claim {
     Kept,
 }
 
-/// How often the user picked or cleared the match of each series since the app started.
+/// What the user said of the match of each series since the app started.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Picks(Arc<Mutex<HashMap<u64, u64>>>);
+pub(crate) struct Picks(Arc<Mutex<HashMap<u64, Said>>>);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Said {
+    /// How often they picked a match or cleared it.
+    times: u64,
+    /// The last of those that is in the library. One that failed never is, so an earlier
+    /// one still comes in.
+    written: u64,
+    /// How many matches are being fetched for it.
+    under_way: usize,
+}
 
 impl Picks {
-    /// The user picks a match for the series, or clears it: what they picked before is
-    /// not written any more.
+    /// The user picks a match for the series.
     pub(crate) fn next(&self, series: u64) -> Pick {
-        *recover(&self.0).entry(series).or_default() += 1;
+        self.of(series, |said| said.times += 1);
         self.last(series)
+    }
+
+    /// The user clears the match: nothing they picked before is written any more.
+    pub(crate) fn clear(&self, series: u64) {
+        self.of(series, |said| {
+            said.times += 1;
+            said.written = said.times;
+        });
     }
 
     pub(crate) fn last(&self, series: u64) -> Pick {
         Pick {
             picks: self.clone(),
-            nth: self.count(series),
+            nth: self.of(series, |said| said.times),
         }
     }
 
-    fn count(&self, series: u64) -> u64 {
-        recover(&self.0).get(&series).copied().unwrap_or_default()
+    /// Notes that a match is being fetched for the series, for as long as the guard lives.
+    pub(crate) fn begin(&self, series: u64) -> UnderWay {
+        self.of(series, |said| said.under_way += 1);
+        UnderWay {
+            picks: self.clone(),
+            series,
+        }
+    }
+
+    pub(crate) fn is_under_way(&self, series: u64) -> bool {
+        self.of(series, |said| said.under_way > 0)
+    }
+
+    /// Every series a match is being fetched for.
+    pub(crate) fn under_way(&self) -> Vec<u64> {
+        let all = recover(&self.0);
+        let busy = all.iter().filter(|(_, said)| said.under_way > 0);
+        busy.map(|(series, _)| *series).collect()
+    }
+
+    fn of<T>(&self, series: u64, f: impl FnOnce(&mut Said) -> T) -> T {
+        f(recover(&self.0).entry(series).or_default())
+    }
+}
+
+pub(crate) struct UnderWay {
+    picks: Picks,
+    series: u64,
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.picks.of(self.series, |said| said.under_way -= 1);
     }
 }
 
@@ -78,8 +127,18 @@ pub struct Pick {
 }
 
 impl Pick {
+    /// Whether they have said nothing of it since.
     pub fn is_last(&self, series: u64) -> bool {
-        self.picks.count(series) == self.nth
+        self.picks.of(series, |said| said.times == self.nth)
+    }
+
+    /// Whether nothing they said later is written.
+    fn stands(&self, series: u64) -> bool {
+        self.picks.of(series, |said| said.written <= self.nth)
+    }
+
+    fn is_written(&self, series: u64) {
+        self.picks.of(series, |said| said.written = self.nth);
     }
 }
 
@@ -94,7 +153,12 @@ pub(crate) fn holds(
 ) -> Result<Option<bool>, CoreError> {
     if let Claim::Picked(pick) | Claim::Offered(pick) = claim {
         let is_free = matches!(claim, Claim::Picked(_));
-        let stands = pick.is_last(series)
+        let is_in_time = if is_free {
+            pick.stands(series)
+        } else {
+            pick.is_last(series)
+        };
+        let stands = is_in_time
             && tx.query_row(
                 &format!(
                     "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1
@@ -104,6 +168,9 @@ pub(crate) fn holds(
                 |r| r.get(0),
             )?;
         if stands {
+            if is_free {
+                pick.is_written(series);
+            }
             made_for_what_is_there(tx, as_i64(series))?;
         }
         return Ok(stands.then_some(true));

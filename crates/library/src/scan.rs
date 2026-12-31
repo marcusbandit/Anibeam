@@ -258,10 +258,11 @@ const FOUND_ELSEWHERE: i64 = 2;
 pub(crate) struct Existing {
     pub(crate) id: u64,
     pub(crate) missing: bool,
-    /// An import stored it and no scan has found it since (#2238).
+    /// An import stored it and no scan has found it since (#2238), or it is missing since the
+    /// folder it was found in elsewhere turned out to be several shows.
     awaits_files: bool,
-    /// Its files are there, but not in the folder its match was made with, so they may be
-    /// another show's.
+    /// Its files are there, or were, but not in the folder its match was made with, so they
+    /// may be another show's.
     found_elsewhere: bool,
     /// The folder its files were in when its match and history were made
     /// (#2238). None until a scan has written it.
@@ -430,16 +431,36 @@ fn is_told_apart(f: &walk::ScannedFile, row: &str, show: &str) -> bool {
         .is_some_and(|(a, b)| walk::are_told_apart(&a, &b))
 }
 
+/// Whether a folder inside the show's own goes by the title of what a row's folder is for, and
+/// by nothing that says it is something else: the show's title for its first season, or the
+/// one that folder has of its own.
+fn may_be_the_same(folder: &str, row: &str, show: &str) -> bool {
+    let name = |path: &str| Some(Path::new(path).file_name()?.to_string_lossy().into_owned());
+    let inside = |path: &str| name(child_of(Path::new(path), show)?.to_str()?);
+    let title = match part_in(row, show) {
+        Some(walk::Part::Season(1)) => name(show),
+        None => inside(row),
+        Some(_) => None,
+    };
+    inside(folder)
+        .zip(title)
+        .is_some_and(|(folder, title)| walk::may_be_of_show(&folder, &title))
+}
+
 /// Whether a show has files of what a row's own folder is for, in a folder by another name:
 /// the same part of the show (`Season 1`, `Show S01 1080p`) or another release of one title.
 fn has_the_same(s: &ScannedSeries, row: &str) -> bool {
     let part = part_in(row, &s.path);
+    let folder_of = |f: &walk::ScannedFile| {
+        let folder = Path::new(&f.path).parent()?.to_str()?;
+        Some(folder.to_string())
+    };
     s.files.iter().any(|f| {
         (part.is_some() && part_of_file(f, &s.path) == part && !is_told_apart(f, row, &s.path))
-            || Path::new(&f.path)
-                .parent()
-                .and_then(Path::to_str)
-                .is_some_and(|folder| is_same_title(folder, row, &s.path))
+            || folder_of(f).is_some_and(|folder| {
+                is_same_title(&folder, row, &s.path)
+                    || (may_be_the_same(&folder, row, &s.path) && !is_told_apart(f, row, &s.path))
+            })
     })
 }
 
@@ -495,6 +516,43 @@ pub(crate) fn folder_with_all<'a>(files: impl IntoIterator<Item = &'a str>, show
         }
     }
     folder.to_string()
+}
+
+/// Drops a missing row that waits at the show's path for one that was on disk until this scan
+/// and holds what the user gave it: a match of their own or a history. The missing one stays
+/// when Anibeam alone tracks it.
+fn give_way(
+    tx: &Transaction,
+    o: &Orphan,
+    s: &ScannedSeries,
+    existing: &mut HashMap<(String, String), Existing>,
+    deleted: &mut Vec<u64>,
+) -> Result<(), CoreError> {
+    let key = (SeriesKind::Show.as_str().to_string(), s.path.clone());
+    let Some(waiting) = existing
+        .get(&key)
+        .filter(|e| e.missing && e.awaits_files)
+        .map(|e| e.id)
+    else {
+        return Ok(());
+    };
+    let is_the_users = !o.missing
+        && !o.awaits_files
+        && tx.query_row(
+            "SELECT confirmed <> 0
+                OR EXISTS (SELECT 1 FROM views WHERE series_id = ?1)
+                OR EXISTS (SELECT 1 FROM completed WHERE series_id = ?1)
+                OR EXISTS (SELECT 1 FROM resume_points WHERE series_id = ?1)
+             FROM series WHERE id = ?1",
+            params![o.id as i64],
+            |r| r.get(0),
+        )?;
+    if is_the_users && !previously_tracked(tx, waiting)? {
+        tx.execute("DELETE FROM series WHERE id = ?1", params![waiting as i64])?;
+        deleted.push(waiting);
+        existing.remove(&key);
+    }
+    Ok(())
 }
 
 /// Gives a row the path of the show the walk read its files as. A row already
@@ -666,6 +724,7 @@ fn repoint_moved_shows(
         }
         let took = match found[..] {
             [o] if !is_beside(&o.path, &s.path) => {
+                give_way(tx, o, s, existing, &mut deleted)?;
                 repoint(tx, (o.id, &o.path), s, existing, &mut deleted)?.then_some(o.id)
             }
             _ => None,
@@ -829,14 +888,16 @@ pub fn reconcile_source(
             "SELECT id, kind, path, missing_since, folder_name, awaits_files, files_folder FROM series WHERE source_id = ?1",
         )?;
         let rows = stmt.query_map(params![source_id as i64], |r| {
+            let missing = r.get::<_, Option<i64>>(3)?.is_some();
+            let awaits: i64 = r.get(5)?;
             Ok((
                 (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
                 Existing {
                     id: r.get::<_, i64>(0)? as u64,
-                    missing: r.get::<_, Option<i64>>(3)?.is_some(),
+                    missing,
                     name: r.get(4)?,
-                    awaits_files: r.get::<_, i64>(5)? == WAITS,
-                    found_elsewhere: r.get::<_, i64>(5)? == FOUND_ELSEWHERE,
+                    awaits_files: awaits == WAITS || awaits == FOUND_ELSEWHERE && missing,
+                    found_elsewhere: awaits == FOUND_ELSEWHERE,
                     files_folder: r.get(6)?,
                 },
             ))
@@ -970,7 +1031,8 @@ pub fn reconcile_source(
                                 .any(|path| under(path, &s.path) && under(&f.path, path))
                         })
                 };
-                let awaits = if e.awaits_files && is_read_from_a_waiting_one() {
+                let awaits = if e.awaits_files && !e.found_elsewhere && is_read_from_a_waiting_one()
+                {
                     WAITS
                 } else if (e.awaits_files || e.found_elsewhere)
                     && is_show
@@ -1185,34 +1247,41 @@ pub fn reconcile_source(
     //
     // A show an import stored stays until a scan has found it once, whatever
     // tracks it (#2238). Its folder may be there with no video in it yet. One found by
-    // another folder's name waits again when that folder reads as a show of its own.
-    let mut vanished: Vec<(u64, bool, &str)> = existing
+    // another folder's name waits again when that folder reads as a show of its own, for as
+    // long as there is one.
+    let is_split = |path: &str| {
+        scanned
+            .iter()
+            .any(|s| s.kind == SeriesKind::Show && under(&s.path, path))
+    };
+    let mut vanished: Vec<(u64, i64, &str)> = existing
         .iter()
         .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && in_scope(path))
         .map(|((_, path), e)| {
-            let is_split = || {
-                scanned
-                    .iter()
-                    .any(|s| s.kind == SeriesKind::Show && under(&s.path, path))
+            let awaits = if e.found_elsewhere && is_split(path) {
+                FOUND_ELSEWHERE
+            } else if e.awaits_files {
+                WAITS
+            } else {
+                FOUND
             };
-            let waits = e.awaits_files || e.found_elsewhere && is_split();
-            (e.id, waits, path.as_str())
+            (e.id, awaits, path.as_str())
         })
         .collect();
     vanished.sort_unstable();
-    for (id, waits, path) in vanished {
+    for (id, awaits, path) in vanished {
         // One of its files is not known to be gone, and is in no other series.
         if !unseen.is_empty() && has_one_of(tx, id, &unseen)? {
             continue;
         }
-        if waits || previously_tracked(tx, id)? {
+        if awaits != FOUND || previously_tracked(tx, id)? {
             let files = files_on_record(tx, id)?;
             let folder = folder_with_all(files.iter().map(String::as_str), path);
             tx.execute(
                 "UPDATE series SET missing_since = ?2, awaits_files = ?4,
                         files_folder = CASE WHEN kind = 'show' THEN COALESCE(files_folder, ?3) END
                  WHERE id = ?1",
-                params![id as i64, now, folder, if waits { WAITS } else { FOUND }],
+                params![id as i64, now, folder, awaits],
             )?;
             tx.execute("DELETE FROM files WHERE series_id = ?1", params![id as i64])?;
             out.removed.push(id);
@@ -1228,7 +1297,7 @@ pub fn reconcile_source(
         .iter()
         .filter(|((_, path), e)| {
             e.missing
-                && !e.awaits_files
+                && (!e.awaits_files || e.found_elsewhere && !is_split(path))
                 && !seen.contains(&e.id)
                 && in_scope(path)
                 && !touches(path, unknown)
@@ -4540,7 +4609,58 @@ mod tests {
         const FRUITS_2019: &str = "Fruits/Fruits (2019) S01/Fruits - 01.mkv";
         type Steps = &'static [&'static [&'static str]];
         // Where it starts, the folders at each step, and where it ends
-        let cases: [(&str, Steps, &str); 38] = [
+        let cases: [(&str, Steps, &str); 48] = [
+            // A name that says more than the season is still the season's
+            (
+                "Show/Season 1",
+                &[&["Show/Show S01 Special Edition 1080p/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
+                &[&["Show/Show S01 (OVA included)/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
+                &[&["Show/Show S01, OVA/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
+                &[&["Show/Show S01 (ONA) [1080p]/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Show (Season 1)",
+                &[&["Show/Show (S01) [BD]/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Show (Season 1)",
+                &[&["Show/Show (Season 1 + OVA)/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
+                &[&["Show/[Group] Show (01-12+SP) [BD 1080p]/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
+                &[&["Show/Show The Complete Series 1080p/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
+                &[&["Show/[Group]_Show_-_01_[1080p]/Show - 01.mkv"]],
+                "Show",
+            ),
+            (
+                "Gundam/Gundam Wing",
+                &[&["Gundam/Gundam Wing (Netflix)/Gundam Wing - 01.mkv"]],
+                "Gundam",
+            ),
             ("Show/Season 1", &[&LOOSE], "Show"),
             ("Show/Season 1", &[&[LOOSE[0], LOOSE[1], SPECIAL]], "Show"),
             ("Show/Season 1", &[&[TITLE]], "Show"),
@@ -4721,6 +4841,51 @@ mod tests {
             (show, S1.to_string(), Some("anilist".to_string()), false)
         );
         store.close();
+    }
+
+    /// #2238: an imported show that was found by a release's folder and then split from it gives
+    /// its place up to the row of that folder, when the user matched that one and the other
+    /// season goes again. With nothing left on disk it goes as well.
+    #[test]
+    fn an_imported_show_split_from_its_files_gives_way_to_them() {
+        const TAGGED: &str = "/lib/Show/Show S01 1080p/Show S01E01.mkv";
+        for is_matched in [true, false] {
+            let (_dir, store) = store_with_source();
+            let show = old_row(&store, "/lib/Show", None, MATCHED);
+            waits(&store, &[show]);
+            reconcile_parent(&store, &[TAGGED]);
+            reconcile_two(&store, [("Show S01", TAGGED), ("Show Season 2", S2E1)]);
+            let rows = shows(&store);
+            assert_eq!((rows[0].0, rows[0].3), (show, true));
+            let live = rows.iter().find(|r| r.1.ends_with("1080p")).unwrap().0;
+            if !is_matched {
+                reconcile_empty(&store);
+                reconcile_empty(&store);
+                assert_eq!(paths_of(&store), vec![]);
+                store.close();
+                continue;
+            }
+            store
+                .tx(move |tx| {
+                    tx.execute(
+                        "UPDATE series SET provider = 'tvmaze', confirmed = 1 WHERE id = ?1",
+                        params![live as i64],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            reconcile_parent(&store, &[TAGGED]);
+            assert_eq!(
+                shows(&store),
+                vec![(
+                    live,
+                    "/lib/Show".to_string(),
+                    Some("tvmaze".to_string()),
+                    false
+                )]
+            );
+            store.close();
+        }
     }
 
     /// #2238: a blank imported film whose file reads as an episode here has been found, so it

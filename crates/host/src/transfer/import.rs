@@ -299,6 +299,21 @@ async fn import_series(
     now: i64,
     summary: &mut ImportSummary,
 ) -> Result<(Vec<u64>, Vec<u64>), CoreError> {
+    // Asked before the transaction, which nothing else can write during, and only where the
+    // source is there: a share that is down can take its time over every path.
+    let sources = services.store.read(all_sources)?;
+    let is_there: HashMap<u64, bool> = sources
+        .iter()
+        .map(|(id, path)| (*id, Path::new(path).is_dir()))
+        .collect();
+    let there: Vec<bool> = entries
+        .iter()
+        .map(|entry| {
+            let path = normalise(&entry.path);
+            owning_source(&sources, &path).is_some_and(|id| is_there[&id])
+                && Path::new(&path).exists()
+        })
+        .collect();
     let (touched, unscanned, applied, created, matched, ignored) = services
         .store
         .tx_async(move |tx| {
@@ -308,7 +323,7 @@ async fn import_series(
             let (mut touched, mut created, mut matched, mut ignored) = (Vec::new(), 0u64, 0u64, Vec::new());
             let mut moves = Moves::default();
             let mut unscanned = Vec::new();
-            for (n, entry) in entries.iter().enumerate() {
+            for (n, (entry, is_there)) in entries.iter().zip(&there).enumerate() {
                 let path = normalise(&entry.path);
                 let kind = if entry.kind == "movie" { SeriesKind::Movie } else { SeriesKind::Show };
                 // `series.source_id` is NOT NULL and the longest prefix is
@@ -331,7 +346,7 @@ async fn import_series(
                         tx.execute(
                             "UPDATE series SET hidden = ?2, awaits_files = CASE WHEN missing_since IS NOT NULL OR ?3 THEN 1 ELSE awaits_files END
                              WHERE id = ?1",
-                            params![id, i64::from(entry.hidden), !Path::new(&path).exists()],
+                            params![id, i64::from(entry.hidden), !is_there],
                         )?;
                         id as u64
                     }
@@ -339,7 +354,7 @@ async fn import_series(
                         // The same missing state a scan produces, so the
                         // same scan attaches the files later. A folder that is
                         // there may have no video yet, so every new row waits.
-                        let missing_since = (!Path::new(&path).exists()).then_some(now);
+                        let missing_since = (!is_there).then_some(now);
                         tx.execute(
                             "INSERT INTO series (source_id, kind, path, folder_name, hidden, missing_since, added_at, awaits_files)
                              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",

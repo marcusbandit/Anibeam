@@ -291,12 +291,14 @@ fn start_match(
         None => Claim::Picked(metadata.picks.next(series)),
         Some(last) => Claim::Offered(last),
     };
+    let under_way = metadata.picks.begin(series);
     let owner = metadata.clone();
     Ok(owner
         .services
         .jobs
         .clone()
         .start(JobKind::ApplyMatch, async move |ctx| {
+            let _under_way = under_way;
             // A MAL target is resolved first, because whether there is an
             // AniList id behind it decides which of the two matches is
             // written. A MAL id AniList has never heard of is still a match

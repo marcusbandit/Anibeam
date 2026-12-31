@@ -375,8 +375,9 @@ fn a_picked_match_that_is_cleared_meanwhile_does_not_come_back() {
 }
 
 /// A TVmaze pick is written once its record is in, over an automatic match that lands
-/// meanwhile. It is not when the user picks another after it, the one the show had or a new
-/// one whose record comes in later, or clears the match, whoever made that (#2238).
+/// meanwhile, and when one they pick after it fails. A later one stands over it, the one the
+/// show had or a new one, whichever record comes in first, and so does clearing the match,
+/// whoever made that (#2238).
 #[test]
 fn the_last_thing_the_user_says_of_a_match_stands() {
     const HAD: &str =
@@ -385,6 +386,7 @@ fn the_last_thing_the_user_says_of_a_match_stands() {
     let clear = || call(|series| Call::ClearMatch { series });
     for (confirmed, act, left) in [
         (false, sql(FOUND), Some(7)),
+        (false, pick(404), Some(7)),
         (false, pick(9), Some(9)),
         (true, pick(9), Some(9)),
         (true, pick(5), Some(5)),
@@ -395,6 +397,7 @@ fn the_last_thing_the_user_says_of_a_match_stands() {
         for id in [5, 7, 9] {
             push_tvmaze(&fake, "Wing", id, "Wing");
         }
+        fake.push_for("api.tvmaze.com/shows/404?embed", 404, "{}");
         let (_dir, core, c, series) = wing(&fake, 0, act);
         core.store()
             .write(move |c| {
@@ -405,12 +408,14 @@ fn the_last_thing_the_user_says_of_a_match_stands() {
         let target = MatchTarget::Tvmaze { id: 7 };
         let job = started(&core, Call::ApplyMatch { series, target });
         let done = common::wait_job(&c, job);
-        let written = left == Some(7);
-        assert_eq!(
-            matches!(done.body, EventBody::MatchApplied { .. }),
-            written,
-            "{done:?}"
-        );
+        // One that comes in before a later pick is written until then
+        if left == Some(7) || left.is_none() {
+            assert_eq!(
+                matches!(done.body, EventBody::MatchApplied { .. }),
+                left.is_some(),
+                "{done:?}"
+            );
+        }
         // A later pick ends after it
         c.wait_for(
             |_| tvmaze_match(&core, series).0 == left.map(|id| id as i64),
@@ -460,6 +465,31 @@ fn an_automatic_match_does_not_follow_one_the_user_cleared() {
         })
         .unwrap();
     assert_eq!(version, None);
+    core.shutdown();
+}
+
+/// A show the user picks a match for while Find a match searches it is no miss (#2238).
+#[test]
+fn find_a_match_leaves_a_show_to_the_users_pick() {
+    let fake = FakeHttp::new();
+    push_tvmaze(&fake, "Wing", 7, "Wing");
+    push_tvmaze(&fake, "Wing", 9, "Wing");
+    let (_dir, core, c, series) = wing(&fake, 2, pick(9));
+    let action = SeriesAction::FindMatch;
+    let job = started(
+        &core,
+        Call::ActOnSeries {
+            series: vec![series],
+            action,
+        },
+    );
+    let done = common::wait_job(&c, job);
+    assert!(done.message.contains(" 0 unmatched"), "{done:?}");
+    c.wait_for(
+        |_| tvmaze_match(&core, series) == (Some(9), true),
+        std::time::Duration::from_secs(20),
+    );
+    assert_eq!(tvmaze_match(&core, series), (Some(9), true));
     core.shutdown();
 }
 
