@@ -49,6 +49,28 @@
   "expect": 1
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function t(h, done) { return { hash: h, name: h, state: 'downloading', progress: done, size: 5, series_id: 0 } } p.askCancelTorrents(null, [t('m1', 0.1), t('m2', 0.2), t('m3', 1)]); 1"
+ },
+ {
+  "until": "frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.join(' '), q.choice.files, q.target.series, q.target.rule] }))",
+  "expect": "[[\"m1 m2\",true,-1,\"\"],[\"m3\",false,-1,\"\"]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
+  "expect": 1
+ },
+ {
   "log": "2: a film's page has that film's torrent, as its card does; a folder of its own names a show's"
  },
  {
@@ -282,6 +304,14 @@
   "expect": "[\"get:L1\",\"\"]"
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function end(of, ok) { return { of: of, title: 'T', ok: ok, text: 'x', detail: '', label: '', act: null } } sends.live = [{ key: p.listKey }]; p.listEnds = [end('get:L1', false), end('get:L2', true), end('get:L3', false)]; p.sendFromList({ title: 'T', links: ['L1'], download: { items: [] } }); sends.due = []; sends.live = []; p.listEnds.map(function(e) { return e.of }).join()",
+  "expect": "get:L2,get:L3"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.state, up = p.listUp === p.listKey && p.listKey !== ''; p.state = Object.assign({}, had, { items: [] }); var none = p.listUp; p.state = had; JSON.stringify([up, none, p.listUp === p.listKey])",
+  "expect": "[true,\"\",true]"
+ },
+ {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; sends.half({ added: { count: 1, pending: false }, subscribed: null, taker: { to: [], name: 'Far client' }, error: { message: 'made up', plain: 'It did not answer.' } }).plain === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' It did not answer.'",
   "expect": true
  },
@@ -353,6 +383,10 @@
   "expect": 1
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'), m = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; p.tell({ key: '', magnet: m, refused: true, error: { message: 'x' } }); var back = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: { message: 'x' } }); var kept = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: null }); JSON.stringify([back, kept, input.text])",
+  "expect": "[true,true,\"\"]"
+ },
+ {
   "log": "14: a change waiting in Settings goes on top of the client picked since"
  },
  {
@@ -370,5 +404,9 @@
  {
   "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Auto', active_client: '', torrent_url: 'http://localhost:8080', torrent_username: '', saved_clients: [] }); var now = Object.assign(tab.copy(base), { torrent_mode: 'Managed', torrent_url: 'http://127.0.0.1:1', torrent_username: 'own' }); var mine = Object.assign(tab.copy(base), { torrent_mode: 'Existing', torrent_url: 'http://198.51.100.4:4', torrent_username: 'you' }); function say(r) { return [r.settings.torrent_mode, r.settings.torrent_url, r.settings.torrent_username, r.sameClient].join(' ') } JSON.stringify([say(tab.merged(base, tab.copy(mine), tab.copy(now))), say(tab.merged(base, tab.copy(base), tab.copy(now)))])",
   "expect": "[\"Existing http://198.51.100.4:4 you true\",\"Managed http://127.0.0.1:1 own false\"]"
+ },
+ {
+  "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); function c(id, url) { return { id: id, name: id, url: url, username: '', has_password: false } } var home = 'http://localhost:8080', away = 'http://198.51.100.5:5'; var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Auto', active_client: '', torrent_url: home, torrent_username: '', saved_clients: [] }); var found = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'default', saved_clients: [c('default', home)] }), own = Object.assign(tab.copy(base), { torrent_mode: 'Managed', torrent_url: 'http://127.0.0.1:1', torrent_username: 'own' }), other = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'c2', torrent_url: away, saved_clients: [c('c2', away)] }); function say(mine, now) { var once = tab.merged(base, tab.copy(mine), tab.copy(now)), r = tab.merged(now, tab.copy(once.settings), tab.copy(now)), s = r.settings; return [s.torrent_mode, s.active_client || '-', s.torrent_url, s.torrent_username || '-', s.saved_clients.map(function(x) { return x.id }).join('+') || '-', once.sameClient && r.sameClient].join(' ') } var typed = Object.assign(tab.copy(base), { torrent_username: 'you' }), mode = Object.assign(tab.copy(base), { torrent_mode: 'Existing' }); JSON.stringify([say(typed, own), say(typed, found), say(mode, found), say(base, found), say(typed, other)])",
+  "expect": "[\"Auto - http://localhost:8080 you - true\",\"Auto - http://localhost:8080 you - true\",\"Existing - http://localhost:8080 - - true\",\"Existing default http://localhost:8080 - default false\",\"Existing c2 http://198.51.100.5:5 - c2 false\"]"
  }
 ]

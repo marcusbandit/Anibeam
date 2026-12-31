@@ -11,9 +11,11 @@
 //   download  { items, name, options } or { film: link, provider, needsVideo }, or null
 //   links     the releases of a list's download, unticked there once it is taken
 //   of        what a list's send is, so another try of it takes the last one's place
+//   magnet    the link of a pasted magnet, put back in its field when the core refuses it at once
 //   follow    { query, endpoint, items, name, wire, series }, or null: asked once the download
 //             is taken
-// At its end a send also carries `added` and `subscribed`, the core's results, and `error`.
+// At its end a send also carries `added` and `subscribed`, the core's results, and `error`,
+// with `refused` for one the core never started.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -32,14 +34,14 @@ Item {
     property var untold: []
 
     function send(what) {
-        var s = Object.assign({ added: null, subscribed: null, error: null }, what)
+        var s = Object.assign({ added: null, subscribed: null, error: null, refused: false }, what)
         if (!s.download && !s.follow) return
         sends.live = sends.live.concat([s])
         sends.due.push(s)
         dueTimer.restart()
     }
     // Again from where it failed: a subscription that failed after its download is asked alone
-    function again(s) { sends.send(Object.assign({}, s, { download: s.added ? null : s.download, added: null, error: null })) }
+    function again(s) { sends.send(Object.assign({}, s, { download: s.added ? null : s.download, added: null, error: null, refused: false })) }
     function sending(key) { return sends.live.some(function(s) { return s.key === key }) }
     // The call goes out a frame later, so the button has turned before anything waits on it
     Timer {
@@ -50,7 +52,7 @@ Item {
     function go(s) {
         var r = s.download && !s.added ? sends.ask(s.download, s.taker.to)
             : Door.subscribe(s.follow.query, s.follow.endpoint, s.follow.items, s.follow.name, s.follow.wire, s.follow.series, s.taker.to)
-        if (r.error) { sends.end(s, r.error); return }
+        if (r.error) { s.refused = true; sends.end(s, r.error); return }
         var j = Object.assign({}, sends.jobs); j[r.reply.job] = s; sends.jobs = j
     }
     function ask(d, to) {

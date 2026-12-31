@@ -622,7 +622,7 @@ Item {
             if (row.lib) options.series = row.lib.id
             download = { items: [{ title: m.name || m.hash, link: link }], name: show.folderName || show.saveName || show.title, options: options }
         }
-        frame.downloadSends.send({ title: m.name || m.show || m.hash, key: "", taker: page.taker(), download: download, follow: null })
+        frame.downloadSends.send({ title: m.name || m.show || m.hash, key: "", taker: page.taker(), magnet: link, download: download, follow: null })
         search.text = ""
     }
 
@@ -631,12 +631,15 @@ Item {
     // tells the rest in a toast
     function showKey(show) { return !show ? "" : show.seriesId >= 0 ? "s" + show.seriesId : show.anilistId > 0 ? "a" + show.anilistId : "n" + page.keyOf(show.title) }
     readonly property string getKey: showKey(getShow)
-    readonly property string listUp: state !== null && detail === null && getShow === null ? listKey : ""
+    readonly property string listUp: state !== null && detail === null && getShow === null && items.length > 0 ? listKey : ""
     function pendingFor(key) { return key !== "" && frame.downloadSends.live.some(function(s) { return s.key === key }) }
     // Whether the end of `s` was shown here
     function tell(s) {
         if (!page.visible) return false
         if (s.subscribed) page.loadRules()
+        // A magnet refused at once is back in its field, until another try of it goes through
+        if (s.magnet && s.refused && search.text === "") search.text = s.magnet
+        else if (s.magnet && !s.error && search.text === s.magnet) search.text = ""
         if (s.key === "") return false
         if (s.key === page.getKey) {
             page.getLine = frame.downloadSends.said(s)
@@ -900,12 +903,12 @@ Item {
     }
     function dropNotes() { page.listEnds = page.listEnds.filter(function(e) { return e.of !== "" }) }
     function dropEnd(end) { page.listEnds = page.listEnds.filter(function(e) { return e !== end }) }
-    // Sent from the list. What went well before is old news by now, and so are a preview that
-    // failed and the last try of the same thing; another one's failure stays until it is tried
-    // again
+    // Sent from the list. What went well is old news once nothing is under way, and so are a
+    // preview that failed and the last try of the same thing; another one's failure stays until
+    // it is tried again
     function sendFromList(what) {
         what.of = what.follow ? "follow:" + what.title : (what.download.film ? "film:" : "get:") + what.links.join(" ")
-        page.listEnds = page.listEnds.filter(function(e) { return e.of !== "" && (page.acting || (!e.ok && e.of !== what.of)) })
+        page.listEnds = page.listEnds.filter(function(e) { return e.of !== "" && (e.ok ? page.acting : e.of !== what.of) })
         frame.downloadSends.send(Object.assign({ key: page.listKey, taker: page.taker(), download: null, follow: null }, what))
     }
     // The button an error offers, read the way frame.fail reads it (#538): a settings fix
@@ -1803,6 +1806,14 @@ Item {
     function targetForTorrent(t) {
         return { title: t.name, rule: "", hashes: [t.hash], series: -1, rkey: "", tkeys: ["t:" + t.hash], size: t.size || 0, folder: "" }
     }
+    // Many torrents that go in one removal, or none for an empty list
+    function targetsForTorrents(title, list) {
+        if (!list.length) return []
+        return [{ title: title, rule: "", hashes: list.map(function(t) { return t.hash }), series: -1, rkey: "",
+                  tkeys: list.map(function(t) { return "t:" + t.hash }), size: page.sumSize(list), folder: "" }]
+    }
+    // What a removal of `list` is called: its show, else its first torrent
+    function titleFor(list) { var show = page.shows[list[0].series_id]; return show ? show.title : list[0].name }
     // A client on another machine keeps its files there: it deletes them itself, for good, and
     // the trash cannot take them. The core says where it is
     readonly property bool filesHere: !status || !status.save_folder || status.save_folder.here !== false
@@ -1843,7 +1854,7 @@ Item {
         // Still downloading: it is a cancel, as in the show view
         if (page.groupState(g) === "downloading") {
             page.askCancel(anchor, g.torrents, {
-                heading: words.t("downloads-cancel-heading", { title: t.title }),
+                title: t.title, heading: words.t("downloads-cancel-heading", { title: t.title }),
                 base: function(n) { return words.t("downloads-cancel-group-base", { count: n, client: page.clientName }) },
                 stays: !!g.rule, wrote: words.t("downloads-files-so-far-it"), confirmText: words.t("downloads-cancel-download")
             })
@@ -1889,15 +1900,15 @@ Item {
             filesText: page.filesText(ask.wrote, ""),
             confirmText: ask.confirmText, keepText: words.t("downloads-keep-downloading")
         }, function(choice) {
-            page.enqueue(part.map(page.targetForTorrent), choice)
-            page.enqueue(whole.map(page.targetForTorrent), Object.assign({}, choice, { torrents: true, files: false }))
+            page.enqueue(page.targetsForTorrents(ask.title, part), choice)
+            page.enqueue(page.targetsForTorrents(ask.title, whole), Object.assign({}, choice, { torrents: true, files: false }))
         })
     }
     function askCancelTorrent(anchor, torrent) {
         // One that has it all is taken out of the client, its files left alone
         if ((torrent.progress || 0) >= 1) { page.askRemoveTorrent(anchor, torrent); return }
         page.askCancel(anchor, [torrent], {
-            heading: words.t("downloads-cancel-torrent-heading"), base: function() { return torrent.name },
+            title: torrent.name, heading: words.t("downloads-cancel-torrent-heading"), base: function() { return torrent.name },
             wrote: words.t("downloads-files-so-far-it"), confirmText: words.t("downloads-cancel-download")
         })
     }
@@ -1906,19 +1917,19 @@ Item {
         var stops = list.filter(function(t) { return (t.progress || 0) < 1 }).length
         if (!stops) { page.askRemoveFinished(anchor, list); return }
         page.askCancel(anchor, list, {
-            heading: words.t("downloads-cancel-many-heading", { count: stops }),
+            title: page.titleFor(list), heading: words.t("downloads-cancel-many-heading", { count: stops }),
             base: function() { return words.t("downloads-cancel-many-base", { client: page.clientName }) },
             wrote: words.t("downloads-files-so-far-they"), confirmText: words.t("downloads-cancel-all")
         })
     }
     // A show's torrents, all of them finished: nothing is deleted unless ticked
     function askRemoveFinished(anchor, list) {
-        var show = page.shows[list[0].series_id]
+        var title = page.titleFor(list)
         frame.askRemoval(anchor, {
-            heading: words.t("downloads-remove-heading", { title: show ? show.title : list[0].name }),
+            heading: words.t("downloads-remove-heading", { title: title }),
             base: words.t("downloads-remove-group-base", { count: list.length, client: page.clientName }),
             rule: false, torrentCount: list.length, canFiles: true, filesText: page.filesOf(list.length, "")
-        }, function(choice) { page.enqueue(list.map(page.targetForTorrent), choice) })
+        }, function(choice) { page.enqueue(page.targetsForTorrents(title, list), choice) })
     }
     function askRemoveDetail(anchor) {
         if (page.detail === null) return
