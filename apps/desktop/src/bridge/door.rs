@@ -1455,6 +1455,7 @@ impl qobject::Door {
                 let word = match action {
                     TorrentAction::Stop => "Stop",
                     TorrentAction::Start => "Start",
+                    TorrentAction::Seed => "Seed",
                     TorrentAction::Delete { .. } => "Delete",
                     TorrentAction::Sequential { on: true } => "Sequential",
                     TorrentAction::Sequential { on: false } => "Unsequential",
@@ -1812,6 +1813,7 @@ impl qobject::Door {
         let action = match action.to_string().as_str() {
             "Stop" => Ok(TorrentAction::Stop),
             "Start" => Ok(TorrentAction::Start),
+            "Seed" => Ok(TorrentAction::Seed),
             "Delete" => Ok(TorrentAction::Delete { files }),
             "Sequential" => Ok(TorrentAction::Sequential { on: true }),
             "Unsequential" => Ok(TorrentAction::Sequential { on: false }),

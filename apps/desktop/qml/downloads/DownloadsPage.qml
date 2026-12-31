@@ -1295,7 +1295,7 @@ Item {
     function movieTo(link, taker) {
         page.actionRetry = function() { page.movieTo(link, taker) }
         page.actionTaker = taker.name
-        act(Door.call("DownloadMovie", { link: link, to: taker.to }))
+        act(Door.call("DownloadMovie", { link: link, provider: page.state ? page.state.endpoint : "", to: taker.to }))
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1630,7 +1630,7 @@ Item {
     function stoppedNow(t) { var st = String(t.state || ""); return st.indexOf("paused") === 0 || st.indexOf("stopped") === 0 }
     function landed(action, t) {
         if (action === "Stop") return page.stoppedNow(t)
-        if (action === "Start") return !page.stoppedNow(t)
+        if (action === "Start" || action === "Seed") return !page.stoppedNow(t)
         if (action === "Sequential" || action === "Unsequential") return !!t.seq_dl === (action === "Sequential")
         if (action === "FirstLast" || action === "UnFirstLast") return !!t.f_l_piece_prio === (action === "FirstLast")
         return true

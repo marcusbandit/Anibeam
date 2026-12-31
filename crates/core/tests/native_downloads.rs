@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 const QBT: &str = "http://localhost:9090";
 const FEED: &str = "https://feed.example/rss?q={query}";
 const SAVE_BASE: &str = "/srv/TV";
+const WAIT: Duration = Duration::from_secs(10);
 
 fn settings(torrent_url: &str) -> DownloadSettings {
     DownloadSettings {
@@ -29,6 +30,7 @@ fn settings(torrent_url: &str) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
+        seed_rooms: false,
     }
 }
 
@@ -67,6 +69,7 @@ fn rig_without_an_endpoint(torrent_url: &str, save_base: &str) -> Rig {
         .unwrap();
     assert_eq!(reply, Reply::Ok);
     http.push_for("app/defaultSavePath", 200, save_base.to_string());
+    http.push_for("app/version", 200, "v5.2.4");
     Rig { dir, core, c, http }
 }
 
@@ -194,7 +197,10 @@ fn subscribe_writes_the_rule_and_feed_through_qbittorrent() {
             "previouslyMatchedEpisodes": [], "affectedFeeds": [feed_url],
             "ignoreDays": 0, "lastMatch": "", "addPaused": null, "assignedCategory": "",
             "savePath": "/srv/TV/Show",
-            "torrentParams": {"save_path": "/srv/TV/Show", "use_auto_tmm": false, "tags": ["Anime"]}
+            "torrentParams": {"save_path": "/srv/TV/Show", "use_auto_tmm": false, "tags": ["Anime"],
+                              "ratio_limit": 0, "seeding_time_limit": -2,
+                              "inactive_seeding_time_limit": -2, "min_seed_count_limit": -2,
+                              "share_limits_mode": "MatchAny", "share_limit_action": "Stop"}
         })
     );
     // The feed goes in before the rule that reads it, as anirss does it
@@ -874,6 +880,183 @@ fn added(event: &Event) -> &AddedTorrents {
     }
 }
 
+/// What tells qBittorrent to stop a torrent the moment it is done (#2286).
+fn stops_when_done() -> Vec<(String, String)> {
+    [
+        ("ratioLimit", "0"),
+        ("seedingTimeLimit", "-2"),
+        ("inactiveSeedingTimeLimit", "-2"),
+        ("minSeedCountLimit", "-2"),
+        ("shareLimitsMode", "MatchAny"),
+        ("shareLimitAction", "Stop"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .to_vec()
+}
+
+fn set_seeds(r: &Rig, seeds: bool) -> InstalledEndpoint {
+    let installed = |reply| match reply {
+        Reply::EndpointCatalog { catalog } => catalog.installed.into_iter().next().unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let install = installed(r.core.call(Call::ListRepoEndpoints).unwrap()).install_id;
+    installed(
+        r.core
+            .call(Call::SetEndpointSeeds { install, seeds })
+            .unwrap(),
+    )
+}
+
+/// Nothing seeds until the person turns it on for a source; then what is found on that source
+/// is left to the client's own limits, and a pasted link still stops when it is done.
+#[test]
+fn only_a_source_that_was_turned_on_seeds() {
+    let r = rig();
+    assert!(set_seeds(&r, true).seeds);
+    let added_from = |provider: &str, n: u32| {
+        r.http.push_for("torrents/add", 200, "Ok.");
+        r.http.push_for("app/defaultSavePath", 200, SAVE_BASE);
+        r.http.push_for("app/preferences", 200, "{}");
+        let job = started(
+            &r.core,
+            Call::DownloadReleasesWith {
+                items: vec![episode(n)],
+                name: Some("Show".to_string()),
+                options: DownloadOptions {
+                    provider: provider.to_string(),
+                    rolling: Some(false),
+                    ..DownloadOptions::default()
+                },
+            },
+        );
+        added(&common::wait_job(&r.c, job));
+        let calls = qbt_calls(&r.http);
+        let add = calls.iter().rfind(|(p, _)| p == "torrents/add").unwrap();
+        field(&add.1, "ratioLimit")
+    };
+    assert_eq!(added_from("feed", 1), None);
+    assert_eq!(added_from("", 2).as_deref(), Some("0"));
+    assert!(!set_seeds(&r, false).seeds);
+    assert_eq!(added_from("feed", 3).as_deref(), Some("0"));
+
+    // Taken out and added again, it is off as any new one is
+    let install = set_seeds(&r, true).install_id;
+    r.core.call(Call::RemoveEndpoint { install }).unwrap();
+    let again = r.core.call(Call::AddCustomEndpoint {
+        name: "feed".into(),
+        url: FEED.into(),
+        credentials: vec![],
+    });
+    let Ok(Reply::EndpointCatalog { catalog }) = again else {
+        panic!("{again:?}")
+    };
+    assert!(!catalog.installed[0].seeds);
+}
+
+/// The rules in the client say how their torrents share, so a source's switch reaches the
+/// subscriptions already on it, and a connect sees to the ones from before (#2286). A rule on
+/// a feed no source owns is the person's own.
+#[test]
+fn a_subscription_seeds_only_while_its_source_does() {
+    let r = rig();
+    let rules = |ratio: i64| {
+        let rule = |feed: &str| json!({"affectedFeeds": [feed], "savePath": "/srv/TV/Show", "torrentParams": {"ratio_limit": ratio}});
+        json!({"Show": rule("https://feed.example/rss?q=Show"), "Mine": rule("https://other.example/feed")}).to_string()
+    };
+    let settled = |nth: usize| {
+        let sets = || -> Vec<HttpRequest> {
+            let calls = qbt_calls(&r.http).into_iter();
+            calls
+                .filter(|(p, _)| p == "rss/setRule")
+                .map(|(_, r)| r)
+                .collect()
+        };
+        // No event says a rule was set
+        let start = std::time::Instant::now();
+        while sets().len() < nth && start.elapsed() < WAIT {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(sets().len(), nth, "{:?}", paths_of(&r.http));
+        let set = &sets()[nth - 1];
+        assert_eq!(field(set, "ruleName").as_deref(), Some("Show"));
+        let def: Value = serde_json::from_str(&field(set, "ruleDef").unwrap()).unwrap();
+        def["torrentParams"]["ratio_limit"].as_i64()
+    };
+    r.http.push_for("rss/rules", 200, rules(-2));
+    r.http.push_for("rss/setRule", 200, "");
+    common::wait_job(&r.c, started(&r.core, Call::ConnectDownloads));
+    assert_eq!(settled(1), Some(0));
+
+    r.http.push_for("app/preferences", 200, "{}");
+    r.http.push_for("rss/rules", 200, rules(0));
+    r.http.push_for("rss/setRule", 200, "");
+    set_seeds(&r, true);
+    assert_eq!(settled(2), Some(-2));
+
+    // Off again reaches them in a shell that changes nothing by itself too: it was asked to
+    r.core.disable_unattended_changes();
+    r.http.push_for("rss/rules", 200, rules(-2));
+    r.http.push_for("rss/setRule", 200, "");
+    set_seeds(&r, false);
+    assert_eq!(settled(3), Some(0));
+}
+
+/// Starting goes on with what is unfinished. Only Seed seeds what is done, with the limit that
+/// stopped it taken off first.
+#[test]
+fn a_finished_torrent_seeds_only_when_it_is_told_to() {
+    let r = rig();
+    let torrent = |hash: &str, state: &str, progress: f64| json!({"hash": hash, "name": hash, "state": state, "progress": progress, "size": 1});
+    let control = |hashes: &[&str], action| {
+        let hashes = hashes.iter().map(|h| h.to_string()).collect();
+        let job = started(&r.core, Call::ControlTorrents { hashes, action });
+        common::wait_job(&r.c, job)
+    };
+    let last = |path: &str, key: &str| {
+        let calls = qbt_calls(&r.http);
+        let (_, req) = calls.iter().rfind(|(p, _)| p == path).unwrap();
+        field(req, key)
+    };
+    r.http.push_for(
+        "torrents/info",
+        200,
+        json!([
+            torrent("aa", "stoppedUP", 1.0),
+            torrent("bb", "stoppedDL", 0.4)
+        ])
+        .to_string(),
+    );
+    r.http.push_for("torrents/start", 200, "");
+    let done = control(&["aa", "bb"], TorrentAction::Start);
+    assert!(
+        !matches!(done.body, EventBody::JobFailed { .. }),
+        "{done:?}"
+    );
+    assert_eq!(last("torrents/start", "hashes").as_deref(), Some("bb"));
+
+    r.http.push_for(
+        "app/preferences",
+        200,
+        json!({"max_ratio_enabled": true, "max_ratio": 0, "max_ratio_act": 0}).to_string(),
+    );
+    r.http.push_for("torrents/setShareLimits", 200, "");
+    r.http.push_for("torrents/start", 200, "");
+    let done = control(&["aa"], TorrentAction::Seed);
+    assert!(
+        !matches!(done.body, EventBody::JobFailed { .. }),
+        "{done:?}"
+    );
+    let limited = "torrents/setShareLimits";
+    assert_eq!(last(limited, "hashes").as_deref(), Some("aa"));
+    assert_eq!(last(limited, "ratioLimit").as_deref(), Some("-1"));
+    // qBittorrent 5.3 refuses the call without it
+    assert_eq!(last(limited, "shareLimitsMode").as_deref(), Some("Default"));
+    assert_eq!(last("torrents/start", "hashes").as_deref(), Some("aa"));
+    let order = paths_of(&r.http);
+    let at = |path: &str| order.iter().rposition(|p| p == path).unwrap();
+    assert!(at(limited) < at("torrents/start"), "{order:?}");
+}
+
 #[test]
 fn download_adds_magnets_and_urls_with_savepath_and_tags() {
     let r = rig();
@@ -913,6 +1096,9 @@ fn download_adds_magnets_and_urls_with_savepath_and_tags() {
             ("savepath".to_string(), "/srv/TV/Show".to_string()),
             ("tags".to_string(), "Anime".to_string()),
         ]
+        .into_iter()
+        .chain(stops_when_done())
+        .collect::<Vec<_>>()
     );
 }
 
@@ -1020,10 +1206,13 @@ fn a_torrent_url_is_fetched_and_uploaded_with_its_hash() {
     };
     assert_eq!(
         fields,
-        &vec![
+        &[
             ("savepath".to_string(), "/srv/TV/Show".to_string()),
             ("tags".to_string(), "Anime".to_string()),
         ]
+        .into_iter()
+        .chain(stops_when_done())
+        .collect::<Vec<_>>()
     );
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].field, "torrents");

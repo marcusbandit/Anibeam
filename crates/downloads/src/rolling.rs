@@ -103,6 +103,8 @@ pub trait RollClient: Sync {
     /// Files of the torrent were deleted underneath it: the client checks
     /// what it still has.
     fn recheck(&self, hashes: &[String]) -> impl Future<Output = Result<(), CoreError>> + Send;
+    /// Starts torrents that stopped when they had fetched all they were asked for.
+    fn start(&self, hashes: &[String]) -> impl Future<Output = Result<(), CoreError>> + Send;
     /// Whether the client's files are on this machine, so a batch file can
     /// be deleted from the disk here.
     fn files_here(&self, services: &Services) -> bool;
@@ -149,6 +151,9 @@ impl RollClient for QbtClient {
     fn recheck(&self, hashes: &[String]) -> impl Future<Output = Result<(), CoreError>> + Send {
         QbtClient::recheck(self, hashes)
     }
+    fn start(&self, hashes: &[String]) -> impl Future<Output = Result<(), CoreError>> + Send {
+        QbtClient::start(self, hashes)
+    }
     fn files_here(&self, services: &Services) -> bool {
         settings::read(services)
             .map(|s| settings::files_here(&s))
@@ -180,7 +185,8 @@ impl RollClient for QbtClient {
             Ok(path) => path,
             Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
         };
-        let e = match backend.download(items, name, save_path).await {
+        let from = roll.provider.as_str();
+        let e = match backend.download(items, name, save_path, from).await {
             Ok(added) => {
                 super::move_home(downloads, items, &added, home);
                 let hash = |i: usize| {
@@ -204,10 +210,13 @@ impl RollClient for QbtClient {
                 continue;
             }
             let one = std::slice::from_ref(item);
-            let answer = backend.download(one, name, save_path).await.map(|added| {
-                super::move_home(downloads, one, &added, home);
-                added.hashes.into_iter().next().unwrap_or_default()
-            });
+            let answer = backend
+                .download(one, name, save_path, from)
+                .await
+                .map(|added| {
+                    super::move_home(downloads, one, &added, home);
+                    added.hashes.into_iter().next().unwrap_or_default()
+                });
             if let Err(e) = &answer
                 && client_down(e)
             {
@@ -269,6 +278,10 @@ pub struct Roll {
     /// into.
     #[serde(default)]
     pub home: Option<String>,
+    /// The source the releases were found on (`DownloadOptions::provider`), for the held
+    /// singles added later.
+    #[serde(default)]
+    pub provider: String,
     pub parts: Vec<Part>,
 }
 
@@ -303,6 +316,10 @@ pub struct Part {
     /// The torrent left the client: the user removed it, or the roll did.
     #[serde(default)]
     pub gone: bool,
+    /// The window reached files the torrent had skipped, and it has not been started for
+    /// them yet: a torrent that is done stops (#2286).
+    #[serde(default)]
+    pub wake: bool,
 }
 
 /// One episode of a part.
@@ -363,6 +380,7 @@ pub fn plan(
         released: false,
         sequential: options.sequential,
         home: None,
+        provider: options.provider.trim().to_string(),
         parts,
     };
     let (singles, others): (Vec<usize>, Vec<usize>) =
@@ -387,6 +405,7 @@ pub fn plan(
                 counted: false,
                 seen: false,
                 gone: false,
+                wake: false,
             };
             let title = name
                 .map(str::to_string)
@@ -432,6 +451,7 @@ pub fn plan(
                 counted: true,
                 seen: false,
                 gone: false,
+                wake: false,
             }
         })
         .collect();
@@ -1182,12 +1202,18 @@ async fn step<C: RollClient>(
             continue;
         };
         let hash = roll.parts[*part].hash.clone();
+        let runs = torrents
+            .iter()
+            .find(|t| t.hash.eq_ignore_ascii_case(&hash))
+            .is_some_and(crate::seeding::to_wake);
         for (priority, ids) in priority_changes(wish, files) {
             match client.set_file_priority(&hash, &ids, priority).await {
                 Ok(()) => {
                     *changed = true;
                     for &i in &ids {
                         if let Some(f) = files.get_mut(i) {
+                            let wanted_now = f.priority == SKIP && priority != SKIP;
+                            roll.parts[*part].wake |= wanted_now && runs;
                             f.priority = priority;
                         }
                     }
@@ -1296,6 +1322,16 @@ async fn step<C: RollClient>(
         let hash = roll.parts[p].hash.clone();
         if let Err(e) = client.recheck(std::slice::from_ref(&hash)).await {
             tracing::warn!("{}: recheck after deleting failed: {e}", roll.title);
+        }
+    }
+    // Last, so a torrent is not started between its new files and its recheck
+    for part in roll.parts.iter_mut().filter(|p| p.wake && !p.gone) {
+        match client.start(std::slice::from_ref(&part.hash)).await {
+            Ok(()) => part.wake = false,
+            Err(e) => {
+                all_set = false;
+                tracing::warn!("{}: not started for its next episodes: {e}", roll.title);
+            }
         }
     }
     if deleted > 0 {
@@ -1593,6 +1629,7 @@ mod tests {
             until: None,
             released: false,
             sequential: false,
+            provider: String::new(),
             home: None,
             parts: vec![Part {
                 release: release("[G] Show (01-170) [Batch]"),
@@ -1604,6 +1641,7 @@ mod tests {
                 counted: true,
                 seen: true,
                 gone: false,
+                wake: false,
             }],
         }
     }
@@ -1996,6 +2034,9 @@ mod tests {
         async fn recheck(&self, _: &[String]) -> Result<(), CoreError> {
             Ok(())
         }
+        async fn start(&self, _: &[String]) -> Result<(), CoreError> {
+            Ok(())
+        }
         fn files_here(&self, _: &Services) -> bool {
             false
         }
@@ -2047,5 +2088,104 @@ mod tests {
         assert!(!r.parts[13].added, "held for the next pass");
         assert!(r.parts[13].hash.is_empty());
         teams.shutdown();
+    }
+    /// A client with one batch torrent in it, whose first start fails.
+    struct Holds {
+        files: std::sync::Mutex<Vec<TorrentFile>>,
+        starts: std::sync::Mutex<Vec<Vec<String>>>,
+    }
+
+    impl RollClient for Holds {
+        async fn files(&self, _: &str) -> Result<Vec<TorrentFile>, CoreError> {
+            Ok(self.files.lock().unwrap().clone())
+        }
+        async fn set_file_priority(&self, _: &str, ids: &[usize], n: i64) -> Result<(), CoreError> {
+            let mut files = self.files.lock().unwrap();
+            for &i in ids {
+                files[i].priority = n;
+            }
+            Ok(())
+        }
+        async fn set_sequential(&self, _: &[String], _: bool) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn delete(&self, _: &[String], _: bool) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn recheck(&self, _: &[String]) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn start(&self, hashes: &[String]) -> Result<(), CoreError> {
+            let mut starts = self.starts.lock().unwrap();
+            starts.push(hashes.to_vec());
+            if starts.len() == 1 {
+                return Err(CoreError::internal("busy"));
+            }
+            Ok(())
+        }
+        fn files_here(&self, _: &Services) -> bool {
+            false
+        }
+        async fn add(
+            &self,
+            _: &Arc<Downloads>,
+            _: &[Release],
+            _: &Roll,
+        ) -> Vec<Result<String, CoreError>> {
+            Vec::new()
+        }
+    }
+
+    /// A batch stops once it has the episodes it was asked for (#2286), so it is started again
+    /// when the window reaches more, until the client has done it, and one the person stopped
+    /// halfway is not.
+    #[test]
+    fn a_batch_that_stopped_is_started_for_its_next_episodes() {
+        for (state, progress, starts) in [("stoppedUP", 1.0, 2), ("stoppedDL", 0.4, 0)] {
+            let dir = tempfile::tempdir().unwrap();
+            let teams = crate::testing::Teams::open(dir.path(), anibeam_net::FakeHttp::new());
+            let mut r = batch(40, 12);
+            r.created_at = now_secs();
+            let files = (1..=40)
+                .map(|i| {
+                    file(
+                        &format!("Show/Show - {i:03} [1080p].mkv"),
+                        i64::from(i <= 12),
+                    )
+                })
+                .collect();
+            let torrent = Torrent {
+                state: state.into(),
+                progress,
+                ..listed(&r.parts[0])
+            };
+            let client = Holds {
+                files: std::sync::Mutex::new(files),
+                starts: Default::default(),
+            };
+            teams.services.handle.block_on(async {
+                add_rolls(&teams.services, vec![r]).await.unwrap();
+                let all = std::slice::from_ref(&torrent);
+                tick(&teams.downloads, &client, all).await;
+                assert!(
+                    client.starts.lock().unwrap().is_empty(),
+                    "it has all it was asked for"
+                );
+                let mut rolls = load(&teams.services).unwrap();
+                rolls[0].ahead = 14;
+                teams
+                    .services
+                    .store
+                    .write_async(move |c| kv::set(c, ROLLS, &rolls))
+                    .await
+                    .unwrap();
+                for _ in 0..3 {
+                    tick(&teams.downloads, &client, all).await;
+                }
+            });
+            assert_eq!(client.files.lock().unwrap()[13].priority, 1, "{state}");
+            assert_eq!(client.starts.lock().unwrap().len(), starts, "{state}");
+            teams.shutdown();
+        }
     }
 }

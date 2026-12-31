@@ -988,6 +988,7 @@ core-downloads-library-folder = { $folder } 是《{ $name }》的媒体库文件
 core-downloads-no-torrents-named = 没有指定种子
 core-downloads-paused = 已暂停 { $count } 个下载。
 core-downloads-resumed = 已继续 { $count } 个下载。
+core-downloads-seeding = 正在为 { $count } 个下载做种。
 core-downloads-deleted-with-files = 已删除 { $count } 个下载及其文件。
 core-downloads-removed-from-list = 已从列表移除 { $count } 个下载。
 core-downloads-nothing-to-remove = 没有可移除的内容

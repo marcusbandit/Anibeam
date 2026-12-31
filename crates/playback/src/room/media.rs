@@ -897,6 +897,20 @@ async fn follow(
                         );
                     }
                 }
+                // Skipped by an earlier Get media, in a torrent that stopped once it had what
+                // it was asked for then
+                if files[i].priority == 0 {
+                    if more == RoomMore::None
+                        && let Err(err) = qbt.set_file_priority(&t.hash, &[i], 1).await
+                    {
+                        tracing::warn!("room: the episode's file was not asked for: {err}");
+                    }
+                    if downloads::seeding::to_wake(&t)
+                        && let Err(err) = qbt.start(std::slice::from_ref(&t.hash)).await
+                    {
+                        tracing::warn!("room: the torrent was not started again: {err}");
+                    }
+                }
             }
             unit = Some(one.map_or(Unit::Whole, Unit::File));
         }
@@ -1855,28 +1869,28 @@ async fn answer(
         Some(Found {
             mut offer,
             path,
-            held,
+            seeds,
             no_torrent,
         }) => {
             let at = super::share::ips_of(&at);
             let seen = seen.and_then(|s| s.parse().ok());
             why = match no_torrent {
                 Some(reason) => reason.to_string(),
-                None if held => "the torrent client holds it, so it seeds the swarm".into(),
+                None if seeds => "the torrent client seeds it to the swarm".into(),
                 None => {
                     match super::share::seed_for(&rooms, serial, to, &path, &offer, &at, seen).await
                     {
                         Ok(seed) if seed.is_empty() => {
-                            "the torrent client no longer holds it and the room's seed runs, \
+                            "the torrent client does not seed it and the room's seed runs, \
                              but this machine has no address to reach it at"
                                 .into()
                         }
                         Ok(seed) => {
                             offer.seed = seed;
-                            "the torrent client no longer holds it, so the room's seed hands it on"
+                            "the torrent client does not seed it, so the room's seed hands it on"
                                 .into()
                         }
-                        Err(no) => format!("the torrent client no longer holds it; {no}"),
+                        Err(no) => format!("the torrent client does not seed it; {no}"),
                     }
                 }
             };
@@ -1984,7 +1998,7 @@ fn seal_offer(
 }
 
 /// The magnet of the torrent the host's file came from (#1615), and whether
-/// the host's client holds that torrent: the client's own magnet while it
+/// the host's client seeds that torrent: the client's own magnet while it
 /// holds it, kept for later on the way; else one built from the kept
 /// `.torrent`. None for a torrent neither the client nor the kept copy shows
 /// to be public: it may be a private one, which is never handed on. Public
@@ -1994,9 +2008,9 @@ async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>,
     let services = &rooms.services;
     match downloads::qbt_client(&rooms.downloads).await {
         Ok(qbt) => match qbt.held(&o.hash).await {
-            Ok(Held::Public(m)) => {
+            Ok(Held::Public { magnet, stopped }) => {
                 downloads::kept::keep(services, &qbt, &o.hash).await;
-                return (anibeam_foundation::magnet::public_only(&m), true);
+                return (anibeam_foundation::magnet::public_only(&magnet), !stopped);
             }
             Ok(Held::Private) => {
                 downloads::kept::mark_private(&services.paths, &o.hash);
@@ -2016,12 +2030,12 @@ async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>,
 }
 
 /// What the host found of its file for an offer: the offer, the file's path,
-/// whether the torrent client holds its torrent, and why no torrent goes with
+/// whether the torrent client seeds its torrent, and why no torrent goes with
 /// the offer when none does (#1637).
 struct Found {
     offer: Offer,
     path: String,
-    held: bool,
+    seeds: bool,
     no_torrent: Option<&'static str>,
 }
 
@@ -2061,7 +2075,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         origins::pass_over().await;
         origin = read(rooms, &path);
     }
-    let (magnet, held) = match &origin {
+    let (magnet, seeds) = match &origin {
         Some(o) => own_magnet(rooms, o).await,
         None => (None, false),
     };
@@ -2071,7 +2085,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         (_, Some(_)) => None,
         (None, None) => Some("no torrent is known for the file"),
         (Some(o), None) if private(o) => Some("the torrent is private"),
-        (Some(_), None) if held => Some("the torrent client's magnet for it has no usable hash"),
+        (Some(_), None) if seeds => Some("the torrent client's magnet for it has no usable hash"),
         (Some(_), None) => Some("the torrent client no longer holds it and no copy of it was kept"),
     };
     let file_name = path
@@ -2104,7 +2118,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
     Some(Found {
         offer,
         path,
-        held,
+        seeds,
         no_torrent,
     })
 }
@@ -2470,6 +2484,40 @@ mod tests {
         let local = settled.expect("settle_in waited").expect("settled in");
         assert_eq!(local.map(|l| l.file), Some(Some(70)));
         assert_eq!(match_of(&services), (3, 1));
+        drop(rooms);
+        running.shutdown();
+    }
+
+    /// The host's app seeds to a room only once its person turned that on (#2286).
+    #[test]
+    fn a_host_seeds_to_nobody_until_it_is_turned_on() {
+        use super::super::share::{NoSeed, seed_for};
+        let dir = tempfile::tempdir().unwrap();
+        let (running, rooms) = rooms_over(dir.path(), anibeam_net::FakeHttp::new());
+        let services = running.services.clone();
+        let rooms = Arc::new(rooms);
+        let offer = Offer {
+            hash: None,
+            ..offer("[Group] Show - 05 [1080p]")
+        };
+        let ask = || {
+            services.handle.block_on(seed_for(
+                &rooms,
+                1,
+                proto::MemberId(2),
+                "/lib/Show/05.mkv",
+                &offer,
+                &[],
+                None,
+            ))
+        };
+        assert!(matches!(ask(), Err(NoSeed::Off)));
+        let mut s = downloads::settings::read(&services).unwrap();
+        assert!(!s.seed_rooms);
+        s.seed_rooms = true;
+        anibeam_downloads::set_settings(&rooms.downloads, s, None).unwrap();
+        // On, it goes on to ask what there is to seed
+        assert!(matches!(ask(), Err(NoSeed::NoTorrent)));
         drop(rooms);
         running.shutdown();
     }
