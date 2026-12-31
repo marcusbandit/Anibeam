@@ -199,7 +199,7 @@ pub struct About {
 }
 
 /// What to play: the media URL, its type and where to start. HLS carries its subtitles in
-/// the playlist.
+/// the playlist; a plain file has them beside it.
 #[derive(Clone, Debug)]
 pub struct Load {
     /// Handed back with every status of this media, so one that was replaced is told apart.
@@ -210,7 +210,9 @@ pub struct Load {
     pub start: f64,
     pub duration: f64,
     pub about: About,
-    /// Which of the playlist's subtitles to show, by their order in it.
+    /// The address of a WebVTT file beside a plain file: the one subtitle the TV has of it.
+    pub captions: Option<String>,
+    /// Which of the subtitles to show, by their order in the playlist.
     pub subtitle: Option<usize>,
     pub paused: bool,
 }
@@ -620,8 +622,13 @@ impl<'a> Link<'a> {
     }
 
     async fn load(&mut self, wire: &mut Wire, app: &App, cmd: Command) -> io::Result<()> {
+        // The TV numbers a playlist's subtitles itself, and is told which to show after.
+        let mut texts = Vec::new();
         let (media, start, paused, tag, subtitle) = match &cmd {
-            Command::Load(l) => (media_info(l), l.start, l.paused, Some(l.tag), l.subtitle),
+            Command::Load(l) => {
+                texts.extend(l.captions.as_ref().map(|_| CAPTIONS));
+                (media_info(l), l.start, l.paused, Some(l.tag), l.subtitle)
+            }
             Command::Show(url) => {
                 let media =
                     json!({"contentId": url, "contentType": "image/jpeg", "streamType": "NONE"});
@@ -629,23 +636,22 @@ impl<'a> Link<'a> {
             }
             _ => return Ok(()),
         };
-        let request = wire
-            .ask(
-                &app.transport,
-                NS_MEDIA,
-                json!({
-                    "type": "LOAD", "sessionId": app.session, "media": media,
-                    "autoplay": !paused, "currentTime": start,
-                }),
-            )
-            .await?;
+        let mut order = json!({
+            "type": "LOAD", "sessionId": app.session, "media": media,
+            "autoplay": !paused, "currentTime": start,
+        });
+        let shown = subtitle.filter(|i| *i < texts.len());
+        if let Some(i) = shown {
+            order["activeTrackIds"] = json!([texts[i]]);
+        }
+        let request = wire.ask(&app.transport, NS_MEDIA, order).await?;
         self.loaded = Some(Loaded {
             tag,
             request,
             media: None,
-            texts: Vec::new(),
+            texts,
             subtitle,
-            told: None,
+            told: shown,
             unwanted: false,
             seek: None,
             paused: None,
@@ -907,6 +913,9 @@ fn running(p: &Value) -> Option<App> {
     })
 }
 
+/// The number of [`Load::captions`] among the media's tracks.
+const CAPTIONS: i64 = 1;
+
 fn media_info(load: &Load) -> Value {
     let about = &load.about;
     let mut meta = json!({"title": about.title});
@@ -942,6 +951,13 @@ fn media_info(load: &Load) -> Value {
     });
     if load.duration > 0.0 {
         media["duration"] = json!(load.duration);
+    }
+    if let Some(url) = &load.captions {
+        // A subtitle track has to name a language: "und" is one nobody knows.
+        media["tracks"] = json!([{
+            "trackId": CAPTIONS, "type": "TEXT", "subtype": "SUBTITLES", "language": "und",
+            "trackContentId": url, "trackContentType": "text/vtt",
+        }]);
     }
     if load.hls_fmp4 {
         media["hlsSegmentFormat"] = json!("fmp4");
@@ -1010,6 +1026,7 @@ mod tests {
             start: 0.0,
             duration: 1420.0,
             about,
+            captions: None,
             subtitle: None,
             paused: false,
         }
@@ -1041,6 +1058,18 @@ mod tests {
             film["metadata"],
             json!({"metadataType": 1, "title": "Sample Film"})
         );
+    }
+
+    #[test]
+    fn subtitles_beside_a_file_are_a_track_of_it() {
+        let at = "http://198.51.100.2:8000/c/x/subs.vtt";
+        let m = media_info(&Load {
+            captions: Some(at.into()),
+            ..load(About::default())
+        });
+        assert_eq!(m["tracks"][0]["trackContentId"], at);
+        assert_eq!(m["tracks"][0]["trackId"], CAPTIONS);
+        assert!(media_info(&load(About::default()))["tracks"].is_null());
     }
 
     #[test]

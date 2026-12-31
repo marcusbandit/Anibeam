@@ -40,6 +40,7 @@ DEV_ONLY = {
     "apps/desktop/qml/dev/Control.qml",
     "apps/desktop/qml/dev/DevHud.qml",
     "apps/desktop/qml/dev/DevRecorder.qml",
+    "apps/desktop/qml/dev/HitboxOverlay.qml",
     "apps/desktop/qml/dev/TokensPage.qml",
 }
 

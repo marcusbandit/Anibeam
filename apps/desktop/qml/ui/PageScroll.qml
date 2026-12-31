@@ -134,8 +134,7 @@ Flickable {
         return 0
     }
     function brushBegin(winPoint, add) {
-        wheel.glide.stop()
-        root.cancelFlick()
+        wheel.stop()
         brushAdd = add
         brushAt = winPoint
         brushStart = winPoint
@@ -198,14 +197,15 @@ Flickable {
             last = now
             var to = wheel.bound(root.contentY + root.brushDepth * root.brushMaxSpeed * dt)
             if (to === root.contentY) return
-            wheel.glide.stop()
+            wheel.stop()
             root.contentY = to
         }
     }
 
     function keyPressed(event) { gridKeys.handle(event, root.Window.window ? root.Window.window.activeFocusItem : null) }
     Keys.onPressed: function(event) { root.keyPressed(event) }
-    MouseArea { anchors.fill: parent; onPressed: function(m) { root.forceActiveFocus(); m.accepted = false } }
+    // passesOn is for the hitbox overlay: a press here goes on to what is under it
+    MouseArea { readonly property bool passesOn: true; anchors.fill: parent; onPressed: function(m) { root.forceActiveFocus(); m.accepted = false } }
     Column {
         id: inner
         x: Math.round((root.width - root.column) / 2) + theme.space(8)

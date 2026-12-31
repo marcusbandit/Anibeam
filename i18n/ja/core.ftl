@@ -358,6 +358,7 @@ core-cast-device-gone = そのデバイスはネットワーク上にもうあ�
 core-cast-not-a-playlist = プレイリストのアドレスではありません
 core-cast-nothing = キャスト中のものはありません
 core-cast-still-starting = デバイスはまだ起動中です
+core-cast-subtitles-inside = このファイルに入っている字幕はテレビに送れません。エピソードの隣に別の字幕ファイルを置くか、字幕をオフにしてキャストできます。
 core-cast-no-route = このデバイスからテレビへの経路がありません
 core-cast-no-control = テレビが操作用アドレスを返しませんでした
 core-cast-not-handed = 相手のパソコンがエピソードを送れませんでした: { $error }

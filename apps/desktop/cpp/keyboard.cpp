@@ -3,6 +3,9 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMetaObject>
+#include <QTouchEvent>
+#include <QWheelEvent>
+#include <QWindow>
 
 Keyboard::Keyboard(QObject *parent) : QObject(parent)
 {
@@ -12,6 +15,10 @@ Keyboard::Keyboard(QObject *parent) : QObject(parent)
 bool Keyboard::eventFilter(QObject *watched, QEvent *event)
 {
     switch (event->type()) {
+    // A key bound to a Shortcut, as Menu is, comes as this alone and never as a press
+    case QEvent::ShortcutOverride:
+        steer(static_cast<QKeyEvent *>(event)->key());
+        break;
     // Ctrl's own press and release carry the state from before it; the key says it plainly
     case QEvent::KeyPress:
     case QEvent::KeyRelease: {
@@ -23,16 +30,27 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
             setTab(key->key() == Qt::Key_Backtab || (key->modifiers() & Qt::ShiftModifier) ? -1 : 1);
             QMetaObject::invokeMethod(this, [this] { setTab(0); }, Qt::QueuedConnection);
         }
+        if (event->type() == QEvent::KeyPress)
+            steer(key->key());
         if (key->key() == Qt::Key_Control)
             set(event->type() == QEvent::KeyPress);
         else
             set(key->modifiers() & Qt::ControlModifier);
         break;
     }
-    case QEvent::MouseMove:
-    case QEvent::HoverMove:
+    case QEvent::TouchBegin: {
+        auto *touch = static_cast<QTouchEvent *>(event);
+        if (watched->isWindowType() && touch->pointCount() > 0)
+            emit touched(touch->point(0).position().x(), touch->point(0).position().y());
+        break;
+    }
     case QEvent::MouseButtonPress:
     case QEvent::Wheel:
+        if (watched->isWindowType())
+            hand(static_cast<QWindow *>(watched), static_cast<QSinglePointEvent *>(event));
+        Q_FALLTHROUGH();
+    case QEvent::MouseMove:
+    case QEvent::HoverMove:
         set(static_cast<QInputEvent *>(event)->modifiers() & Qt::ControlModifier);
         break;
     // A Ctrl let go while another window had the keys never reaches this one
@@ -44,6 +62,34 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
         break;
     }
     return QObject::eventFilter(watched, event);
+}
+
+void Keyboard::hand(QWindow *window, QSinglePointEvent *event)
+{
+    if (event->type() == QEvent::Wheel) {
+        const auto phase = static_cast<QWheelEvent *>(event)->phase();
+        m_wheelTime = double(event->timestamp());
+        m_wheelScale = window->devicePixelRatio();
+        if (phase == Qt::ScrollBegin)
+            ++m_swipe;
+        // The lift starts a glide, and the system's own momentum is no hand
+        if (phase == Qt::ScrollEnd || phase == Qt::ScrollMomentum)
+            return;
+    }
+    emit touched(event->scenePosition().x(), event->scenePosition().y());
+}
+
+void Keyboard::steer(int key)
+{
+    switch (key) {
+    // Held for what comes next, and Ctrl alone only previews a click
+    case Qt::Key_Control: case Qt::Key_Shift: case Qt::Key_Alt: case Qt::Key_AltGr:
+    case Qt::Key_Meta: case Qt::Key_Super_L: case Qt::Key_Super_R:
+    case Qt::Key_CapsLock: case Qt::Key_NumLock:
+        break;
+    default:
+        emit steered();
+    }
 }
 
 void Keyboard::set(bool ctrl)

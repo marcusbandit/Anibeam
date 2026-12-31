@@ -108,6 +108,12 @@ fn answer(playback: &std::sync::Arc<Playback>, call: Call) -> Result<Reply, Core
                 })
             })?;
             let path = std::path::PathBuf::from(path);
+            if matches!(subtitle, CastSubtitle::Track { .. }) && !tv::is_matroska(&path) {
+                return Err(CoreError::invalid(
+                    "subtitle",
+                    anibeam_contract::i18n::tr("core-cast-subtitles-inside", &[]),
+                ));
+            }
             let title = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
