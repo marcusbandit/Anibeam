@@ -23,25 +23,13 @@ pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate
         let content = content.clone();
         blocking(move || content.is_dir()).await?
     };
-    let names: Vec<String> = if folder {
+    let paths = if folder {
         let files = client.files(&t.hash).await?;
-        files
-            .into_iter()
-            // A skipped file nothing was fetched of: one there by that name is not the torrent's
-            .filter(|f| f.priority != 0 || f.progress > 0.0)
-            .map(|f| f.name)
-            .collect()
+        blocking(move || in_folder(content, &files)).await?
     } else {
-        Vec::new()
+        let begun = t.progress > 0.0;
+        blocking(move || on_disk(content, begun).into_iter().collect()).await?
     };
-    let paths = blocking(move || {
-        if folder {
-            in_folder(content, &names)
-        } else {
-            vec![on_disk(content)]
-        }
-    })
-    .await?;
     Ok(paths
         .iter()
         .map(|p| Candidate::Torrent {
@@ -52,36 +40,41 @@ pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate
 }
 
 /// `content`, the folder the client says the torrent is in, when all in it is the torrent's,
-/// else the torrent's files in it. The files are `names`, as the client lists them: from the
-/// torrent's own folder down, or straight in `content` when it has none and shares that
-/// folder. `content` is not always under the save path, since a client can keep what is not
-/// finished in a folder of its own.
-fn in_folder(content: PathBuf, names: &[String]) -> Vec<PathBuf> {
-    let has_own = !names.is_empty()
+/// else the torrent's files in it. The client lists its `files` from the torrent's own folder
+/// down, or straight in `content` when it has none and shares that folder. `content` is not
+/// always under the save path, since a client can keep what is not finished in a folder of
+/// its own.
+fn in_folder(content: PathBuf, files: &[TorrentFile]) -> Vec<PathBuf> {
+    // Told by every file, the skipped ones too: a shared folder can hold one of its own name
+    let has_own = !files.is_empty()
         && content
             .file_name()
-            .is_some_and(|root| names.iter().all(|n| Path::new(n).starts_with(root)));
+            .is_some_and(|root| files.iter().all(|f| Path::new(&f.name).starts_with(root)));
     let base = match content.parent() {
         Some(parent) if has_own => parent,
         _ => &content,
     };
-    let own: HashSet<PathBuf> = names.iter().map(|n| on_disk(base.join(n))).collect();
+    let own: HashSet<PathBuf> = files
+        .iter()
+        .filter_map(|f| on_disk(base.join(&f.name), f.progress > 0.0))
+        .collect();
     if has_own && holds_only(&content, &own) {
         return vec![content];
     }
     own.into_iter().collect()
 }
 
-/// The file as it is now: under its unfinished name while there is one. A file by the
-/// finished name beside that came from elsewhere.
-fn on_disk(finished: PathBuf) -> PathBuf {
+/// A torrent's file as it is now: under its unfinished name while there is one, with a file by
+/// the finished name beside it from elsewhere. None when nothing was fetched of it, skipped or
+/// not begun: a file there by its name was there before.
+fn on_disk(finished: PathBuf, begun: bool) -> Option<PathBuf> {
     let mut unfinished = finished.clone().into_os_string();
     unfinished.push(UNFINISHED);
     let unfinished = PathBuf::from(unfinished);
     if unfinished.exists() {
-        unfinished
+        Some(unfinished)
     } else {
-        finished
+        begun.then_some(finished)
     }
 }
 
@@ -136,8 +129,16 @@ mod tests {
         path
     }
 
-    fn names(list: &[&str]) -> Vec<String> {
-        list.iter().map(|n| n.to_string()).collect()
+    fn files(list: &[(&str, f64)]) -> Vec<TorrentFile> {
+        list.iter()
+            .map(|(name, progress)| TorrentFile {
+                name: name.to_string(),
+                size: 1,
+                progress: *progress,
+                priority: 1,
+                episode: None,
+            })
+            .collect()
     }
 
     #[test]
@@ -148,10 +149,10 @@ mod tests {
         let second = write(show.join("13.mkv.!qB"));
         let extra = write(show.join("Extras/01.mkv"));
         write(show.join(".abc.parts"));
-        let own = names(&[
-            "Example Show/12.mkv",
-            "Example Show/13.mkv",
-            "Example Show/Extras/01.mkv",
+        let own = files(&[
+            ("Example Show/12.mkv", 1.0),
+            ("Example Show/13.mkv", 0.5),
+            ("Example Show/Extras/01.mkv", 1.0),
         ]);
         assert_eq!(in_folder(show.clone(), &own), std::slice::from_ref(&show));
         write(show.join("Extras/note.txt"));
@@ -165,18 +166,34 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let folder = d.path().join("unfinished");
         let part = write(folder.join("12.mkv.!qB"));
-        assert_eq!(in_folder(folder, &names(&["12.mkv"])), [part]);
+        assert_eq!(in_folder(folder, &files(&[("12.mkv", 0.5)])), [part]);
         let empty = d.path().join("Example Show");
         std::fs::create_dir_all(&empty).unwrap();
-        assert!(in_folder(empty, &names(&["12.mkv"])).len() == 1);
+        assert!(in_folder(empty.clone(), &files(&[("12.mkv", 0.0)])).is_empty());
+        assert!(in_folder(empty, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_folder_of_the_shared_folders_name_in_it_is_not_taken_for_it() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Show");
+        write(show.join("01.mkv"));
+        let own = write(show.join("Show/01.mkv"));
+        let listed = files(&[("Show/01.mkv", 1.0), ("Extras/x.mkv", 0.0)]);
+        assert_eq!(in_folder(show, &listed), [own]);
     }
 
     #[test]
     fn an_unfinished_file_goes_and_the_finished_one_beside_it_stays() {
         let d = tempfile::tempdir().unwrap();
         let finished = write(d.path().join("12.mkv"));
-        assert_eq!(on_disk(finished.clone()), finished);
+        assert_eq!(on_disk(finished.clone(), true), Some(finished.clone()));
+        assert_eq!(
+            on_disk(finished.clone(), false),
+            None,
+            "it was there before"
+        );
         let part = write(d.path().join("12.mkv.!qB"));
-        assert_eq!(on_disk(finished), part);
+        assert_eq!(on_disk(finished, false), Some(part));
     }
 }
