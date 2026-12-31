@@ -356,7 +356,6 @@ async fn import_series(
                 if let Some(m) = &entry.match_
                     && apply_match(tx, id, m, now)?
                 {
-                    made_for_its_own_folder(tx, id as i64)?;
                     matched += 1;
                 }
                 // After the match, which would otherwise clear a count set by hand
@@ -661,6 +660,7 @@ pub(crate) fn apply_match(
             )?;
         }
     }
+    made_for_its_own_folder(tx, series as i64)?;
     Ok(true)
 }
 

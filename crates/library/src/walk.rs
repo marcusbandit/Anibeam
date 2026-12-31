@@ -77,13 +77,18 @@ static SEASON_AT_START: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-/// The episodes a folder has, right after its title: ` - 05`, ` - 01-12 (1080p)`.
+/// The episodes a folder has, right after its title: ` - 05`, `E05`, ` 01-12`, ` - 01~12`.
 static EPISODES_AT_START: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^\W*?\s-\s+[0-9]{1,4}(?:v[0-9])?(?:\s*[~\x{2013}-]\s*[0-9]{1,4})?(?:\s|$|\[|\()",
+        r"(?i)^(?:\W*?\s-\s+[0-9]{1,4}(?:v[0-9])?|[\s._-]+E(?:p[\s.]?)?[0-9]{1,4}|[\s._-]+[0-9]{1,4}\s*[~\x{2013}-]\s*[0-9]{1,4})(?:[\s._~\x{2013}-]|$)",
     )
     .unwrap()
 });
+/// The second half of a season, or a later one.
+static LATER_PART: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:Part|Cour)[\s._]*(?:[2-9]|II+)\b").unwrap());
+static FILM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:\b|_)(?:Movie|Film)(?:\b|_)").unwrap());
 static START_YEAR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\s._(-]*(?:19|20)[0-9]{2}(?:[\s._)-]|$)").unwrap());
 static END_YEAR: LazyLock<Regex> =
@@ -184,37 +189,120 @@ pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
 /// release says after it: `Season 1`, `Show (2019) S01 1080p`, `S01E05`. One with the show's
 /// title alone (`[Group] Show (1080p)`) or its episode numbers (`Show - 01-12`) holds the
 /// first season, and one with a season and the OVA beside it (`Show S01+OVA`) that season.
-/// None for some other title (`Other Show S01`).
+/// None for some other title (`Other Show S01`), or the show's own with a year or a word that
+/// tells it from another of that title (`Show (2011)`, `Show (Movie)`).
 pub(crate) fn part_of_show(folder_name: &str, above: &str) -> Option<Part> {
-    let above = [clean_folder_title(above), clean_movie_title(above)];
-    let undated = above.iter().map(|t| END_YEAR.replace(t, "").into_owned());
+    // The show's own title first, since it can have a label's word in it (`Special A`).
+    if let Some(part) = part_after_title(folder_name, above) {
+        return part;
+    }
+    let (part, rest) = label_at_start(&clean_folder_title(folder_name))
+        .map(|(part, rest)| (part, rest.to_string()))?;
+    let names_nothing_else = || {
+        before_tail(&PARENS.replace_all(&rest, " "))
+            .iter()
+            .all(|w| !w.contains(char::is_alphabetic) || opens_release_tail(w))
+    };
+    // `Special A` is a title, `Specials 1080p` is not
+    (matches!(part, Part::Season(_)) || names_nothing_else()).then_some(part)
+}
+
+/// The part of a show a folder holds by what comes after the show's title in its name. None
+/// when that title is not at the start of it.
+fn part_after_title(folder_name: &str, show: &str) -> Option<Option<Part>> {
+    let names = [clean_folder_title(show), clean_movie_title(show)];
+    let undated = names.iter().map(|t| END_YEAR.replace(t, "").into_owned());
     let titles: Vec<String> = undated
-        .chain(above.iter().cloned())
+        .chain(names.iter().cloned())
         .map(|t| title_key(&t))
         .collect();
     let cleaned = clean_folder_title(folder_name);
-    // The show's own title first, since it can have a label's word in it (`Special A`).
-    let Some(rest) = after_title(&cleaned, &titles) else {
-        return label_at_start(&cleaned).and_then(|(part, rest)| {
-            let names_nothing_else = || {
-                before_tail(&PARENS.replace_all(rest, " "))
-                    .iter()
-                    .all(|w| !w.contains(char::is_alphabetic) || opens_release_tail(w))
-            };
-            // `Special A` is a title, `Specials 1080p` is not
-            (matches!(part, Part::Season(_)) || names_nothing_else()).then_some(part)
-        });
-    };
-    if !rest.contains(char::is_alphanumeric) {
-        return Some(Part::Season(1));
-    }
+    let rest = after_title(&cleaned, &titles)?;
+    let (own, shows) = (Told::by(folder_name), Told::by(show));
     let undated = START_YEAR.replace(rest, " ");
-    if let Some((part, _)) = label_at_start(&undated) {
-        return Some(part);
+    let label = label_at_start(&undated).map(|(part, _)| part);
+    if !own.years.is_subset(&shows.years) && (label.is_none() || !shows.years.is_empty()) {
+        return Some(None);
     }
-    let first = EPISODES_AT_START.is_match(&undated)
-        || titles.contains(&title_key(&clean_movie_title(folder_name)));
-    first.then_some(Part::Season(1))
+    if label.is_some() || !own.words.is_subset(&shows.words) {
+        return Some(label);
+    }
+    let undated = PARENS.replace_all(&undated, " ");
+    let is_first = EPISODES_AT_START.is_match(&undated) || is_release_tail(&undated);
+    Some(is_first.then_some(Part::Season(1)))
+}
+
+/// Whether two folders are releases of one title: the same but for the release's own words
+/// (`[A] Gundam Wing [720p]`, `[B] Gundam Wing (BD 1080p)`), or one with the first season or
+/// episodes of it in its name (`Gundam Wing S01`).
+pub(crate) fn is_same_title(a: &str, b: &str) -> bool {
+    let told = [Told::by(a), Told::by(b)];
+    let title = |name: &str| {
+        title_key(&END_YEAR.replace(&clean_movie_title(&clean_folder_title(name)), ""))
+    };
+    let first_of = |folder, show| part_after_title(folder, show) == Some(Some(Part::Season(1)));
+    told[0].words == told[1].words
+        && (told[0].years == told[1].years && !title(a).is_empty() && title(a) == title(b)
+            || first_of(a, b)
+            || first_of(b, a))
+}
+
+/// What tells a folder's show from another of the same title: the years in its name, and the
+/// words in round brackets that are not the release's (`Show (TV)`, `Show (Movie)`).
+struct Told {
+    years: HashSet<String>,
+    words: HashSet<String>,
+}
+
+impl Told {
+    fn by(folder_name: &str) -> Told {
+        let cleaned = clean_folder_title(folder_name);
+        let is_word = |c: char| c.is_alphanumeric() || c == '-';
+        let years = cleaned
+            .split(|c| !is_word(c))
+            .filter(|w| !w.is_empty())
+            .skip(1)
+            .filter(|w| YEAR.is_match(w))
+            .map(str::to_string)
+            .collect();
+        let words = PARENS
+            .find_iter(&cleaned)
+            .map(|m| words_of(m.as_str().trim().trim_matches(['(', ')'])).collect::<Vec<_>>())
+            .filter(|group| !group.iter().any(|w| opens_release_tail(w)))
+            .flatten()
+            .filter(|w| !YEAR.is_match(w) && !is_release_word(w, true))
+            .map(str::to_lowercase)
+            .collect();
+        Told { years, words }
+    }
+}
+
+/// Whether nothing but the release's own words is left of a name. Some of them are plain
+/// words (`Extended`, `Dual`), which count only before a resolution, a source or a codec.
+fn is_release_tail(rest: &str) -> bool {
+    // Not the bracket a title's own year ended in
+    let words = || words_of(rest).filter(|w| w.contains(char::is_alphanumeric));
+    let has_tail = words().any(opens_release_tail);
+    words()
+        .take_while(|w| !opens_release_tail(w))
+        .all(|w| is_release_word(w, has_tail))
+}
+
+fn is_release_word(word: &str, in_tail: bool) -> bool {
+    word.split('-').all(|w| {
+        w.is_empty()
+            || ["bd", "complete", "batch"].contains(&w.to_lowercase().as_str())
+            || leads_release_tail(w)
+            || (in_tail && follows_release_year(w))
+    })
+}
+
+/// Whether a file's name says it is a film (`Show Movie 1.mkv`), read after the title of the
+/// show it is in.
+pub(crate) fn names_a_film(file_name: &str, show: &str) -> bool {
+    let cleaned = clean_folder_title(file_name);
+    let title = [title_key(&clean_movie_title(show))];
+    FILM.is_match(after_title(&cleaned, &title).unwrap_or(&cleaned))
 }
 
 /// What a name says after one of these titles, given by their keys, at its start.
@@ -232,26 +320,39 @@ fn after_title<'a>(name: &'a str, titles: &[String]) -> Option<&'a str> {
     rest
 }
 
-/// The part a name's first words are the label of, and what comes after them.
+/// The part a name's first words are the label of, and what comes after them. A second label
+/// right after the first is what the folder holds (`S01 OVA`), one added to it is there as
+/// well (`S01+OVA`). None for a season cut in two (`Season 1 Part 2`).
 fn label_at_start(name: &str) -> Option<(Part, &str)> {
     let name = name.trim_start_matches(|c: char| !c.is_alphanumeric());
+    // What comes after it, when it is the next word
+    let after = |re: &Regex, rest: &str| {
+        re.find(rest)
+            .filter(|m| rest[..m.start()].chars().all(|c| " ._-".contains(c)))
+            .map(|m| m.end())
+    };
     if let Some(m) = SEASON_AT_START.captures(name) {
         let n = m.iter().skip(1).flatten().next()?.as_str().parse().ok()?;
         let rest = &name[m[0].len()..];
-        // `S01 Specials`, but not `S01 + Specials`
-        let specials = SPECIAL
-            .find(rest)
-            .is_some_and(|m| rest[..m.start()].chars().all(|c| " ._-".contains(c)));
-        let part = if specials {
-            Part::Special
+        if after(&LATER_PART, rest).is_some() {
+            return None;
+        }
+        return Some(if let Some(end) = after(&SPECIAL, rest) {
+            (Part::Special, &rest[end..])
+        } else if let Some(end) = after(&OVA, rest) {
+            (Part::Ova, &rest[end..])
         } else {
-            Part::of_season(n)
-        };
-        return Some((part, rest));
+            (Part::of_season(n), rest)
+        });
     }
     if let Some(m) = OVA.find(name).filter(|m| m.start() == 0) {
-        let part = ova_season(name).map_or(Part::Ova, Part::of_season);
-        return Some((part, &name[m.end()..]));
+        let rest = &name[m.end()..];
+        let part = rest
+            .trim_start()
+            .strip_prefix(['+', '&'])
+            .and_then(ova_season)
+            .map_or(Part::Ova, Part::of_season);
+        return Some((part, rest));
     }
     let m = SPECIAL.find(name).filter(|m| m.start() == 0)?;
     Some((Part::Special, &name[m.end()..]))
@@ -1015,7 +1116,27 @@ mod tests {
             ("Show.2019.S01.1080p.BluRay-GRP", Some(Part::Season(1))),
             ("Show.2019.S01E05.1080p-GRP", Some(Part::Season(1))),
             ("Show (2019) S01 [1080p]", Some(Part::Season(1))),
-            ("Show (2019) - 05 [1080p]", Some(Part::Season(1))),
+            ("Show (2019) - 05 [1080p]", None),
+            ("Show (2019)", None),
+            ("Show.2019.1080p.BluRay-GRP", None),
+            ("Show (Movie)", None),
+            ("Show (TV) [1080p]", None),
+            ("Show (OVA)", Some(Part::Ova)),
+            ("Show (Season 2)", Some(Part::Season(2))),
+            ("Season 1 OVA", Some(Part::Ova)),
+            ("Show S01 OVA", Some(Part::Ova)),
+            ("Show OVA + S01", Some(Part::Season(1))),
+            ("Show Season 1 Part 2", None),
+            ("Show Season 1 Part 1", Some(Part::Season(1))),
+            ("[Group] Show BD [1080p]", Some(Part::Season(1))),
+            ("Show Dual Audio 1080p", Some(Part::Season(1))),
+            ("Show (Dual-Audio)", Some(Part::Season(1))),
+            ("Show Extended", None),
+            ("Show Complete", Some(Part::Season(1))),
+            ("Show.COMPLETE.1080p.BluRay-GRP", Some(Part::Season(1))),
+            ("Show 1-12 [1080p]", Some(Part::Season(1))),
+            ("Show 01~12 (1080p)", Some(Part::Season(1))),
+            ("Show.E01-E12.1080p", Some(Part::Season(1))),
             ("Show.Season.2.1080p", Some(Part::Season(2))),
             ("Specials [1080p]", Some(Part::Special)),
             ("Special A", None),
@@ -1036,9 +1157,42 @@ mod tests {
             ("Show S01", "Show (2019)", Part::Season(1)),
             ("Show (2019) S01", "Show (2019)", Part::Season(1)),
             ("Show S01", "Show 2019", Part::Season(1)),
+            (
+                "[Group] Show (2019) [1080p]",
+                "Show (2019)",
+                Part::Season(1),
+            ),
+            ("[Group] Show (TV) - 01", "Show (TV)", Part::Season(1)),
         ] {
             assert_eq!(part_of_show(folder, above), Some(part), "{folder}");
         }
+        assert_eq!(part_of_show("Show (2011) S01", "Show (1999)"), None);
+    }
+
+    #[test]
+    fn releases_of_one_title_are_told_from_other_shows() {
+        for (a, b, same) in [
+            ("[A] Moon Garden [720p]", "[B] Moon Garden (BD 1080p)", true),
+            ("Moon Garden", "Moon Garden S01 1080p", true),
+            ("Moon Garden", "[Group] Moon Garden - 01 [1080p]", true),
+            (
+                "Moon Garden (1999)",
+                "Moon.Garden.1999.1080p.BluRay-GRP",
+                true,
+            ),
+            ("Moon Garden (1999)", "Moon Garden (2011)", false),
+            ("Moon Garden (1999)", "Moon Garden (2011) S01", false),
+            ("Moon Garden (TV)", "Moon Garden (Movie)", false),
+            ("Moon Garden (Season 1)", "Moon Garden (Season 2)", false),
+            ("Moon Garden", "Moon Garden S02", false),
+            ("Moon Garden", "Season 1", false),
+            ("Moon Garden", "Quiet Harbor", false),
+        ] {
+            assert_eq!(is_same_title(a, b), same, "{a}, {b}");
+            assert_eq!(is_same_title(b, a), same, "{b}, {a}");
+        }
+        assert!(names_a_film("Moon Garden Movie 1.mkv", "Moon Garden"));
+        assert!(!names_a_film("Movie Garden - 01.mkv", "Movie Garden"));
     }
 
     #[test]

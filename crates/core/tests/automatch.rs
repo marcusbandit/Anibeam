@@ -321,6 +321,28 @@ fn a_match_the_user_picks_during_the_search_stands() {
     core.shutdown();
 }
 
+/// A match the user picks and clears again while its record is fetched stays gone (#2238).
+#[test]
+fn a_picked_match_that_is_cleared_meanwhile_does_not_come_back() {
+    const CLEARED: &str =
+        "UPDATE series SET provider = NULL, anilist_id = NULL, confirmed = 0 WHERE id = ?1";
+    let fake = FakeHttp::new();
+    let record = serde_json::json!({ "data": { "Media": { "id": 7 } } }).to_string();
+    for _ in 0..4 {
+        fake.push_for("graphql.anilist.co", 200, record.clone());
+    }
+    let (_dir, core, c, series) = wing(&fake, 1, CLEARED);
+    let target = MatchTarget::Anilist {
+        id: 7,
+        season: None,
+    };
+    let job = started(&core, Call::ApplyMatch { series, target });
+    let done = common::wait_job(&c, job);
+    assert_eq!(done.body, EventBody::Notice, "{done:?}");
+    assert_eq!(provider(&core, series), None);
+    core.shutdown();
+}
+
 /// Find a match searches a show a scan names anew meanwhile by its new name (#2238).
 #[test]
 fn find_a_match_goes_on_with_the_new_name() {

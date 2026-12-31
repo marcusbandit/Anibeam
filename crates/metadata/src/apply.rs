@@ -414,16 +414,25 @@ pub fn apply_match(
             }
 
             // Then the record behind the id, which is four provider calls and
-            // the images.
-            fetch::fetch_and_write(
+            // the images. The match can be cleared or another picked meanwhile,
+            // which stands (#2238).
+            let kept = fetch::fetch_and_write(
                 &owner,
                 series,
                 anilist_id,
                 None,
-                Claim::Picked,
+                Claim::Kept,
                 time::now_secs(),
             )
             .await?;
+            if !kept {
+                return Ok(Finished {
+                    plain: None,
+                    level: Level::Debug,
+                    message: format!("{folder} no longer has AniList {anilist_id}"),
+                    body: EventBody::Notice,
+                });
+            }
             // The row is AniList-keyed, so its `mal_id` is AniList's `idMal`.
             // When the reply carried none, the pasted id is the only MAL id
             // anybody knows and it stays.
