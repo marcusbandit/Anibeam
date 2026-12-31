@@ -10,11 +10,17 @@ repository.workspace = true
 [features]
 # Request proof (#555): signing on a client, checking on a host.
 proof = ["dep:ed25519-dalek", "dep:sha2"]
+# The encrypted connection off the tailnet (#1811): TLS pinned to the host's device key,
+# and the loopback door a player and the phone's client reach it through.
+tls = ["proof", "dep:rustls", "dep:tokio", "dep:tokio-rustls"]
 
 [dependencies]
 serde.workspace = true
 ed25519-dalek = { version = "2", optional = true }
 sha2 = { version = "0.10", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"], optional = true }
+tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

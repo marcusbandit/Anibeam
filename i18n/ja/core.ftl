@@ -497,6 +497,7 @@ core-pair-no-window = このパソコンでAnibeamが開いていません。こ
 core-pair-bad = ペアリングのリクエストを読み取れませんでした。
 core-pair-unsigned = ペアリングにはそのデバイス側で新しいAnibeamが必要です。
 core-host-pair-first = 先にこのデバイスとそのパソコンをペアリングしてください。
+core-host-update-for-home = Tailscaleなしでこのパソコンにつなぐには、このデバイスのAnibeamを更新してください。
 core-host-ticket-refused = エピソードへのリンクが使えなくなりました。エピソードをもう一度開いてください。
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.

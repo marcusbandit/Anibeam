@@ -80,11 +80,12 @@
 //! player cannot sign each range request, a device off the tailnet asks for a
 //! [`Ticket`] for one file at [`tickets_query`] when its hello says
 //! [`Hello::tickets`], and plays that file's routes under [`ticket_base`].
-//! The connection there is not encrypted, so a signed request also names the
-//! address it was sent to and the hash of its body ([`proof`]), the hello signs
-//! the host's clock when asked at [`hello_query`], and [`DOWNLOAD_CALLS`] and
-//! [`TRACKER_CALLS`], which can carry keys and tokens, are neither offered nor
-//! taken.
+//! The home network's addresses answer over TLS only, pinned to the host's
+//! key ([`FEATURE_TLS`], the `tls` module); a plain HTTP request there is
+//! refused unanswered, and so is one from off the tailnet that reached a
+//! tailnet address. A signed request also names the address it was sent to
+//! and the hash of its body ([`proof`]), and the hello signs the host's clock
+//! when asked at [`hello_query`].
 //!
 //! A host that lists [`FEATURE_LIBRARY`] answers [`LIBRARY`] (#1919): the library by
 //! change, for a client that keeps the last one. Only what changed since the revision the
@@ -108,6 +109,10 @@ pub use library::*;
 pub mod pair;
 #[cfg(feature = "proof")]
 pub mod proof;
+#[cfg(feature = "tls")]
+pub mod tls;
+#[cfg(feature = "tls")]
+pub mod tunnel;
 /// The port a host listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 8790;
 /// `GET`: [`Hello`].
@@ -179,6 +184,10 @@ pub const FEATURE_CONVERT: &str = "convert";
 /// [`Hello::key`] is for. The scheme's version is the first word of each
 /// proof, so a newer one adds a new feature beside this.
 pub const FEATURE_PROOF: &str = "proof-v1";
+/// In [`Hello::features`] when the host answers on its home network addresses over TLS
+/// 1.3 with its key as a raw public key (#1811), and nothing else there. A client reaches a
+/// host off the tailnet only this way, and refuses one that answers in plain HTTP.
+pub const FEATURE_TLS: &str = "tls-v1";
 /// `GET`: [`Peers`], with [`FEATURE_PEERS`].
 pub const PEERS: &str = "/api/v1/peers";
 /// In [`Hello::features`] when the host answers [`PEERS`].

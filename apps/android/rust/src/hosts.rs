@@ -75,6 +75,9 @@ pub fn start(core: &Arc<Core>, data_dir: &Path) {
     for c in &list {
         pin(c);
     }
+    // Every computer this phone paired with counts as paired at any address, also one
+    // whose address was changed or forgotten since (#1811).
+    store.remember_paired_keys(list.iter().map(|c| c.key.as_str()));
     let agent = client::agent();
     core.set_host_reach(Arc::new(Companion {
         agent: agent.clone(),
@@ -167,7 +170,9 @@ pub fn add(core: &Core, address: &str) -> Result<(), CoreError> {
     })
 }
 
-/// Stops reading a computer, and forgets its key. Its cards go with the next read.
+/// Stops reading a computer, and which key its address takes. Its cards go with the next
+/// read. The key stays paired, so the same computer added again at any address is still
+/// the one this phone paired with (#1811).
 pub fn forget(core: &Core, address: &str) -> Result<(), CoreError> {
     let address = parse(address)?;
     let shown = address.display();
@@ -263,7 +268,8 @@ pub fn trust(core: &Core, trust: bool) -> Result<bool, CoreError> {
                 }),
             }
         })?;
-        // The Slint app's store keeps it too, where that computer is its saved one.
+        // Kept as paired at any address, and by the Slint app's store where that computer
+        // is its saved one.
         let _ = hosts.store.keep_host_key(&open.address, &key);
     }
     Ok(paired)

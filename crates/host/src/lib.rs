@@ -37,6 +37,7 @@ pub mod peers;
 pub mod pictures;
 mod place;
 pub mod reach;
+pub mod sealed;
 pub mod send;
 pub mod server;
 pub mod sized;
@@ -51,6 +52,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use axum::serve::ListenerExt;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -158,7 +160,7 @@ pub struct Host {
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
-    pub pairing: pairing::Pairing,
+    pub pairing: pairing::Pairings,
     /// The tickets paired devices off the tailnet play the files with (#558).
     pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
@@ -249,7 +251,7 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
-            pairing: pairing::Pairing::default(),
+            pairing: pairing::Pairings::default(),
             tickets: tickets::Tickets::default(),
             libraries: libraries::Libraries::default(),
             onces,
@@ -259,6 +261,16 @@ impl Host {
     /// The tailnet name Tailscale gave this machine, once the host read it.
     pub fn dns_name(&self) -> Option<String> {
         recover(&self.dns_name).clone()
+    }
+
+    /// What the home network's listeners speak (#1811): TLS with this machine's key as its
+    /// identity. Fails when the key can be neither read nor made. May read the key's file.
+    pub fn tls_config(&self) -> Result<Arc<sealed::ServerConfig>, String> {
+        let key = self
+            .keys
+            .mine(&self.services.paths.device_key_path())
+            .ok_or("this computer's key could not be read")?;
+        anibeam_host_api::tls::server_config(&key)
     }
 
     /// Whether the host also listens on the home network (#558).
@@ -753,7 +765,7 @@ pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
 /// `GetPairRequest`.
 pub fn pair_request_call(host: &Host) -> Result<Reply, CoreError> {
     let (request, ran_out) = host.pairing.request(Instant::now());
-    if let Some(id) = ran_out {
+    for id in ran_out {
         pair_ended(host, id, false);
     }
     Ok(Reply::PairRequest { request })
@@ -769,7 +781,22 @@ pub fn answer_pair_call(host: &Host, id: u64, trust: bool) -> Result<Reply, Core
             message: r.message(),
         })?;
     settle(host, step)?;
-    pair_request_call(host)
+    // Only the request answered: one that came up in its place arrives as its own
+    // `PairRequested`, so a second press never lands on it (#1811).
+    let (request, ran_out) = host.pairing.request(Instant::now());
+    for ended in ran_out {
+        pair_ended(host, ended, false);
+    }
+    Ok(Reply::PairRequest {
+        request: request.filter(|r| r.id == id),
+    })
+}
+
+/// `HidePairRequest`: the request with `id` is off screen, so the next may come up.
+pub fn hide_pair_call(host: &Host, id: u64) -> Result<Reply, CoreError> {
+    host.pairing.hide(id);
+    show_pair_request(host);
+    Ok(Reply::Ok)
 }
 
 /// Keeps what an answer settled: the device's key once both trusted, and
@@ -794,15 +821,29 @@ pub(crate) fn settle(host: &Host, step: pairing::Step) -> Result<(), CoreError> 
     }
 }
 
-pub(crate) fn pair_requested(host: &Host, request: PairRequest) {
-    host.services.bus.info(
-        Stage::System,
-        format!("{} asks to pair", request.name),
-        EventBody::PairRequested { request },
-    );
+/// Tells the shell of the request now on screen, once: a new one comes up only when
+/// nothing is on screen, so one from the other side never replaces it (#1811).
+pub(crate) fn show_pair_request(host: &Host) {
+    let (fresh, ran_out) = host.pairing.to_tell(Instant::now());
+    for id in ran_out {
+        say_pair_ended(host, id, false);
+    }
+    if let Some(request) = fresh {
+        host.services.bus.info(
+            Stage::System,
+            format!("{} asks to pair", request.name),
+            EventBody::PairRequested { request },
+        );
+    }
 }
 
+/// Says the pairing with `id` ended, and brings up the one waiting behind it.
 pub(crate) fn pair_ended(host: &Host, id: u64, paired: bool) {
+    say_pair_ended(host, id, paired);
+    show_pair_request(host);
+}
+
+fn say_pair_ended(host: &Host, id: u64, paired: bool) {
     host.services.bus.info(
         Stage::System,
         if paired {
@@ -996,6 +1037,10 @@ struct Serving {
     router: axum::Router,
     name: Option<String>,
     token: CancellationToken,
+    /// What the home network's listeners speak, made from this machine's key the first
+    /// time one starts (#1811).
+    tls: Option<Arc<tokio_rustls::rustls::ServerConfig>>,
+    host: Weak<Host>,
 }
 
 /// What [`Serving::follow`] changed.
@@ -1010,6 +1055,20 @@ struct Followed {
 }
 
 impl Serving {
+    /// The TLS a home network listener speaks: this machine's key as its identity. Fails
+    /// when the key can be neither read nor made.
+    async fn tls(&mut self) -> Result<Arc<tokio_rustls::rustls::ServerConfig>, String> {
+        if let Some(config) = &self.tls {
+            return Ok(config.clone());
+        }
+        let host = self.host.upgrade().ok_or("shutting down")?;
+        let config = tokio::task::spawn_blocking(move || host.tls_config())
+            .await
+            .map_err(|e| e.to_string())??;
+        self.tls = Some(config.clone());
+        Ok(config)
+    }
+
     async fn stop(self) {
         self.token.cancel();
         stop_all(self.listeners).await;
@@ -1193,6 +1252,8 @@ async fn listen(host: &Weak<Host>, wanted: &[SocketAddr]) -> Result<Serving, Str
         router: server::router(host.clone()),
         name: None,
         token: CancellationToken::new(),
+        tls: None,
+        host: host.clone(),
     };
     let (_, failure) = serving.bind(wanted).await;
     if serving.listeners.is_empty() {
@@ -1232,14 +1293,44 @@ impl Serving {
                     // what arrives there is judged as off the tailnet whatever address
                     // it claims (#558).
                     let home = addr::is_home(&trust::canonical(at.ip()));
+                    // And there it speaks TLS only, as this machine's key, so nobody else
+                    // on that network reads or changes what crosses it (#1811). Without the
+                    // key it does not listen there at all.
+                    let sealing = if home {
+                        match self.tls().await {
+                            Ok(config) => Some(config),
+                            Err(e) => {
+                                failure = Some(anibeam_contract::i18n::tr(
+                                    "core-host-cannot-listen-on",
+                                    &[("address", want.to_string().into()), ("error", e.into())],
+                                ));
+                                continue;
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     let listening = server::Listening::new(at, home);
                     let cut = listening.cut.clone();
                     let app = self.router.clone().layer(axum::Extension(listening));
                     let task = tokio::spawn(async move {
-                        let app = app.into_make_service_with_connect_info::<SocketAddr>();
-                        let served = axum::serve(listener, app)
-                            .with_graceful_shutdown(async move { stop.cancelled().await })
-                            .await;
+                        let stop = async move { stop.cancelled().await };
+                        let served = match sealing {
+                            Some(config) => {
+                                let listener = sealed::Sealed::new(listener, config)
+                                    .tap_io(|_: &mut sealed::Io| {});
+                                let app = app.into_make_service_with_connect_info::<SocketAddr>();
+                                axum::serve(listener, app)
+                                    .with_graceful_shutdown(stop)
+                                    .await
+                            }
+                            None => {
+                                let app = app.into_make_service_with_connect_info::<SocketAddr>();
+                                axum::serve(listener, app)
+                                    .with_graceful_shutdown(stop)
+                                    .await
+                            }
+                        };
                         if let Err(e) = served {
                             tracing::warn!("host server on {at} ended: {e}");
                         }

@@ -108,6 +108,31 @@ pub fn serve_host(
     })
 }
 
+/// Serves the host's routes as a home network listener does, behind TLS with the host's
+/// own key (#1811), on loopback, as if every request came from `from`. Gives the address.
+pub fn serve_host_sealed(
+    rt: &tokio::runtime::Runtime,
+    core: &std::sync::Arc<Core>,
+    from: &str,
+) -> std::net::SocketAddr {
+    use anibeam_core::host::sealed;
+    use axum::serve::ListenerExt;
+    use std::net::{IpAddr, SocketAddr};
+    let config = core.host_tls().unwrap();
+    let from = SocketAddr::new(from.parse::<IpAddr>().unwrap(), 40000);
+    let from = axum::extract::connect_info::MockConnectInfo(from);
+    let app = core.host_router().layer(from);
+    rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        let listening = anibeam_core::host::server::Listening::new(at, true);
+        let app = app.layer(axum::Extension(listening));
+        let l = sealed::Sealed::new(l, config).tap_io(|_: &mut sealed::Io| {});
+        tokio::spawn(async move { axum::serve(l, app).await });
+        at
+    })
+}
+
 /// A library show in a folder of its own: two episodes on disk, scanned,
 /// so it is series 1. Returns that folder.
 pub fn library_show(dir: &std::path::Path, core: &Core, c: &Collector) -> String {

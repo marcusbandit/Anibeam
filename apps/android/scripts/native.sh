@@ -49,8 +49,11 @@ for abi in "${abis[@]}"; do
     (cd rust && cargo clippy --locked --lib --target "$triple" -- -D warnings)
     continue
   fi
-  echo "native.sh: $abi, $profile"
-  (cd rust && cargo build --locked --lib --profile "$profile" --target "$triple")
+  # Only the emulator's build reaches the machine it runs on (10.0.2.2) in plain HTTP.
+  features=()
+  [ "$profile" != release ] && [ "$abi" = x86_64 ] && features=(--features emulator)
+  echo "native.sh: $abi, $profile ${features[*]}"
+  (cd rust && cargo build --locked --lib --profile "$profile" --target "$triple" "${features[@]}")
   mkdir -p "$libs/$abi"
   cp "${CARGO_TARGET_DIR:-rust/target}/$triple/$profile/libanibeam.so" "$libs/$abi/"
   # The player's libmpv and ffmpeg, which libanibeam.so links (scripts/fetch-mpv.sh)

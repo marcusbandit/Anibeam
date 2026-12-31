@@ -12,7 +12,8 @@ publish = false
 anibeam-contract = { path = "../../../crates/contract" }
 # The atomic file write (#575), which lives in the foundation.
 anibeam-foundation = { path = "../../../crates/foundation" }
-anibeam-host-api = { path = "../../../crates/host-api", features = ["proof"] }
+# Request proofs (#555), and the TLS pinned to a computer's key off the tailnet (#1811).
+anibeam-host-api = { path = "../../../crates/host-api", features = ["proof", "tls"] }
 # The device key's seed and each proof's nonce (#555).
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -21,3 +22,12 @@ serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 # unstable-locales: month and weekday names in the language the app speaks (#792).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "unstable-locales"] }
+
+[features]
+# The Android emulator's own build: 10.0.2.2, the machine it runs on, is reached in plain
+# HTTP like this device's loopback. Never in a build for a phone.
+emulator = []
+
+[dev-dependencies]
+# A computer that speaks TLS, for the tests of the door to one off the tailnet (#1811).
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }

@@ -515,6 +515,7 @@ core-pair-no-window = Anibeam не открыт на этом компьютер
 core-pair-bad = Не удалось прочитать запрос на связывание.
 core-pair-unsigned = Для связывания на том устройстве нужна более новая версия Anibeam.
 core-host-pair-first = Сначала свяжите это устройство с тем компьютером.
+core-host-update-for-home = Обновите Anibeam на этом устройстве, чтобы подключаться к этому компьютеру без Tailscale.
 core-host-ticket-refused = Эта ссылка на серию больше не работает. Откройте серию снова.
 core-host-starting = Запуск
 # $addresses is a list of address:port, joined with commas.

@@ -150,6 +150,18 @@ Item {
     // Your devices (#557): the pairing asking now, and the device paired last, empty while
     // none is
     property var pairRequest: null
+    // Trust takes no press for a moment after the request changes, so a click meant for
+    // the one before never lands on the next (#1811)
+    property bool pairSettled: false
+    property var pairSettledId: null
+    onPairRequestChanged: {
+        var id = pairRequest ? pairRequest.id : null
+        if (id === pairSettledId) return
+        pairSettledId = id
+        pairSettled = false
+        pairSettle.restart()
+    }
+    Timer { id: pairSettle; interval: 1000; onTriggered: root.pairSettled = true }
     property string pairedName: ""
     function readPaired(devices) { pairedName = devices.length > 0 ? devices[0].name : "" }
     // The Ready rows are buttons as a whole, so Privacy mode masks the name there in place
@@ -163,9 +175,11 @@ Item {
     }
     function answerPair(trust) {
         if (!pairRequest) return
-        var r = Door.call("AnswerPairRequest", { id: pairRequest.id, trust: trust })
+        var id = pairRequest.id
+        var r = Door.call("AnswerPairRequest", { id: id, trust: trust })
         if (r.error) { frame.fail(r.error); loadPairing(); return }
-        pairRequest = r.reply.request || null
+        // Only the request answered changes here; a new one comes as its own event
+        if (pairRequest && pairRequest.id === id) pairRequest = r.reply.request || null
     }
     Connections {
         target: Door
@@ -2564,12 +2578,14 @@ Item {
                             objectName: "onboarding-pair-trust"
                             msg: "pair-ask-trust"; icon: "shield-check"; primary: true
                             enabled: devices.live !== null
+                            interactive: root.pairSettled
                             onClicked: root.answerPair(true)
                         }
                         Button {
                             objectName: "onboarding-pair-refuse"
                             msg: "pair-ask-refuse"; flat: true
                             enabled: devices.live !== null
+                            interactive: root.pairSettled
                             onClicked: root.answerPair(false)
                         }
                     }

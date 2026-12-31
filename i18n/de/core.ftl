@@ -479,6 +479,7 @@ core-pair-no-window = Anibeam ist auf diesem Computer nicht geöffnet. Öffne es
 core-pair-bad = Die Kopplungsanfrage konnte nicht gelesen werden.
 core-pair-unsigned = Für die Kopplung braucht das Gerät eine neuere Version von Anibeam.
 core-host-pair-first = Kopple dieses Gerät zuerst mit dem Computer.
+core-host-update-for-home = Aktualisiere Anibeam auf diesem Gerät, um diesen Computer ohne Tailscale zu erreichen.
 core-host-ticket-refused = Der Link zur Folge funktioniert nicht mehr. Öffne die Folge erneut.
 core-host-starting = Startet
 core-host-serving = Erreichbar unter { $addresses }

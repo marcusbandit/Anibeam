@@ -350,6 +350,13 @@ impl Core {
         host::server::router(Arc::downgrade(&self.host))
     }
 
+    /// What the host's home network listeners speak: TLS with this machine's key (#1811),
+    /// for a test that serves [`Core::host_router`] behind it. Not part of the contract.
+    #[doc(hidden)]
+    pub fn host_tls(&self) -> Result<Arc<host::sealed::ServerConfig>, String> {
+        self.host.tls_config()
+    }
+
     /// The `tailscale status --json` document this core's host reads in place
     /// of asking the CLI, for a test. Not part of the contract.
     #[doc(hidden)]
@@ -1356,6 +1363,7 @@ impl Core {
             Call::UnpairDevice { key } => host::unpair_call(&self.host, &key),
             Call::GetPairRequest => host::pair_request_call(&self.host),
             Call::AnswerPairRequest { id, trust } => host::answer_pair_call(&self.host, id, trust),
+            Call::HidePairRequest { id } => host::hide_pair_call(&self.host, id),
             Call::ListProfiles => crate::profile_list::list(self),
             Call::Export { path, private } => Ok(started(transfer::export::start(
                 &self.services,

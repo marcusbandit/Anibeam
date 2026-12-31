@@ -497,10 +497,16 @@ pub enum Call {
     GetPairRequest,
     /// This side's answer to the pairing with this id: Trust once the code
     /// matches what the device shows, or refuse. The device is kept once it
-    /// trusted this one too. Answers `PairRequest` with what is still asking.
+    /// trusted this one too. Answers `PairRequest` with this pairing while it still
+    /// waits; the next one arrives as its own `PairRequested`.
     AnswerPairRequest {
         id: u64,
         trust: bool,
+    },
+    /// The request with this id was put away unanswered: the next may come up in its
+    /// place, and this one still runs out on its own. Answers `Ok`.
+    HidePairRequest {
+        id: u64,
     },
     /// Whether this build can show what plays on Discord, and whether it is
     /// talking to a Discord client right now. Never touches the socket.
@@ -1227,6 +1233,7 @@ impl Call {
             Call::UnpairDevice { .. } => "UnpairDevice",
             Call::GetPairRequest => "GetPairRequest",
             Call::AnswerPairRequest { .. } => "AnswerPairRequest",
+            Call::HidePairRequest { .. } => "HidePairRequest",
             Call::ListProfiles => "ListProfiles",
             Call::GetPresence => "GetPresence",
             Call::DiscordAnswer { .. } => "DiscordAnswer",

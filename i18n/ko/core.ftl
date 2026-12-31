@@ -474,6 +474,7 @@ core-pair-no-window = 이 컴퓨터에서 Anibeam이 열려 있지 않아요. �
 core-pair-bad = 페어링 요청을 읽을 수 없어요.
 core-pair-unsigned = 페어링하려면 그 기기에 더 새로운 Anibeam이 필요해요.
 core-host-pair-first = 먼저 이 기기를 그 컴퓨터와 페어링하세요.
+core-host-update-for-home = Tailscale 없이 이 컴퓨터에 연결하려면 이 기기의 Anibeam을 업데이트하세요.
 core-host-ticket-refused = 에피소드 링크가 더 이상 작동하지 않아요. 에피소드를 다시 여세요.
 core-host-starting = 시작 중
 core-host-serving = { $addresses }에서 공유 중

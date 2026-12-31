@@ -198,7 +198,7 @@ fn a_device_on_the_home_network_reaches_only_the_hello_and_pairing() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _c) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
-    let lan = serve_as(&rt, &core, PHONE);
+    let lan = serve_home(&rt, &core, PHONE);
 
     // Not shared: the home network is refused as anything off the tailnet is.
     let (status, body) = get(&rt, &format!("{lan}{HELLO}"));
@@ -211,7 +211,10 @@ fn a_device_on_the_home_network_reaches_only_the_hello_and_pairing() {
     let hello: Hello = serde_json::from_value(body.clone()).unwrap();
     assert!(hello.limited);
     assert!(!hello.tickets, "{body}");
-    assert_eq!(hello.features, [wire::FEATURE_PROOF, wire::FEATURE_PAIR]);
+    assert_eq!(
+        hello.features,
+        [wire::FEATURE_PROOF, wire::FEATURE_PAIR, wire::FEATURE_TLS]
+    );
     assert!(!hello.key.is_empty());
     assert!(hello.profile.is_none());
     // Nothing about the library or the person, not even that streaming is off.
@@ -261,7 +264,7 @@ fn a_device_on_the_home_network_reaches_only_the_hello_and_pairing() {
     assert!(error(&body).contains("newer Anibeam"), "{body}");
 
     // The public internet stays refused, shared or not.
-    let public = serve_as(&rt, &core, "198.51.100.7");
+    let public = serve_home(&rt, &core, "198.51.100.7");
     let (status, body) = get(&rt, &format!("{public}{HELLO}"));
     assert_eq!(status, 403);
     assert!(error(&body).contains("tailnet"), "{body}");
@@ -277,7 +280,7 @@ fn a_phone_pairs_over_the_home_network_and_its_signed_hello_is_the_full_one() {
     let (_dir, core, _c) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
     share_home(&core, true);
-    let lan = serve_as(&rt, &core, PHONE);
+    let lan = serve_home(&rt, &core, PHONE);
     let phone = device(&rt, &lan, 7);
 
     // The whole pairing, from the home network.
@@ -313,21 +316,19 @@ fn a_phone_pairs_over_the_home_network_and_its_signed_hello_is_the_full_one() {
     let hello = phone.hello(&rt);
     assert!(!hello.limited);
     assert!(hello.tickets);
+    // The home network is TLS only (#1811), so what can carry a passkey or a token is
+    // offered here as on the tailnet.
     for feature in [
         wire::FEATURE_PEERS,
         wire::FEATURE_HISTORY,
         wire::FEATURE_STREAM,
-    ] {
-        assert!(hello.features.iter().any(|f| f == feature), "{feature}");
-    }
-    // What can carry a passkey or a token is not offered over a plain connection.
-    for feature in [
         wire::FEATURE_DOWNLOADS,
         wire::FEATURE_FILMS,
         wire::FEATURE_TORRENTS,
         wire::FEATURE_TRACKERS,
+        wire::FEATURE_TLS,
     ] {
-        assert!(!hello.features.iter().any(|f| f == feature), "{feature}");
+        assert!(hello.features.iter().any(|f| f == feature), "{feature}");
     }
     let (status, body) = phone.get(&rt, wire::SNAPSHOT);
     assert_eq!(status, 200, "{body}");
@@ -365,7 +366,7 @@ fn a_ticket_plays_its_file_from_the_address_that_asked_and_opens_nothing_else() 
     core.set_tailscale_status(Some(STATUS.to_vec()));
     common::library_show(dir.path(), &core, &c);
     share_home(&core, true);
-    let lan = serve_as(&rt, &core, PHONE);
+    let lan = serve_home(&rt, &core, PHONE);
     let phone = device(&rt, &lan, 7);
     anibeam_core::host::keys::pair(
         core.host(),
@@ -441,7 +442,7 @@ fn a_ticket_plays_its_file_from_the_address_that_asked_and_opens_nothing_else() 
     assert_eq!(post(&rt, &format!("{under}{}", wire::TICKETS)).0, 403);
 
     // From another address it is refused; a made-up token is too.
-    let other = serve_as(&rt, &core, OTHER);
+    let other = serve_home(&rt, &core, OTHER);
     let elsewhere = format!("{other}{}", wire::ticket_base(&ticket.token));
     assert_eq!(
         get(&rt, &format!("{elsewhere}{}", wire::file_path(file))).0,
@@ -763,15 +764,18 @@ fn a_request_passed_on_to_the_tailnet_address_from_the_home_network_is_refused()
     share_home(&core, true);
     let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
     phone.pair(&rt, &core);
-    // A device on the Wi-Fi can reach the computer's tailnet address through its home one.
+    // A device on the Wi-Fi can reach the computer's tailnet address through its home one,
+    // but only in plain HTTP, which nothing off the tailnet is answered in (#1811): passed
+    // on, or signed for that address.
     let there = phone.at(&serve_as(&rt, &core, OTHER));
     let passed_on = client()
         .get(format!("{}{}", there.base, wire::SNAPSHOT))
         .header(wire::proof::HEADER, there.proof("GET", wire::SNAPSHOT));
+    let said = anibeam_core::i18n::tr("core-host-update-for-home", &[]);
     let (status, body) = rt.block_on(send(passed_on));
-    assert_eq!(status, 403, "{body}");
-    assert!(error(&body).contains("another address"), "{body}");
-    assert_eq!(there.get(&rt, wire::SNAPSHOT).0, 200, "signed for it");
+    assert_eq!((status, error(&body)), (403, said.as_str()), "{body}");
+    let (status, body) = there.get(&rt, wire::SNAPSHOT);
+    assert_eq!((status, error(&body)), (403, said.as_str()), "{body}");
 }
 
 #[test]
@@ -1014,24 +1018,27 @@ fn the_hello_signs_its_clock_over_the_nonce_it_was_asked_with() {
 }
 
 #[test]
-fn downloads_and_trackers_are_taken_over_the_tailnet_only() {
+fn downloads_and_trackers_are_taken_on_the_home_network_too() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _c) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
     share_home(&core, true);
+    // The home network's listener speaks TLS only (#1811), so a passkey or token in these
+    // is read by nobody on the way.
     let home = device(&rt, &serve_home(&rt, &core, PHONE), 7);
     home.pair(&rt, &core);
     let call = Call::GetTrackers;
-    assert_eq!(home.call(&rt, &call, &call), 403);
+    assert_eq!(home.call(&rt, &call, &call), 200);
     let tailnet = home.at(&serve_as(&rt, &core, "100.64.0.2"));
     assert_eq!(tailnet.call(&rt, &call, &call), 200);
-    let hello = tailnet.hello(&rt);
-    for feature in [
-        wire::FEATURE_DOWNLOADS,
-        wire::FEATURE_FILMS,
-        wire::FEATURE_TORRENTS,
-        wire::FEATURE_TRACKERS,
-    ] {
-        assert!(hello.features.iter().any(|f| f == feature), "{feature}");
+    for hello in [home.hello(&rt), tailnet.hello(&rt)] {
+        for feature in [
+            wire::FEATURE_DOWNLOADS,
+            wire::FEATURE_FILMS,
+            wire::FEATURE_TORRENTS,
+            wire::FEATURE_TRACKERS,
+        ] {
+            assert!(hello.features.iter().any(|f| f == feature), "{feature}");
+        }
     }
 }

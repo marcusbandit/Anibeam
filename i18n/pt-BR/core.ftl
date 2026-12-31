@@ -477,6 +477,7 @@ core-pair-no-window = O Anibeam não está aberto neste computador. Abra aqui e 
 core-pair-bad = Não foi possível ler o pedido de pareamento.
 core-pair-unsigned = O pareamento precisa de um Anibeam mais novo nesse dispositivo.
 core-host-pair-first = Pareie este dispositivo com esse computador primeiro.
+core-host-update-for-home = Atualize o Anibeam neste dispositivo para acessar este computador sem o Tailscale.
 core-host-ticket-refused = Esse link para o episódio não funciona mais. Abra o episódio de novo.
 core-host-starting = Iniciando
 core-host-serving = Servindo em { $addresses }

@@ -17,8 +17,9 @@
 //! word, and a host that does not know it treats the proof as unreadable.
 //!
 //! The body is signed through the path: a client puts its hash in the query
-//! ([`with_body`]), and a host off the tailnet, where the connection itself
-//! is not encrypted, refuses a body that does not match ([`body_matches`]).
+//! ([`with_body`]). A host refuses a body that does not match ([`body_matches`]):
+//! off the tailnet every signed body must carry its hash, and on it one that names a
+//! hash must match it.
 //! The address the client dialled goes in the same way ([`with_address`]), so
 //! a request signed for one address and passed on to the host from another is
 //! refused there ([`address_matches`]).
@@ -230,6 +231,11 @@ fn body_hash(body: &[u8]) -> String {
 /// it reads past it.
 pub fn with_body(path: &str, body: &[u8]) -> String {
     with_value(path, BODY, &body_hash(body))
+}
+
+/// Whether the signed `query` names a body's hash, once or more.
+pub fn names_body(query: Option<&str>) -> bool {
+    only(query, BODY) != Ok(None)
 }
 
 /// Whether `body` is the one the signed `query` was made for. A request with

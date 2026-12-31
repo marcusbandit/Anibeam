@@ -479,6 +479,7 @@ core-pair-no-window = Anibeam er ikke åben på denne computer. Åbn den her, og
 core-pair-bad = Parringsanmodningen kunne ikke læses.
 core-pair-unsigned = Parring kræver en nyere Anibeam på den enhed.
 core-host-pair-first = Par denne enhed med den computer først.
+core-host-update-for-home = Opdater Anibeam på denne enhed for at nå denne computer uden Tailscale.
 core-host-ticket-refused = Linket til afsnittet virker ikke længere. Åbn afsnittet igen.
 core-host-starting = Starter
 core-host-serving = Deler på { $addresses }
