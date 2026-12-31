@@ -126,14 +126,14 @@ Item {
     property bool heldAway: false
     onHeldUnreadChanged: { heldAway = false; if (!heldUnread) readTargets() }
     // Asking has the core look for the host again
-    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.readHeld(); page.heldAway = page.heldUnread && !page.heldFound } }
+    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.pollHost(); page.readHeld(); page.heldAway = page.heldUnread && !page.heldFound } }
     function readHeld() {
         var next = null, show = page.getShow
         if (page.target && show) {
             var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
             var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String) })
             page.heldFound = !r.error && !!r.reply && r.reply.read
-            next = page.heldFound ? { read: page.hostTold, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
+            next = page.heldFound ? { read: r.reply.asked, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }

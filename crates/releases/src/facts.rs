@@ -197,6 +197,15 @@ pub(crate) fn season_word(title: &str) -> Option<u32> {
     }
 }
 
+/// The season a torrent's or a file's name states, and whether it is written out in words.
+/// Of a path, by the last part that states one: `Season 2/03.mkv` is the second.
+pub fn season_in_path(path: &str) -> Option<(u32, bool)> {
+    path.rsplit(['/', '\\']).find_map(|part| {
+        let season = read_name(part).season.or_else(|| season_word(part))?;
+        Some((season, season_in_words(part)))
+    })
+}
+
 /// Whether a title names a span or a pack of seasons (`Season 1-4`, `S01 - S04`, `S1+S2`)
 /// rather than one season: the desktop's show view calls such a batch more than one season.
 pub fn spans_seasons(title: &str) -> bool {

@@ -94,6 +94,15 @@ pub(crate) struct CardsHere {
     pub(crate) ids: HashMap<(u16, u64), Option<u64>>,
 }
 
+/// What a host's torrent client was doing when last asked.
+#[derive(Default)]
+pub(crate) struct TorrentsThere {
+    /// The number of the ask that said it (`Libraries::asks`).
+    pub(crate) ask: u64,
+    /// None when no ask has been answered yet.
+    pub(crate) now: Option<Arc<TorrentsNow>>,
+}
+
 /// What this core has read of the other Anibeams.
 #[derive(Default)]
 pub struct Libraries {
@@ -110,8 +119,10 @@ pub struct Libraries {
     /// The card here each series of a host is (`targets::cards_here`).
     pub(crate) cards: Mutex<CardsHere>,
     /// What each host's torrent client was doing when last asked, by the host's number and
-    /// under the host's own ids (`targets::torrents`).
-    pub(crate) torrents: Mutex<HashMap<u16, Arc<TorrentsNow>>>,
+    /// under the host's own ids (`targets::torrents`). A host a read did not find has none.
+    pub(crate) torrents: Mutex<HashMap<u16, TorrentsThere>>,
+    /// Numbers the times a host is asked for its torrents, in order.
+    pub(crate) asks: AtomicU64,
     last: Mutex<Option<Instant>>,
     reading: AtomicBool,
     /// A read was asked for, without waiting, while one ran: the running one reads again
@@ -505,6 +516,8 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         .filter_map(|l| host.libraries.base(l.index))
         .map(|b| poster_dir(&host.services.paths.cache_dir, &b))
         .collect();
+    // One that is gone may be downloading something else once it is back.
+    recover(&host.libraries.torrents).retain(|index, _| read.iter().any(|l| l.index == *index));
     let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
     host.libraries.reading.store(false, Ordering::SeqCst);
     if host.libraries.again.swap(false, Ordering::SeqCst) {

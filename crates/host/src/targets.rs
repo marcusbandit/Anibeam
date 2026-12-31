@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use anibeam_contract::*;
@@ -20,7 +21,7 @@ use anibeam_foundation::{magnet, percent};
 use anibeam_host_api as wire;
 use anibeam_library::overlay::{self, HostLibrary};
 use anibeam_library::snapshot::Snapshot;
-use anibeam_releases::{grid, stats};
+use anibeam_releases::{facts, grid, stats};
 
 use crate::Host;
 use crate::libraries;
@@ -244,6 +245,7 @@ pub fn holds(
             series: None,
             episodes: Vec::new(),
             downloading: Vec::new(),
+            asked: false,
         };
     };
     let shows = || {
@@ -258,34 +260,31 @@ pub fn holds(
         .find(|s| Some(s.id) == id)
         .or_else(|| shows().find(|s| anilist.is_some() && s.anilist_id == anilist))
         .or_else(|| shows().find(|s| named(s, anilist, names)));
-    let now = recover(&host.libraries.torrents)
+    let there = recover(&host.libraries.torrents)
         .get(&library.index)
-        .cloned();
-    let downloading = now.map_or_else(Vec::new, |now| {
+        .map(|there| there.now.clone());
+    let asked = there.is_some();
+    let downloading = there.flatten().map_or_else(Vec::new, |now| {
         let names: Vec<String> = names.iter().chain(&folder).map(|n| title_key(n)).collect();
-        downloading_of(
-            &now,
-            theirs.map(|s| s.id),
-            &names,
-            library.snapshot.generated_at,
-        )
+        downloading_of(&now, &library.snapshot, theirs, &names)
     });
     Reply::TargetShow {
         read: true,
         series: theirs.and_then(|s| overlay::remote(library.index, s.id)),
         episodes: theirs.map_or_else(Vec::new, |s| episodes_of(&s.episodes)),
         downloading,
+        asked,
     }
 }
 
-/// The episodes a host's torrents bring to one show: `theirs`, the host's own id for it, or
-/// a show it does not hold, by the names its folder may have (as `title_key` writes them).
+/// The episodes a host's torrents bring to one show: `theirs`, as the host holds it, or a
+/// show it does not hold, by the names its folder may have (as `title_key` writes them).
 /// Read by the rule the grid reads this device's own torrents by.
 fn downloading_of(
     now: &TorrentsNow,
-    theirs: Option<u64>,
+    library: &wire::Snapshot,
+    theirs: Option<&wire::Series>,
     names: &[String],
-    library_read: i64,
 ) -> Vec<EpisodeDownload> {
     let is_named = |name: &str| {
         let key = title_key(name);
@@ -299,31 +298,80 @@ fn downloading_of(
             .is_some_and(is_named)
     };
     let fills = |t: &&Torrent| match (t.series_id, theirs) {
-        (Some(id), Some(theirs)) => id == theirs,
-        // In its library since that was last read here.
-        (Some(id), None) => now
-            .shows
-            .iter()
-            .any(|s| s.series_id == id && (is_named(&s.title) || folder(&s.path))),
+        (Some(id), Some(theirs)) => id == theirs.id,
+        // In its library since that was last read here. One that was there already is
+        // another show, whatever it is called: this one was looked for in it.
+        (Some(id), None) => {
+            !library.series.iter().any(|s| s.id == id)
+                && now
+                    .shows
+                    .iter()
+                    .any(|s| s.series_id == id && (is_named(&s.title) || folder(&s.path)))
+        }
         (None, _) => folder(&t.save_path) || folder(&t.content_path),
     };
-    let (moving, done): (Vec<&Torrent>, Vec<&Torrent>) = now
+    let (moving, done): (Vec<Torrent>, Vec<Torrent>) = now
         .torrents
         .iter()
         .filter(fills)
+        .filter_map(|t| counted(t, theirs))
         .partition(|t| t.progress < 1.0);
     let mut out: BTreeMap<u32, f64> = done
-        .into_iter()
-        .filter(|t| just_landed(t, library_read))
+        .iter()
+        .filter(|t| just_landed(t, library.generated_at))
         .flat_map(carries)
         .map(|n| (n, 1.0))
         .collect();
-    let moving: Vec<Torrent> = moving.into_iter().cloned().collect();
     out.extend(grid::in_flight(&moving));
     out.into_iter()
         .filter(|(number, _)| *number >= 1)
         .map(|(number, progress)| EpisodeDownload { number, progress })
         .collect()
+}
+
+/// A torrent with only the files that count for the show it fills: when the host holds the
+/// show's first season, that one alone is counted ([`episodes_of`]), so an episode of
+/// another is left out. None when nothing in it counts.
+fn counted(t: &Torrent, theirs: Option<&wire::Series>) -> Option<Torrent> {
+    let Some(theirs) = theirs.filter(|s| holds_the_first(&s.episodes)) else {
+        return Some(t.clone());
+    };
+    let show = grid::Show {
+        title: theirs.title.clone(),
+        total: theirs.total_episodes.unwrap_or(0),
+        anilist: theirs.anilist_id.is_some(),
+        names: [
+            Some(&theirs.title),
+            theirs.titles.romaji.as_ref(),
+            theirs.titles.english.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect(),
+        ..grid::Show::default()
+    };
+    // A sequel kept in a folder of its own often has files that say no season, so what a
+    // name states is another season only where the host keeps that one too, where the show
+    // is numbered by season, or where the grid would say so of a release.
+    let other = |(season, in_words): (u32, bool)| {
+        season == 0
+            || season > 1
+                && (theirs.tvmaze_id.is_some()
+                    || theirs.episodes.iter().any(|e| e.season == Some(season))
+                    || grid::another_season(&show, &t.name, season, in_words))
+    };
+    let of_name = facts::season_in_path(&t.name);
+    if t.files.is_empty() {
+        return (!of_name.is_some_and(other)).then(|| t.clone());
+    }
+    let mut out = t.clone();
+    out.files.retain(|f| {
+        !facts::season_in_path(&f.name)
+            .or(of_name)
+            .is_some_and(other)
+    });
+    (!out.files.is_empty()).then_some(out)
 }
 
 /// Whether a torrent finished so late that the last read of the host's library, at
@@ -339,43 +387,68 @@ fn carries(t: &Torrent) -> Vec<u32> {
     grid::in_flight(&[whole]).into_keys().collect()
 }
 
-/// Keeps what a host's torrent client is doing for [`holds`]. A finished torrent is told
+/// Keeps what a host's torrent client answered to one ask, for [`holds`]: None when it could
+/// not be read, which leaves what it said before. The answer to an older ask than the one
+/// kept is dropped, and the kept one is given back in its place. A finished torrent is told
 /// without its files, so it keeps the ones it had while it was downloading. One that has
 /// landed and is not in the host's library as last read has that read again.
-fn keep_torrents(host: &Arc<Host>, library: &HostLibrary, mut now: TorrentsNow) {
+fn keep_torrents(
+    host: &Arc<Host>,
+    library: &HostLibrary,
+    ask: u64,
+    answer: Option<TorrentsNow>,
+) -> Option<TorrentsNow> {
+    // Gone while it was asked: it is asked anew once it is found.
+    if host.libraries.own(&library.id).is_none() {
+        return answer;
+    }
     let landed = {
-        let mut kept = recover(&host.libraries.torrents);
-        let before = kept.remove(&library.index);
+        let mut all = recover(&host.libraries.torrents);
+        let there = all.entry(library.index).or_default();
+        if ask < there.ask {
+            return there.now.as_deref().cloned();
+        }
+        there.ask = ask;
+        let mut now = answer.clone()?;
         for t in now.torrents.iter_mut().filter(|t| t.files.is_empty()) {
-            if let Some(was) = before
-                .iter()
-                .flat_map(|b| &b.torrents)
-                .find(|b| b.hash == t.hash)
-            {
+            let was = there.now.iter().flat_map(|b| &b.torrents);
+            if let Some(was) = was.into_iter().find(|b| b.hash == t.hash) {
                 t.files.clone_from(&was.files);
+                if t.progress >= 1.0 {
+                    t.files.iter_mut().for_each(|f| f.progress = 1.0);
+                }
             }
         }
         let landed = now
             .torrents
             .iter()
             .any(|t| just_landed(t, library.snapshot.generated_at) && !is_scanned(t, library));
-        kept.insert(library.index, Arc::new(now));
+        there.now = Some(Arc::new(now));
         landed
     };
     if landed {
         libraries::look_again(host);
     }
+    answer
 }
 
-/// Whether a host's library, as last read, has every episode a torrent carries.
+/// Whether a host's library, as last read, has every episode a torrent carries. A batch whose
+/// files were never told here may carry any, so it is not known to be there.
 fn is_scanned(t: &Torrent, library: &HostLibrary) -> bool {
-    let has = library
+    let theirs = library
         .snapshot
         .series
         .iter()
-        .find(|s| Some(s.id) == t.series_id)
-        .map_or_else(Vec::new, |s| episodes_of(&s.episodes));
-    carries(t).iter().all(|n| has.contains(n))
+        .find(|s| Some(s.id) == t.series_id);
+    let Some(t) = counted(t, theirs) else {
+        return true;
+    };
+    let carried = carries(&t);
+    if carried.is_empty() {
+        return !t.batch;
+    }
+    let has = theirs.map_or_else(Vec::new, |s| episodes_of(&s.episodes));
+    carried.iter().all(|n| has.contains(n))
 }
 
 /// Asks a host what its torrent client is doing, and says it in one `TargetTorrentsRead`
@@ -383,8 +456,9 @@ fn is_scanned(t: &Torrent, library: &HostLibrary) -> bool {
 /// for again, for the next time.
 pub fn torrents(host: &Arc<Host>, to: Target) -> Reply {
     let owner = host.clone();
+    let ask = host.libraries.asks.fetch_add(1, Ordering::SeqCst) + 1;
     host.services.handle.spawn(async move {
-        let now = torrents_there(&owner, &to).await;
+        let now = torrents_there(&owner, &to, ask).await;
         owner.services.bus.debug(
             Stage::Downloads,
             format!(
@@ -397,30 +471,30 @@ pub fn torrents(host: &Arc<Host>, to: Target) -> Reply {
     Reply::Ok
 }
 
-async fn torrents_there(host: &Arc<Host>, to: &Target) -> Option<TorrentsNow> {
-    let library = host
-        .libraries
-        .own(&to.id)
-        .map(|(library, _)| library)
-        .filter(|l| l.features.iter().any(|f| f == wire::FEATURE_TORRENTS));
-    let Some(library) = library else {
+async fn torrents_there(host: &Arc<Host>, to: &Target, ask: u64) -> Option<TorrentsNow> {
+    let Some((library, _)) = host.libraries.own(&to.id) else {
         libraries::look_again(host);
         return None;
     };
-    match libraries::post(host, library.index, &Call::ListTorrents, TORRENTS_FOR).await {
-        Ok(Reply::Torrents { now }) => {
-            keep_torrents(host, &library, now.clone());
-            let owner = host.clone();
-            tokio::task::spawn_blocking(move || named_here(&owner, &library, now))
-                .await
-                .ok()
+    // One from before it could be asked says nothing of its downloads, and never will.
+    let answer = if library.features.iter().any(|f| f == wire::FEATURE_TORRENTS) {
+        match libraries::post(host, library.index, &Call::ListTorrents, TORRENTS_FOR).await {
+            Ok(Reply::Torrents { now }) => Some(now),
+            Ok(_) => None,
+            Err(e) => {
+                tracing::debug!("{}'s torrents not read: {e}", library.name);
+                None
+            }
         }
-        Ok(_) => None,
-        Err(e) => {
-            tracing::debug!("{}'s torrents not read: {e}", library.name);
-            None
-        }
-    }
+    } else {
+        libraries::look_again(host);
+        None
+    };
+    let now = keep_torrents(host, &library, ask, answer)?;
+    let owner = host.clone();
+    tokio::task::spawn_blocking(move || named_here(&owner, &library, now))
+        .await
+        .ok()
 }
 
 /// A host's torrents with its series under the ids of the cards they are here, and the
@@ -498,10 +572,15 @@ fn named(s: &wire::Series, anilist: Option<u64>, names: &[String]) -> bool {
         .any(|t| !t.is_empty() && names.iter().any(|n| title_key(n) == t))
 }
 
+/// Whether a host has episodes of a show's first season. One that says no season is of it.
+fn holds_the_first(all: &[wire::Episode]) -> bool {
+    all.iter().any(|e| e.season.unwrap_or(1) == 1)
+}
+
 /// The whole episodes a host has of a show, by number. Of a folder that holds several
 /// seasons, the first's, which is what the show's own numbers count.
 fn episodes_of(all: &[wire::Episode]) -> Vec<u32> {
-    let first = all.iter().any(|e| e.season.unwrap_or(1) == 1);
+    let first = holds_the_first(all);
     let mut out: Vec<u32> = all
         .iter()
         .filter(|e| !first || e.season.unwrap_or(1) == 1)
@@ -905,38 +984,200 @@ mod tests {
         );
     }
 
+    /// A torrent that carries nothing known until a test says what.
+    fn torrent(name: &str, progress: f64) -> Torrent {
+        serde_json::from_value(serde_json::json!({
+            "hash": name, "name": name, "state": "", "progress": progress, "size": 1,
+            "dlspeed": 0, "upspeed": 0, "eta": 0, "num_seeds": 0, "num_leechs": 0,
+            "ratio": 0.0, "save_path": "C:\\Anime\\Moon Garden\\", "content_path": "",
+            "added_on": 0, "completion_on": -1, "tags": "", "category": "",
+        }))
+        .unwrap()
+    }
+
+    fn single(name: &str, episode: u32, progress: f64) -> Torrent {
+        Torrent {
+            episode: Some(f64::from(episode)),
+            ..torrent(name, progress)
+        }
+    }
+
+    fn batch(name: &str, files: &[(&str, u32)]) -> Torrent {
+        let file = |&(name, episode): &(&str, u32)| TorrentFile {
+            name: name.into(),
+            size: 1,
+            progress: 0.5,
+            priority: 1,
+            episode: Some(f64::from(episode)),
+        };
+        Torrent {
+            batch: true,
+            files: files.iter().map(file).collect(),
+            ..torrent(name, 0.5)
+        }
+    }
+
+    fn now(torrents: Vec<Torrent>) -> TorrentsNow {
+        TorrentsNow {
+            torrents,
+            ..TorrentsNow::default()
+        }
+    }
+
+    /// A series the host holds, with the season and number of each episode.
+    fn series(id: u64, title: &str, episodes: &[(Option<u32>, u32)]) -> wire::Series {
+        wire::Series {
+            id,
+            title: title.into(),
+            episodes: episodes
+                .iter()
+                .map(|&(season, number)| wire::Episode {
+                    season,
+                    number: f64::from(number),
+                    ..wire::Episode::default()
+                })
+                .collect(),
+            ..wire::Series::default()
+        }
+    }
+
+    fn told(
+        now: &TorrentsNow,
+        library: &wire::Snapshot,
+        theirs: Option<&wire::Series>,
+        names: &[&str],
+    ) -> Vec<(u32, f64)> {
+        let names: Vec<String> = names.iter().map(|n| title_key(n)).collect();
+        downloading_of(now, library, theirs, &names)
+            .into_iter()
+            .map(|e| (e.number, e.progress))
+            .collect()
+    }
+
     #[test]
     fn an_episode_that_just_landed_counts_until_the_library_is_read_with_it() {
-        let torrent = |hash: &str, progress: f64, completion_on: i64| -> Torrent {
+        let landed = |episode, completion_on| Torrent {
+            completion_on,
+            ..single("x", episode, 1.0)
+        };
+        let now = now(vec![
+            landed(1, 100),
+            landed(2, 1000),
+            single("x", 3, 0.5),
+            single("x", 0, 0.5),
+        ]);
+        let at = |generated_at| wire::Snapshot {
+            generated_at,
+            ..wire::Snapshot::default()
+        };
+        let name = ["moon garden"];
+        assert_eq!(told(&now, &at(1010), None, &name), [(2, 1.0), (3, 0.5)]);
+        // Read well after it landed, the library itself says whether it is there.
+        assert_eq!(told(&now, &at(1100), None, &["Moon Garden"]), [(3, 0.5)]);
+        assert_eq!(told(&now, &at(1010), None, &["Quiet Harbor", ""]), []);
+    }
+
+    #[test]
+    fn another_show_of_the_same_name_brings_nothing() {
+        let mut now = now(vec![Torrent {
+            series_id: Some(5),
+            ..single("Moon Garden - 03", 3, 0.5)
+        }]);
+        now.shows = vec![
             serde_json::from_value(serde_json::json!({
-                "hash": hash, "name": hash, "state": "", "progress": progress, "size": 1,
-                "dlspeed": 0, "upspeed": 0, "eta": 0, "num_seeds": 0, "num_leechs": 0,
-                "ratio": 0.0, "save_path": "C:\\Anime\\Moon Garden\\", "content_path": "",
-                "added_on": 0, "completion_on": completion_on, "tags": "", "category": "",
-                "episode": hash.parse::<f64>().ok(),
+                "series_id": 5, "kind": "Show", "title": "Moon Garden", "path": "/a/Moon Garden",
+                "poster": null, "status": null, "episodes_on_disk": 1, "total_episodes": null,
+                "total_is_estimate": false, "next_airing": null, "complete": false, "missing": [],
             }))
-            .unwrap()
+            .unwrap(),
+        ];
+        // It was in the library when that was read, and was not this show then (its id says
+        // so); since then it can only be a new one.
+        let holds = wire::Snapshot {
+            series: vec![series(5, "Moon Garden", &[(None, 1)])],
+            ..wire::Snapshot::default()
         };
-        let now = TorrentsNow {
-            torrents: vec![
-                torrent("1", 1.0, 100),
-                torrent("2", 1.0, 1000),
-                torrent("3", 0.5, -1),
-                torrent("0", 0.5, -1),
-            ],
-            ..TorrentsNow::default()
-        };
-        let told = |theirs, names: &[&str], read| -> Vec<(u32, f64)> {
-            let names: Vec<String> = names.iter().map(|n| title_key(n)).collect();
-            downloading_of(&now, theirs, &names, read)
+        assert_eq!(told(&now, &holds, None, &["Moon Garden"]), []);
+        let lacks = wire::Snapshot::default();
+        assert_eq!(told(&now, &lacks, None, &["Moon Garden"]), [(3, 0.5)]);
+    }
+
+    #[test]
+    fn a_later_season_in_the_same_folder_is_not_the_first_ones_episodes() {
+        let of = |theirs: &wire::Series, torrents: Vec<Torrent>| -> Vec<u32> {
+            let torrents = torrents
                 .into_iter()
-                .map(|e| (e.number, e.progress))
+                .map(|t| Torrent {
+                    series_id: Some(theirs.id),
+                    ..t
+                })
+                .collect();
+            let library = wire::Snapshot::default();
+            told(&now(torrents), &library, Some(theirs), &[])
+                .into_iter()
+                .map(|(n, _)| n)
                 .collect()
         };
-        assert_eq!(told(None, &["moon garden"], 1010), [(2, 1.0), (3, 0.5)]);
-        // Read well after it landed, the library itself says whether it is there.
-        assert_eq!(told(None, &["Moon Garden"], 1100), [(3, 0.5)]);
-        assert_eq!(told(None, &["Quiet Harbor", ""], 1010), []);
+        let second = || single("[Group] Moon Garden S02E03", 3, 0.5);
+        let both = series(5, "Moon Garden", &[(None, 1), (Some(2), 1)]);
+        assert_eq!(
+            of(&both, vec![second(), single("Moon Garden - 04", 4, 0.5)]),
+            [4]
+        );
+        let pack = batch(
+            "Moon Garden S01+S02",
+            &[
+                ("Moon Garden/Season 1/05.mkv", 5),
+                ("Moon Garden/Season 2/06.mkv", 6),
+                ("Moon Garden S00E07.mkv", 7),
+            ],
+        );
+        assert_eq!(of(&both, vec![pack]), [5]);
+        // Numbered by season, or plainly the first by its AniList entry, before the folder
+        // has any of the second.
+        let first = || series(5, "Moon Garden", &[(None, 1)]);
+        let numbered = wire::Series {
+            tvmaze_id: Some(1),
+            ..first()
+        };
+        assert_eq!(of(&numbered, vec![second()]), []);
+        let entry = wire::Series {
+            anilist_id: Some(1),
+            total_episodes: Some(12),
+            ..first()
+        };
+        assert_eq!(of(&entry, vec![second()]), []);
+        // A sequel's own folder: its files say no season, and its releases may.
+        let sequel = wire::Series {
+            title: "Moon Garden 2nd Season".into(),
+            ..entry
+        };
+        assert_eq!(of(&sequel, vec![second()]), [3]);
+        assert_eq!(
+            of(&series(5, "Moon Garden", &[(Some(2), 1)]), vec![second()]),
+            [3]
+        );
+    }
+
+    #[test]
+    fn a_landed_batch_nothing_is_known_of_is_not_taken_for_scanned() {
+        let mut library = library("nA", "desk", true);
+        library.snapshot.series = vec![series(5, "Moon Garden", &[(None, 1)])];
+        let scanned = |t: Torrent| {
+            let t = Torrent {
+                series_id: Some(5),
+                ..t
+            };
+            is_scanned(&t, &library)
+        };
+        assert!(!scanned(Torrent {
+            batch: true,
+            ..torrent("Moon Garden [Batch]", 1.0)
+        }));
+        assert!(!scanned(single("Moon Garden - 02", 2, 1.0)));
+        assert!(scanned(single("Moon Garden - 01", 1, 1.0)));
+        // Nothing to look for in it: a film, or an extra.
+        assert!(scanned(torrent("Moon Garden", 1.0)));
     }
 
     #[test]

@@ -1602,15 +1602,19 @@ fn what_a_host_is_downloading_of_a_show_is_told_with_what_it_holds() {
     let (b_dir, b, b_c) = common::open_core_with_http(client.clone());
     shows(b_dir.path(), &b, &b_c, &["Moon Garden"]);
     with_client(&b);
-    a.read_host_libraries(vec![serve(&rt, &b)]);
+    let base = serve(&rt, &b);
+    a.read_host_libraries(vec![base.clone()]);
     let host = the_host(&a);
     type Told = (bool, Vec<u32>, Vec<(u32, f64)>);
+    // Whether the host has said what it is downloading, so a page knows to wait for it.
+    let said = std::cell::RefCell::new(false);
     let ask = |name: &str| -> Told {
         let Reply::TargetShow {
             read,
             series,
             episodes,
             downloading,
+            asked,
         } = a
             .call(Call::TargetHas {
                 to: aimed(&host),
@@ -1623,6 +1627,7 @@ fn what_a_host_is_downloading_of_a_show_is_told_with_what_it_holds() {
             panic!()
         };
         assert!(read);
+        assert_eq!(asked, *said.borrow());
         let downloading = downloading.iter().map(|e| (e.number, e.progress));
         (series.is_some(), episodes, downloading.collect())
     };
@@ -1674,7 +1679,9 @@ fn what_a_host_is_downloading_of_a_show_is_told_with_what_it_holds() {
             client.push_for("torrents/files", 200, *f);
         }
         client.push_for("transfer/info", 200, "{}");
-        progress(&a, &a_c, aimed(&host)).expect("the host answers")
+        let now = progress(&a, &a_c, aimed(&host)).expect("the host answers");
+        said.replace(true);
+        now
     };
     let inside = r#"[
         {"name": "[Group] Moon Garden - 03.mkv", "size": 1, "progress": 1, "priority": 1},
@@ -1700,4 +1707,98 @@ fn what_a_host_is_downloading_of_a_show_is_told_with_what_it_holds() {
         [(3, 1.0), (4, 1.0), (6, 0.25)],
         "what just landed is not a gap"
     );
+
+    // It went away and came back: what it was doing before is not what it does now.
+    a.read_host_libraries(vec!["http://127.0.0.1:1".into()]);
+    assert_eq!(progress(&a, &a_c, aimed(&host)), None);
+    a.read_host_libraries(vec![base]);
+    said.replace(false);
+    assert_eq!(ask("Moon Garden").2, []);
+}
+
+/// A slow answer to an older ask does not undo a newer one (#1829).
+#[test]
+fn the_newest_ask_of_a_hosts_torrents_stands() {
+    use anibeam_host_api as wire;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let hello = serde_json::json!({
+        "app": wire::APP, "api": wire::API_VERSION, "version": "0", "host": "desk", "now": 0,
+        "features": [wire::FEATURE_DOWNLOADS, wire::FEATURE_TORRENTS],
+    });
+    let snapshot = serde_json::json!({
+        "api": wire::API_VERSION, "host": "desk", "version": "0", "generated_at": 0, "series": [],
+    });
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = asks.clone();
+    let answer = move |_: String| {
+        let nth = seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        async move {
+            let progress = if nth == 0 {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                0.1
+            } else {
+                0.9
+            };
+            serde_json::json!({"Torrents": {"now": {"shows": [], "transfer": {
+                "dl_speed": 0, "up_speed": 0, "connection_status": "", "dht_nodes": 0,
+            }, "torrents": [{
+                "hash": "aa", "name": "Moon Garden - 03", "state": "downloading",
+                "progress": progress, "size": 1, "dlspeed": 0, "upspeed": 0, "eta": 0,
+                "num_seeds": 0, "num_leechs": 0, "ratio": 0.0, "save_path": "/x/Moon Garden",
+                "content_path": "", "added_on": 0, "completion_on": -1, "tags": "",
+                "category": "", "episode": 3.0,
+            }]}}})
+            .to_string()
+        }
+    };
+    let app = axum::Router::new()
+        .route(
+            wire::HELLO,
+            axum::routing::get(move || async move { hello.to_string() }),
+        )
+        .route(
+            wire::SNAPSHOT,
+            axum::routing::get(move || async move { snapshot.to_string() }),
+        )
+        .route(wire::CALL, axum::routing::post(answer));
+    let base = rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        format!("http://{at}")
+    });
+    let (_dir, a, a_c) = common::open_core();
+    a.read_host_libraries(vec![base]);
+    let to = aimed(&the_host(&a));
+    let ask = || a.call(Call::ListTargetTorrents { to: to.clone() }).unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    ask();
+    while asks.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(std::time::Instant::now() < until, "never asked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ask();
+    let told = || -> Vec<f64> {
+        let now = |e: Event| match e.body {
+            EventBody::TargetTorrentsRead { now, .. } => Some(now.unwrap().torrents[0].progress),
+            _ => None,
+        };
+        a_c.events().into_iter().filter_map(now).collect()
+    };
+    while told().len() < 2 {
+        assert!(std::time::Instant::now() < until, "{:?}", told());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(told(), [0.9, 0.9]);
+    let has = a.call(Call::TargetHas {
+        to: to.clone(),
+        series: None,
+        anilist: None,
+        names: vec!["Moon Garden".into()],
+    });
+    let Ok(Reply::TargetShow { downloading, .. }) = has else {
+        panic!("{has:?}")
+    };
+    assert_eq!(downloading.len(), 1);
+    assert_eq!(downloading[0].progress, 0.9);
 }

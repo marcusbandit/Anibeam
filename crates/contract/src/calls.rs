@@ -1411,12 +1411,14 @@ pub enum Reply {
     /// when `read` is false: the last read did not find the host, so what it has is not
     /// known. `downloading` is the episodes in its unfinished torrents, by the last
     /// `ListTargetTorrents` (#1829); one that has just landed stays in it at 1 until the
-    /// host's library is read with it. Empty before the first such read.
+    /// host's library is read with it. `asked` is false until such a call has ended since
+    /// the host was found: until then what it is downloading is not known.
     TargetShow {
         read: bool,
         series: Option<u64>,
         episodes: Vec<u32>,
         downloading: Vec<EpisodeDownload>,
+        asked: bool,
     },
     /// `ListTorrents` answered to another of the owner's devices, which hears no events.
     Torrents {

@@ -295,7 +295,7 @@ pub fn search_names(queries: Vec<String>) -> Vec<String> {
 /// release carries every word of one of its names. A later season known by its arc's
 /// name ("Yuukaku-hen", "Ultra Romantic") keeps its releases, which carry that name and
 /// say "Season 3" besides.
-fn another_season(show: &Show, title: &str, theirs: u32, in_words: bool) -> bool {
+pub fn another_season(show: &Show, title: &str, theirs: u32, in_words: bool) -> bool {
     if let Some(ours) = stated_season(show) {
         return in_words && theirs != ours;
     }
