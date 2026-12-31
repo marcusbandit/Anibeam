@@ -2351,6 +2351,7 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam nie mógł odczytać subskrypcji. Spróbuj za chwilę.
 downloads-removing-to-go = Usuwanie, zostało { $count }
+downloads-removals-stopped = Nie usunięto też kolejnych: { $count }.
 downloads-unsubscribe-all = Anuluj wszystkie ({ $count })
 downloads-unsubscribe = Anuluj subskrypcję
 downloads-no-rules = Brak subskrypcji

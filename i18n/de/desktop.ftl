@@ -2033,6 +2033,11 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam konnte deine Abos nicht lesen. Versuch es gleich nochmal.
 downloads-removing-to-go = Entferne, noch { $count }
+downloads-removals-stopped =
+    { $count ->
+        [one] { $count } weiterer Eintrag wurde nicht entfernt.
+       *[other] { $count } weitere Einträge wurden nicht entfernt.
+    }
 downloads-unsubscribe-all = Alle { $count } Abos beenden
 downloads-unsubscribe = Abo beenden
 downloads-no-rules = Keine Abos

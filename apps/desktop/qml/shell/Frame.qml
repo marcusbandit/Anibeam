@@ -135,7 +135,8 @@ FocusScope {
     // and its clocks stand still, and `returned(changed)` tells it that it is back, a moment
     // after it is on screen, with whether anything in the core has moved since it was left.
     // A page with no `returned` is kept only while nothing has moved, and one whose `keep` is
-    // false when it is left (a sheet open, a job of its own running) goes at once.
+    // false when it is left (a sheet open, a job of its own running) goes at once. One that is
+    // `underway` stays until it is done, whatever is opened.
     //
     // Which kept page answers a navigation goes by what was asked for. Back, Forward and the
     // rail want the page as it was left. Anything opened with props of its own (a search, a
@@ -170,7 +171,7 @@ FocusScope {
         if (nav.asLeft || !Object.keys(to.props).length || byId.indexOf(to.page) >= 0)
             kept = page.slots.find(function(s) { return s !== old && s.key === key && s.item && (s.item.returned || s.generation === Door.generation()) }) || null
         // The same page asked for again, or a rail page with other props: built anew
-        page.slots.filter(function(s) { return s !== kept && (s.key === key || (s.page === to.page && byId.indexOf(to.page) < 0)) }).forEach(page.drop)
+        page.slots.filter(function(s) { return s !== kept && (s.key === key || (s.page === to.page && byId.indexOf(to.page) < 0)) && !(s.item && s.item.underway === true) }).forEach(page.drop)
         if (old && page.slots.indexOf(old) >= 0) page.leave(old, kept)
         if (kept) page.enter(kept)
         else page.build(to, key)
@@ -1092,6 +1093,7 @@ FocusScope {
                 height: theme.controlHeight
                 Label {
                     id: toastText
+                    objectName: "toast-text"
                     anchors.verticalCenter: parent.verticalCenter
                     leftPadding: theme.space(2)
                     width: Math.min(implicitWidth, toastBox.parent.width - theme.space(toastBox.detail !== "" ? 60 : 40))

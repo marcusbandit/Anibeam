@@ -2304,6 +2304,7 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam не смог прочитать подписки. Попробуйте ещё раз через минуту.
 downloads-removing-to-go = Удаление, осталось { $count }
+downloads-removals-stopped = Ещё не удалено: { $count }.
 downloads-unsubscribe-all = Отписаться от всех { $count }
 downloads-unsubscribe = Отписаться
 downloads-no-rules = Подписок нет

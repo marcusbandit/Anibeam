@@ -533,7 +533,7 @@ Item {
         return libs[2].concat(anis[2], libs[1].slice(0, 5), anis[1].slice(0, 5))
     }
     readonly property var suggestKeys: ["search"].concat(suggestRows.map(function(r) { return r.key }), magnetOk ? ["film"] : [])
-    // The row Return takes for a magnet nobody has stepped from: the show of its exact name,
+    // The row Return takes for a magnet nobody has stepped from: the series of its exact name,
     // or Film once AniList has answered and the name is no show's. 0 is none: a name that only
     // overlaps, and Film while AniList cannot be reached or found a library show by the name,
     // are a person's to pick
@@ -543,8 +543,7 @@ Item {
             var r = suggestRows[i]
             if (!r.exact) continue
             exact = true
-            if (magnetNumbered || (r.lib ? r.lib.kind !== "Movie" : String(r.ani.format).toUpperCase() !== "MOVIE")) return i + 1
-            break
+            if (r.lib ? r.lib.kind !== "Movie" : String(r.ani.format).toUpperCase() !== "MOVIE") return i + 1
         }
         if (!exact && suggestRows.some(function(r) { return r.near && r.lib.kind !== "Movie" })) return 0
         return magnetOk && !magnetNumbered && aniState === "done" ? film : 0
@@ -1533,8 +1532,9 @@ Item {
         ;["nofeed", "complete", "incomplete", "missing"].forEach(function(k) { by[k].items.sort(function(a, b) { return page.titleOf(a).localeCompare(page.titleOf(b)) }) })
         return defs.filter(function(d) { return d.items.length > 0 })
     }
-    // The core counts what is in the rule's folder; in one it shares, none is told to be its own
-    function ruleCount(r) { return page.ownKey(r) === "" ? 0 : r.torrent_count || 0 }
+    // The core counts what is in the rule's folder; with no show yet, only what the rule's page
+    // lists is its own
+    function ruleCount(r) { return r.show || !page.torrents.length ? r.torrent_count || 0 : page.torrentsForRule(r).length }
     // What a rule's card and row say
     function ruleLedger(r) {
         var s = r.show
@@ -1875,7 +1875,7 @@ Item {
     function askRemoveGroup(anchor, g) {
         var t = page.targetForGroup(g)
         // Still downloading: it is a cancel, as in the show view
-        if (page.groupState(g) === "downloading") {
+        if (page.groupState(g) === "downloading" && !g.torrents.every(page.finished)) {
             page.askCancel(anchor, g.torrents, {
                 title: t.title, heading: words.t("downloads-cancel-heading", { title: t.title }),
                 base: function(n) { return words.t("downloads-cancel-group-base", { count: n, client: page.clientName }) },
@@ -1913,8 +1913,8 @@ Item {
     // brings it back, so there it is ticked by hand. Those that have it all go out of the
     // client with the rest, their files left alone.
     function askCancel(anchor, list, ask) {
-        var whole = list.filter(function(t) { return (t.progress || 0) >= 1 })
-        var part = list.filter(function(t) { return (t.progress || 0) < 1 })
+        var whole = list.filter(page.finished)
+        var part = list.filter(function(t) { return !page.finished(t) })
         var base = ask.base(part.length)
         if (whole.length) base = words.t("downloads-cancel-many-finished", { base: base, count: whole.length, client: page.clientName })
         frame.askRemoval(anchor, {
@@ -1927,9 +1927,11 @@ Item {
             page.enqueue(page.targetsForTorrents(ask.title, whole), Object.assign({}, choice, { torrents: true, files: false }))
         })
     }
+    // Whether a torrent had it all. One checked again, or missing a file, reads as less
+    function finished(t) { return (t.progress || 0) >= 1 || t.state === "missingFiles" || t.state === "checkingUP" || (t.completion_on || 0) > 0 }
     function askCancelTorrent(anchor, torrent) {
         // One that has it all is taken out of the client, its files left alone
-        if ((torrent.progress || 0) >= 1) { page.askRemoveTorrent(anchor, torrent); return }
+        if (page.finished(torrent)) { page.askRemoveTorrent(anchor, torrent); return }
         page.askCancel(anchor, [torrent], {
             title: torrent.name, heading: words.t("downloads-cancel-torrent-heading"), base: function() { return torrent.name },
             wrote: words.t("downloads-files-so-far-it"), confirmText: words.t("downloads-cancel-download")
@@ -1937,7 +1939,7 @@ Item {
     }
     function askCancelTorrents(anchor, list) {
         if (list.length === 1) { page.askCancelTorrent(anchor, list[0]); return }
-        var stops = list.filter(function(t) { return (t.progress || 0) < 1 }).length
+        var stops = list.filter(function(t) { return !page.finished(t) }).length
         if (!stops) { page.askRemoveFinished(anchor, list); return }
         page.askCancel(anchor, list, {
             title: page.titleFor(list), heading: words.t("downloads-cancel-many-heading", { count: stops }),
@@ -2204,7 +2206,9 @@ Item {
             else if (page.keepDone(job)) frame.fail(error)
             else if (job === page.runningJob) {
                 // The run stops here, so nothing after it is removed; no retry on a guess
-                frame.fail(error)
+                var stopped = page.queue.length ? words.t("downloads-removals-stopped", { count: page.queue.length }) : ""
+                frame.fail(Object.assign({}, error, { plain: error.plain || frame.errorText(error), next: [stopped, error.next].filter(Boolean).join(" ") }),
+                           null, page.running ? page.running.target.title : "")
                 // A failure stops the run: what is left is not removed on a guess
                 page.queue.forEach(function(q) { page.mark(q.keys, false) })
                 page.queue = []
@@ -2259,14 +2263,16 @@ Item {
     // nothing on its way: a search, an open show or a running job goes with the page. A connect
     // may still run, and ends while the page is hidden. Removals waiting their turn keep it
     // wherever it was left, since they go one by one from here
+    readonly property bool underway: page.queued > 0
     readonly property bool keep: {
         function none(map) { return Object.keys(map).length === 0 }
-        return page.queued > 0 || page.home && page.query === "" && !startSheet.visible
+        return page.underway || page.home && page.query === "" && !startSheet.visible
             && page.checkJob < 0 && page.startJob < 0 && page.repairJob < 0
             && none(page.getJobs) && none(page.searchJobs) && none(page.keepJobs) && none(page.pending)
     }
     function returned(changed) {
         page.nowMs = Date.now()
+        frame.downloadSends.page = page
         if (frame.downloadsLens !== "") page.lens = frame.downloadsLens
         if (changed) page.reload()
         page.readTargets()

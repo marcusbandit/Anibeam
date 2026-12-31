@@ -1530,6 +1530,7 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam 无法读取你的订阅，请稍后再试。
 downloads-removing-to-go = 正在移除，还剩 { $count } 个
+downloads-removals-stopped = 另有 { $count } 个未移除。
 downloads-unsubscribe-all = 全部取消订阅 { $count } 个
 downloads-unsubscribe = 取消订阅
 downloads-no-rules = 没有订阅

@@ -2033,6 +2033,11 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam kon je abonnementen niet lezen. Probeer het zo opnieuw.
 downloads-removing-to-go = Weghalen, nog { $count }
+downloads-removals-stopped =
+    { $count ->
+        [one] { $count } andere is niet weggehaald.
+       *[other] { $count } andere zijn niet weggehaald.
+    }
 downloads-unsubscribe-all = Alle { $count } opzeggen
 downloads-unsubscribe = Opzeggen
 downloads-no-rules = Geen abonnementen
