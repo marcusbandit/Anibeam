@@ -756,7 +756,7 @@ impl Snapshot {
         self.watched_in(row, seasons.unwrap_or_default())
     }
 
-    fn counted_seasons(&self, row: &SeriesRow) -> BTreeSet<u32> {
+    pub(crate) fn counted_seasons(&self, row: &SeriesRow) -> BTreeSet<u32> {
         let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
         let format = row.media.as_ref().and_then(|m| m.format.as_deref());
         counted_seasons(episodes.map(|f| (season_of(f), f.number)), format)

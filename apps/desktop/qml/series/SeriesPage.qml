@@ -479,14 +479,18 @@ Item {
     // other is kept on this device, and the entry's count is no way back for it (#2165)
     function onTheEntry(season) {
         var counted = countedSeasons()
-        return counted.length === 0 || counted.indexOf(season) >= 0 || (season > 0 && season < counted[0])
+        if (season === 0) return counted.length === 0 && ["SPECIAL", "OVA"].indexOf(card.format) >= 0
+        return counted.length === 0 || counted.indexOf(season) >= 0 || season < counted[0]
     }
+    // The season a mark on a row goes with: a row with no file may carry a number of the list
+    // entry's under the newest season's name
+    function markSeason(ep) { return ep.counts_in ?? ep.season ?? 1 }
     function marker(ep) {
         var watched = !!ep.watched
         var target = watched ? Math.max(0, Math.floor(ep.number) - 1) : Math.floor(ep.number)
         var before = card.watched !== null && card.watched !== undefined ? card.watched : -1
         optimisticProgress = target
-        var id = props.id, season = ep.season ?? 1
+        var id = props.id, season = markSeason(ep)
         optimisticSeasons = seasonsMarked(season, before >= 0)
         // An absent episode has no file; its integral number reads the target on its own
         optimisticFile = ep.file !== undefined ? ep.file : -1
@@ -502,7 +506,7 @@ Item {
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
         if (ep.file !== undefined && ep.file === optimisticFile) return optimisticWatched
-        if (optimisticSeasons.indexOf(ep.season ?? 1) < 0) return !!ep.watched
+        if (optimisticSeasons.indexOf(markSeason(ep)) < 0) return !!ep.watched
         return ep.number <= optimisticProgress
     }
 
@@ -513,7 +517,7 @@ Item {
     readonly property var episodeRows: {
         if (!detail) return []
         var absent = (detail.absent || []).map(function(a) {
-            return { number: a.number, season: a.season, code: a.code, title: a.title, air_date: a.air_date, cube: a.cube, absent: true, watched: false, next_up: false,
+            return { number: a.number, season: a.season, counts_in: a.counts_in, code: a.code, title: a.title, air_date: a.air_date, cube: a.cube, absent: true, watched: false, next_up: false,
                      still: a.still || null, synopsis: a.synopsis || "" }
         })
         var ahead = (detail.upcoming || []).map(function(u) {

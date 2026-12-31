@@ -1304,32 +1304,94 @@ fn a_folder_that_starts_at_season_2_counts_season_2() {
     }
 }
 
-/// While the list has season 1 on a rewatch, a tick in season 2 counts for
-/// now and leaves what an earlier watch finished.
+/// A list's rewatch is of the season its entry holds. A later season keeps what
+/// was finished of it, takes ticks as always, and the list's next change
+/// hides none of them.
 #[test]
-fn a_tick_in_a_later_season_during_a_rewatch_keeps_the_first_watch() {
+fn a_lists_rewatch_leaves_a_later_season_alone() {
     let http = FakeHttp::new();
     let (_dir, core, _c) = common::open_core_with_http(http.clone());
     let (series, _) = seasons(&core, &[1, 2], 2, "repeating");
     let long_ago = anibeam_core::time::now_secs() - 90 * 86_400;
-    for key in ["S02E01", "S02E02", "S02E03"] {
+    for key in ["S01E05", "S02E01", "S02E02", "S02E03"] {
         fixtures::insert_completed(&core, series, key, long_ago);
     }
-    assert_eq!(watched(&core, series), of(1, 2));
+    assert_eq!(watched(&core, series), [of(1, 2), of(2, 3)].concat());
 
-    core.call(tick(series, 2, Some(2))).unwrap();
-    assert_eq!(watched(&core, series), [of(1, 2), of(2, 2)].concat());
-    core.call(tick(series, 1, Some(2))).unwrap();
-    assert_eq!(watched(&core, series), [of(1, 2), of(2, 1)].concat());
-    let third = core.store().read(|c| {
+    for progress in [4, 3, 5] {
+        core.call(tick(series, progress, Some(2))).unwrap();
+        let seen = [of(1, 2), of(2, progress)].concat();
+        assert_eq!(watched(&core, series), seen);
+    }
+    let first = core.store().read(|c| {
         Ok(c.query_row(
             "SELECT at FROM completed WHERE episode_key = 'S02E03'",
             [],
             |r| r.get::<_, i64>(0),
         )?)
     });
-    assert_eq!(third.unwrap(), long_ago);
+    assert_eq!(first.unwrap(), long_ago);
+
+    // The entry changes after those ticks
+    age_entry(&core, "anilist", 1, -60 * 86_400);
+    assert_eq!(watched(&core, series), [of(1, 2), of(2, 5)].concat());
     assert!(http.requests().is_empty());
+}
+
+/// An episode of season 1 with no file here is listed under the newest
+/// season's name, and its tick still reaches the list.
+#[test]
+fn a_tick_on_an_episode_not_here_reaches_the_list() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = seasons(&core, &[1, 2], 10, "watching");
+    core.store()
+        .write(|c| {
+            c.execute(
+                "DELETE FROM files WHERE number > 10 OR (season = 2 AND number > 5)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    let absent = detail.absent.iter();
+    let rows: Vec<_> = absent.map(|a| (a.number, a.season, a.counts_in)).collect();
+    assert_eq!(rows, [(11, Some(2), Some(1)), (12, Some(2), Some(1))]);
+
+    entry(&http, 10, "CURRENT", 0);
+    saved(&http);
+    common::wait_job(&c, started(&core, tick(series, 11, rows[0].2)));
+    assert_eq!(sent(&http), [11]);
+}
+
+/// A folder of nothing but specials is counted by a special's own entry, and
+/// by no other.
+#[test]
+fn specials_alone_count_for_their_own_entry_only() {
+    for (format, counts) in [("TV", false), ("OVA", true)] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let (series, _) = seasons(&core, &[0], 0, "watching");
+        core.store()
+            .write(move |c| {
+                c.execute("UPDATE anilist_media SET format = ?1", [format])?;
+                Ok(())
+            })
+            .unwrap();
+        if counts {
+            entry(&http, 0, "CURRENT", 0);
+            saved(&http);
+            common::wait_job(&c, started(&core, tick(series, 1, Some(0))));
+            assert_eq!(sent(&http), [1]);
+        } else {
+            assert_eq!(core.call(tick(series, 1, Some(0))).unwrap(), Reply::Ok);
+            assert!(http.requests().is_empty());
+        }
+        assert_eq!(watched(&core, series), [(0, 1)]);
+    }
 }
 
 /// The player's button on a later season finishes that one episode here, with

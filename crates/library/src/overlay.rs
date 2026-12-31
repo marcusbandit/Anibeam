@@ -1021,6 +1021,7 @@ mod tests {
         detail.absent = vec![AbsentEpisode {
             number: 2,
             season: None,
+            counts_in: None,
             code: "EP 2".into(),
             title: None,
             air_date: None,

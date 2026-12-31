@@ -1100,6 +1100,10 @@ impl Core {
                 {
                     return Ok(Reply::Ok);
                 }
+                // Finished on this device alone, no list carries it to them (#2165)
+                if let (Ok(None), Some(season)) = (&marked, season) {
+                    crate::host::libraries::finished_by_hand(&self.host, series, season, episode);
+                }
                 marked.map(started_or_ok)
             }
             Call::SetProgress {

@@ -14,6 +14,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
 
 use crate::cards::aired_and_scheduled;
+use crate::classifier::parse_episode_key;
 use crate::schedule::{self, NoteRow};
 use crate::sidecar::sidecars_of;
 use anibeam_contract::*;
@@ -1124,15 +1125,25 @@ impl Snapshot {
     }
 
     /// The keys of the episodes finished here. On a rewatch only the ones
-    /// it has got to: what an earlier watch finished is to be seen again.
+    /// it has got to: what an earlier watch finished is to be seen again. A
+    /// tracker's rewatch is of the seasons its entry holds, so a finish in any
+    /// other season stands (#2165).
     pub(crate) fn done_keys(&self, row: &SeriesRow) -> HashSet<&str> {
         let rerun = self.rerun(row);
+        let held = rerun
+            .and(self.tracker(row))
+            .map(|_| self.counted_seasons(row));
+        let apart = |key: &str| {
+            let season = parse_episode_key(key).map(|(season, _)| season);
+            held.as_ref()
+                .is_some_and(|held| season.is_some_and(|s| !held.contains(&s)))
+        };
         let mut done: HashSet<&str> = self
             .completed
             .get(&row.id)
             .into_iter()
             .flatten()
-            .filter(|(_, at)| rerun.is_none_or(|r| *at > r.since))
+            .filter(|(key, at)| rerun.is_none_or(|r| *at > r.since) || apart(key))
             .map(|(key, _)| key.as_str())
             .collect();
         if let Some(r) = rerun.filter(|_| self.tracker(row).is_none()) {

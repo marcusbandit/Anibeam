@@ -362,6 +362,9 @@ impl Snapshot {
         let season = self
             .card_season(row)
             .or_else(|| episodes.last().and_then(|f| f.season));
+        let counted = self.counted_seasons(row);
+        let apart = !row.seasoned() && !counted.contains(&season.unwrap_or(1));
+        let counts_in = counted.first().copied().filter(|_| apart);
         let airing = self.airing_of(row);
         // Every aired episode with no file here, a watched one included: watched elsewhere is
         // still not on this device (#156). Its cube stays watched, so it reads as tracked.
@@ -379,6 +382,7 @@ impl Snapshot {
                 AbsentEpisode {
                     number,
                     season,
+                    counts_in,
                     code: labels::episode_code(season, f64::from(number)),
                     title: detail
                         .and_then(|d| d.title.clone())

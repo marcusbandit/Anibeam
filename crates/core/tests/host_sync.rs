@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use anibeam_core::host::kept::{self, Kept};
 use anibeam_core::host::reach::{Computer, Reach};
+use anibeam_core::net::{Body, FakeHttp};
 use anibeam_core::*;
 use anibeam_host_api as wire;
 use axum::extract::connect_info::MockConnectInfo;
@@ -501,4 +502,57 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
     let sent = marks(&stand.posted());
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].contains("once="), "{sent:?}");
+}
+
+/// The player's button on a later season writes no list, so the computer hears of it from this
+/// device, a tracker connected here or not (#2165).
+#[test]
+fn the_button_on_a_later_season_reaches_the_computer_with_a_tracker_connected() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let http = FakeHttp::new();
+    let (a_dir, a, a_c) = common::open_core_with_http(http.clone());
+    let (b_dir, b, b_c) = common::open_core();
+    for (dir, core, c) in [(&b_dir, &b, &b_c), (&a_dir, &a, &a_c)] {
+        let folder = dir.path().join("lib").join("Lumo Vante");
+        std::fs::create_dir_all(&folder).unwrap();
+        for n in 1..=3 {
+            std::fs::write(folder.join(format!("Lumo Vante S02E{n:02}.mkv")), b"x").unwrap();
+        }
+        show(dir.path(), core, c, &["Lumo Vante"]);
+        fixtures::media(4242, "Lumo Vante").episodes(3).insert(core);
+        fixtures::match_series(core, id_of(core, "Lumo Vante"), Some(4242), None);
+    }
+    let (theirs, mine) = (id_of(&b, "Lumo Vante"), id_of(&a, "Lumo Vante"));
+    fixtures::connect_tracker(&a, Tracker::Anilist, 42, "atok");
+    let address = serve(&rt, &b);
+    let stand = Stand::new(&rt);
+    a.set_tailscale_status(Some(ALONE.to_vec()));
+    a.set_host_reach(stand.clone());
+    a.set_host_libraries(true);
+    a.set_host_computers(vec![Computer {
+        address: address.clone(),
+        key: "ab12".into(),
+    }]);
+    read(&a, &a_c);
+
+    let marked = a.call(Call::MarkEpisode {
+        series: mine,
+        episode: 2.0,
+        season: Some(2),
+    });
+    assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
+    let seen = || {
+        let Reply::SeriesDetail { detail } = b.call(Call::GetSeries { series: theirs }).unwrap()
+        else {
+            panic!()
+        };
+        let watched = detail.episodes.iter().filter(|e| e.watched);
+        watched.map(|e| (e.season, e.number)).collect::<Vec<_>>()
+    };
+    until(Duration::from_secs(10), || seen() == [(Some(2), 2.0)])
+        .expect("the finish never reached the computer");
+    let wrote = http.requests().into_iter().any(
+        |r| matches!(&r.body, Some(Body::Json(v)) if v.to_string().contains("SaveMediaListEntry")),
+    );
+    assert!(!wrote);
 }

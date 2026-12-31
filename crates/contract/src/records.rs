@@ -444,6 +444,10 @@ pub struct EpisodeVersion {
 pub struct AbsentEpisode {
     pub number: u32,
     pub season: Option<u32>,
+    /// The season a mark on it goes with, where that is not `season`: the number
+    /// is the list entry's, which holds another one (#2165).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts_in: Option<u32>,
     pub code: String,
     pub title: Option<String>,
     pub air_date: Option<SystemTime>,

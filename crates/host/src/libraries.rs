@@ -928,6 +928,22 @@ pub fn listen(host: &Arc<Host>) {
         .subscribe(Arc::new(Finishes(Arc::downgrade(host))));
 }
 
+/// An episode the player's button finished on this device alone, written back like one played
+/// to its end (#2165): the computer finishes its own file of it and writes no tracker.
+pub fn finished_by_hand(host: &Arc<Host>, series: u64, season: u32, episode: f64) {
+    let file = host.services.store.read(|c| {
+        Ok(c.query_row(
+            "SELECT id FROM files WHERE series_id = ?1 AND kind = 'episode'
+               AND COALESCE(season, 1) = ?2 AND number = ?3 LIMIT 1",
+            rusqlite::params![series as i64, season, episode],
+            |r| r.get::<_, i64>(0),
+        )?)
+    });
+    if let Ok(file) = file {
+        finished_here(host, file as u64);
+    }
+}
+
 /// This device's own `file` finished, written back to each of the owner's named computers
 /// that holds the same show: that computer finishes its own file of the episode. One that is
 /// away gets it through the queue once it answers again.

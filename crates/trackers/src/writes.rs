@@ -638,7 +638,6 @@ pub fn set_progress_as(
             series,
             progress,
             season.unwrap_or(1),
-            None,
         )?;
         if counts(trackers, series, season.unwrap_or(1))? {
             owed::keep_for_sign_in(trackers, &target, progress, true);
@@ -648,18 +647,7 @@ pub fn set_progress_as(
     if let Some(season) = season
         && !counts(trackers, series, season)?
     {
-        let rewatch = trackers
-            .services
-            .store
-            .read(|c| rewatch_since(c, &target))?;
-        mark_here(
-            &trackers.services,
-            profile,
-            series,
-            progress,
-            season,
-            rewatch,
-        )?;
+        mark_here(&trackers.services, profile, series, progress, season)?;
         return Ok(None);
     }
     owed::keep_for_sign_in(trackers, &target, progress, true);
@@ -672,36 +660,17 @@ pub fn set_progress_as(
     .map(Some)
 }
 
-/// When the list entry last changed, for a show a tracker has on Rewatching:
-/// only an episode finished after that reads as watched again. None for any
-/// other show.
-fn rewatch_since(conn: &Connection, target: &Targets) -> Result<Option<i64>, CoreError> {
-    let main = prefs::load_main_tracker(conn)?;
-    for t in [main, other(main)] {
-        let Some(id) = target.id_for(t) else { continue };
-        if let Some(entry) = cache::cached(conn, target.profile, t, id)? {
-            let again = entry.status == Some(ListStatus::Repeating);
-            return Ok(again.then(|| entry.updated_at.unwrap_or(i64::MAX)));
-        }
-    }
-    Ok(None)
-}
-
 /// The local half of `set_progress`, within one season (a file naming none
 /// is season 1's): every episode file from 1 up to `progress` is completed,
 /// every one past it is not, and the card is pushed so the page redraws. A
 /// half episode goes with the whole one before it, so 12.5 is watched with
 /// 12, the way a tracker's count reads it. An episode 0 is never touched.
-/// On a tracker's rewatch (`rewatch`, from [`rewatch_since`]) an episode
-/// finished before it is finished again now, and only what this rewatch
-/// finished is taken back.
 fn mark_here(
     services: &Services,
     profile: u64,
     series: u64,
     progress: u32,
     season: u32,
-    rewatch: Option<i64>,
 ) -> Result<(), CoreError> {
     let now = time::now_secs();
     let past = f64::from(progress) + 1.0;
@@ -725,9 +694,8 @@ fn mark_here(
              SELECT DISTINCT ?5, series_id, episode_key, ?3 FROM files
              WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?4
                AND number >= 1 AND number < ?2
-             ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at
-             WHERE completed.at <= ?6",
-            params![series as i64, past, now, season, who, rewatch],
+             ON CONFLICT(profile_id, series_id, episode_key) DO NOTHING",
+            params![series as i64, past, now, season, who],
         )?;
         // The episodes past the count: this computer's files, and a finish pulled
         // from another computer under a number no file here has (#651).
@@ -760,13 +728,9 @@ fn mark_here(
             // no finish here has nothing to take back, so a count raised past what
             // another computer watched never unwatches it there.
             let gone = tx.execute(
-                "DELETE FROM completed WHERE profile_id = ?3 AND series_id = ?1 AND episode_key = ?2
-                   AND (?4 IS NULL OR at > ?4)",
-                params![series as i64, key, who, rewatch],
+                "DELETE FROM completed WHERE profile_id = ?3 AND series_id = ?1 AND episode_key = ?2",
+                params![series as i64, key, who],
             )?;
-            if gone == 0 && rewatch.is_some() {
-                continue;
-            }
             if gone > 0 {
                 tx.execute(
                     "INSERT INTO history_removed (profile_id, series_id, episode_key, at)
