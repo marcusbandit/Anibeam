@@ -126,7 +126,7 @@ pub fn escaped(words: &str) -> String {
 
 /// `escaped` undone, for showing: the words as they were typed. Anything else a rule holds
 /// stays as it is.
-pub fn unescaped(filter: &str) -> String {
+fn unescaped(filter: &str) -> String {
     let mut out = String::with_capacity(filter.len());
     let mut rest = filter;
     while let Some(c) = rest.chars().next() {
@@ -138,6 +138,16 @@ pub fn unescaped(filter: &str) -> String {
         rest = &rest[len..];
     }
     out
+}
+
+/// What a rule leaves out, for showing. A rule read as regular expressions has no escape of
+/// ours to take off: `v2[?]` means that there.
+pub fn excluded(def: &Value) -> String {
+    let filter = def["mustNotContain"].as_str().unwrap_or("");
+    if def["useRegex"].as_bool() == Some(true) {
+        return filter.to_string();
+    }
+    unescaped(filter)
 }
 
 /// A rule written before #1341, its bracketed exclusions escaped: None when it has none, or
@@ -448,6 +458,11 @@ mod tests {
             assert_eq!(unescaped(&escaped(typed)), typed);
         }
         assert_eq!(unescaped("[0-9]"), "[0-9]");
+        let shown = |regex: bool| excluded(&json!({"mustNotContain": "v2[?]", "useRegex": regex}));
+        assert_eq!(
+            (shown(false).as_str(), shown(true).as_str()),
+            ("v2?", "v2[?]")
+        );
 
         let def = json!({"mustContain": "", "mustNotContain": "HEVC|[jp]", "affectedFeeds": []});
         let terms = local_terms("Show S03 -[JP]", "Show S03");

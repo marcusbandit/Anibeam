@@ -17,6 +17,8 @@ use crate::Downloads;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::settings::{self as kv, EXCLUSIONS_OWED};
+use anibeam_releases::Endpoint;
+use anibeam_releases::kinds::FILTERED_RSS;
 use anibeam_releases::native::Native;
 use anibeam_releases::stats;
 
@@ -448,10 +450,10 @@ async fn listed(
 /// rule from ever taking a release. `rules` is what the client holds. Only a rule on a feed
 /// of an installed source is changed: in one made by hand, `[0-9]` may be meant.
 ///
-/// The first look at a client settles which rules are old. Those it cannot place while some
-/// source lacks its credentials are kept by name and tried again; every other rule is left
-/// alone from then on, so a set written later stays. A core on a copy of the library leaves
-/// the real client's rules as they are.
+/// The first look at a client settles which rules are old. Those on no known source's feed,
+/// one not installed yet or without its credentials among them, are kept by name and tried
+/// again; every other rule is left alone from then on, so a set written later stays. A core
+/// on a copy of the library leaves the real client's rules as they are.
 async fn mend_old_rules(
     downloads: &Downloads,
     qbt: &QbtClient,
@@ -461,10 +463,13 @@ async fn mend_old_rules(
         return Ok(());
     }
     let services = &downloads.services;
+    // However its address is written, `localhost` or `127.0.0.1`, it is one client. Not the
+    // saved client's id: that one can be pointed at another server, whose rules are its own.
+    let client = settings::address_key(qbt.address());
     let owed: BTreeMap<String, Vec<String>> = services
         .store
         .read(|c| kv::get_or_default(c, EXCLUSIONS_OWED))?;
-    let owed = owed.get(qbt.address());
+    let owed = owed.get(&client);
     if owed.is_some_and(Vec::is_empty) {
         return Ok(());
     }
@@ -479,37 +484,53 @@ async fn mend_old_rules(
         .collect();
     // Before any rule is written, so a run cut short still knows which were old
     if owed != Some(&old) {
-        keep_owed(services, qbt.address(), old.clone())?;
+        keep_owed(services, &client, old.clone())?;
     }
     if old.is_empty() {
         return Ok(());
     }
     let owner = services.clone();
-    let (sources, every) =
-        blocking(move || anibeam_releases::repos::fillers_and_every(&owner)).await?;
+    let sources: Vec<Endpoint> = blocking(move || anibeam_releases::repos::fillers(&owner))
+        .await?
+        .into_iter()
+        .map(|r| r.endpoint)
+        .collect();
+    if old
+        .iter()
+        .all(|name| excluded_by_us(&sources, &first_feed(&rules[name.as_str()])).is_none())
+    {
+        return Ok(());
+    }
     let _one = downloads.rules.lock().await;
     // Read again under the lock: a subscribe or a removal may have come between
     let now = qbt.rules().await?;
     let mut unplaced = Vec::new();
-    for name in &old {
+    for name in old {
         let Some(def) = now.get(name.as_str()) else {
             continue;
         };
         let Some(mended) = rewire::mended(def) else {
             continue;
         };
-        let feed = first_feed(def);
-        if sources.iter().any(|s| s.endpoint.made_feed(&feed)) {
-            qbt.set_rule(name, &mended).await?;
-            tracing::info!("escaped the exclusions of the subscription {name}");
-        } else if !every {
-            unplaced.push(name.clone());
+        match excluded_by_us(&sources, &first_feed(def)) {
+            Some(true) => {
+                qbt.set_rule(&name, &mended).await?;
+                tracing::info!("escaped the exclusions of the subscription {name}");
+            }
+            Some(false) => {}
+            None => unplaced.push(name),
         }
     }
-    if unplaced == old {
-        return Ok(());
-    }
-    keep_owed(services, qbt.address(), unplaced)
+    keep_owed(services, &client, unplaced)
+}
+
+/// Whether the core writes the exclusions of a subscription on `feed` into its rule: not on
+/// a filtered-rss source, which takes them in its address, so any in the rule are someone's
+/// own. None when no source made the feed.
+fn excluded_by_us(sources: &[Endpoint], feed: &str) -> Option<bool> {
+    let mut made = sources.iter().filter(|s| s.made_feed(feed)).peekable();
+    made.peek()?;
+    Some(made.any(|s| s.kind != FILTERED_RSS))
 }
 
 /// Notes the old rules of `client` whose exclusions are still to be escaped.
@@ -886,6 +907,21 @@ mod tests {
             "magnet:?xt=urn:btih:abc&dn=a b"
         );
         assert_eq!(url_safe("https://x.org/é"), "https://x.org/%C3%A9");
+    }
+
+    /// A filtered-rss source takes `-word` in its address, so a rule on it holds only what
+    /// someone wrote there by hand (#1341).
+    #[test]
+    fn only_a_source_whose_exclusions_go_into_the_rule_has_them_mended() {
+        let sources = [
+            Endpoint::new("board", FILTERED_RSS, "https://board.example/?page=rss"),
+            Endpoint::new("feed", "rss", "https://feed.example/rss?q={query}"),
+        ];
+        let by_us = |feed: &str| excluded_by_us(&sources, feed);
+        assert_eq!(by_us("https://feed.example/rss?q=Show"), Some(true));
+        assert_eq!(by_us("https://board.example/?page=rss&q=Show"), Some(false));
+        assert_eq!(by_us("https://other.example/rss?q=Show"), None);
+        assert_eq!(excluded_by_us(&[], "https://feed.example/rss?q=Show"), None);
     }
 
     #[test]

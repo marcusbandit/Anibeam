@@ -31,8 +31,8 @@ pub const DOWNLOADS: &str = "downloads";
 /// placeholders (`repos::rekeep_old_rules`), so the rewrite runs once.
 pub const PHONE_RULES_REKEPT: &str = "phone_rules_rekept";
 /// The old subscriptions whose bracketed exclusions are still to be escaped, by name under
-/// their torrent client's address (`downloads::native`, #1341). An empty list is a client
-/// that is done, so the rewrite runs once on each.
+/// their torrent client's address, normalized (`downloads::native`, #1341). An empty list is
+/// a client that is done, so the rewrite runs once on each.
 pub const EXCLUSIONS_OWED: &str = "exclusions_owed";
 /// Where the core's own downloads engine saves (`downloads::paths`): the
 /// folder each show's own goes under, the films' folder and the tags. Absent

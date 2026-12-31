@@ -42,6 +42,21 @@ struct Rig {
 /// The core's engine on one endpoint added by hand, its torrent client at
 /// `torrent_url` with `save_base` as its default save folder.
 fn rig_at(torrent_url: &str, save_base: &str) -> Rig {
+    let r = rig_without_a_source(torrent_url, save_base);
+    add_feed(&r.core);
+    r
+}
+
+fn add_feed(core: &Core) {
+    core.call(Call::AddCustomEndpoint {
+        name: "feed".into(),
+        url: FEED.into(),
+        credentials: vec![],
+    })
+    .unwrap();
+}
+
+fn rig_without_a_source(torrent_url: &str, save_base: &str) -> Rig {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     let reply = core
@@ -51,12 +66,6 @@ fn rig_at(torrent_url: &str, save_base: &str) -> Rig {
         })
         .unwrap();
     assert_eq!(reply, Reply::Ok);
-    core.call(Call::AddCustomEndpoint {
-        name: "feed".into(),
-        url: FEED.into(),
-        credentials: vec![],
-    })
-    .unwrap();
     http.push_for("app/defaultSavePath", 200, save_base.to_string());
     Rig { dir, core, c, http }
 }
@@ -213,10 +222,10 @@ fn an_excluded_group_in_brackets_excludes_only_that_group() {
 
 /// Each `rss/setRule`: the rule and what it excludes.
 fn rules_set(http: &FakeHttp) -> Vec<(String, String)> {
-    qbt_calls(http)
+    http.requests()
         .iter()
-        .filter(|(path, _)| path == "rss/setRule")
-        .map(|(_, req)| {
+        .filter(|req| req.url.ends_with("/rss/setRule"))
+        .map(|req| {
             let def: Value = serde_json::from_str(&field(req, "ruleDef").unwrap()).unwrap();
             let not = def["mustNotContain"].as_str().unwrap().to_string();
             (field(req, "ruleName").unwrap(), not)
@@ -267,6 +276,32 @@ fn old_bracketed_exclusions_are_escaped_once() {
 
     read_rules(&r, 2, &rules("[0-9]v"), 1);
     assert_eq!(rules_set(&r.http), mended);
+
+    // The same client under another spelling of its address is no new one
+    r.core
+        .call(Call::SetDownloadSettings {
+            settings: settings("http://127.0.0.1:9090"),
+            torrent_password: None,
+        })
+        .unwrap();
+    read_rules(&r, 3, &rules("[0-9]v"), 2);
+    assert_eq!(rules_set(&r.http), mended);
+}
+
+/// Downloads opened beside an existing client before any source is added: its old rules
+/// belong to nobody yet, and are mended once their source is there.
+#[test]
+fn an_old_rule_waits_for_its_source_to_be_installed() {
+    let r = rig_without_a_source(QBT, SAVE_BASE);
+    let rules = json!({"Show": old_rule("https://feed.example/rss?q=Show", "[JP]")});
+    read_rules(&r, 1, &rules, 1);
+    assert_eq!(rules_set(&r.http), []);
+
+    add_feed(&r.core);
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 2, &rules, 2);
+    let mended = [("Show".to_string(), "[[]JP]".to_string())];
+    assert_eq!(rules_set(&r.http), mended);
 }
 
 /// While a source lacks its credentials its feed cannot be told from a stranger's, so its
@@ -298,7 +333,7 @@ fn an_old_rule_waits_for_its_sources_credentials_alone() {
     read_rules(&r, 1, &rules("[Group-raws]"), 2);
     assert_eq!(rules_set(&r.http), std::slice::from_ref(&show));
 
-    read_rules(&r, 2, &rules("[0-9]v"), 2);
+    read_rules(&r, 2, &rules("[0-9]v"), 1);
     assert_eq!(rules_set(&r.http), std::slice::from_ref(&show));
 
     r.core
