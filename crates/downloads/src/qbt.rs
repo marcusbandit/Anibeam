@@ -20,6 +20,8 @@ use anibeam_contract::*;
 use anibeam_foundation::sync::recover;
 use anibeam_net::{Body, FilePart, Http, HttpRequest, HttpResponse, Method};
 
+use crate::seeding::{Share, is_stopped};
+
 /// How `CoreError::Service` names this service.
 pub const SERVICE: &str = "qBittorrent";
 
@@ -33,6 +35,8 @@ pub struct QbtClient {
     /// Set once the server said the password is wrong, so no later call
     /// walks into the ban.
     rejected: Mutex<bool>,
+    /// Its major version, once read (`share`).
+    major: Mutex<Option<u32>>,
 }
 
 impl QbtClient {
@@ -49,12 +53,15 @@ impl QbtClient {
             http,
             sid: Mutex::new(None),
             rejected: Mutex::new(false),
+            major: Mutex::new(None),
         }
     }
 
     pub async fn version(&self) -> Result<String, CoreError> {
         let r = self.call("app/version", None).await?;
-        Ok(String::from_utf8_lossy(&r.body).trim().to_string())
+        let version = String::from_utf8_lossy(&r.body).trim().to_string();
+        *recover(&self.major) = Some(major_of(&version));
+        Ok(version)
     }
 
     pub async fn transfer(&self) -> Result<TransferRate, CoreError> {
@@ -96,7 +103,7 @@ impl QbtClient {
     /// it has no other way to find peers.
     pub async fn magnet(&self, hash: &str) -> Result<Option<String>, CoreError> {
         Ok(match self.held(hash).await? {
-            Held::Public(m) => Some(m),
+            Held::Public { magnet, .. } => Some(magnet),
             Held::Absent | Held::Private => None,
         })
     }
@@ -123,7 +130,10 @@ impl QbtClient {
         Ok(if private {
             Held::Private
         } else if magnet.starts_with("magnet:") {
-            Held::Public(magnet)
+            Held::Public {
+                magnet,
+                stopped: is_stopped(&text(&t["state"])),
+            }
         } else {
             Held::Absent
         })
@@ -198,6 +208,84 @@ impl QbtClient {
         Ok(String::from_utf8_lossy(&r.body).trim().to_string())
     }
 
+    // ---- Seeding (#2286)
+
+    /// How a torrent or a rule is handed over, so that it seeds or does not.
+    ///
+    /// qBittorrent does what it is set to at a limit, and one set to remove torrents
+    /// there would take a finished download away, its files too. Version 5 lets a
+    /// torrent name what happens to it; an older client is only given a limit when it
+    /// stops torrents at one, and is left to its own limits when it does anything else.
+    pub async fn share(&self, seeds: bool) -> Result<Share, CoreError> {
+        if seeds {
+            let limits = self.limits().await?;
+            return Ok(if limits.stops_at_once {
+                Share::Always
+            } else {
+                Share::Client
+            });
+        }
+        if self.major().await? >= 5 || self.limits().await?.stops {
+            return Ok(Share::Never);
+        }
+        tracing::warn!("this qBittorrent removes a torrent at its share limit, so none is set");
+        Ok(Share::Client)
+    }
+
+    async fn major(&self) -> Result<u32, CoreError> {
+        if let Some(known) = *recover(&self.major) {
+            return Ok(known);
+        }
+        self.version().await.map(|v| major_of(&v))
+    }
+
+    async fn limits(&self) -> Result<Limits, CoreError> {
+        let v: Value = self.call("app/preferences", None).await?.json()?;
+        let at_once = |on: &str, limit: &str| {
+            v[on].as_bool() == Some(true) && v[limit].as_f64().is_some_and(|n| n == 0.0)
+        };
+        Ok(Limits {
+            stops: v["max_ratio_act"].as_i64() == Some(0),
+            stops_at_once: at_once("max_ratio_enabled", "max_ratio")
+                || at_once("max_seeding_time_enabled", "max_seeding_time")
+                || at_once(
+                    "max_inactive_seeding_time_enabled",
+                    "max_inactive_seeding_time",
+                ),
+        })
+    }
+
+    /// Has the client stop every torrent that is done and has no limit of its own, the
+    /// ones it seeds now too. For Anibeam's own client: the person's keeps its settings.
+    pub async fn seed_nothing(&self) -> Result<(), CoreError> {
+        let prefs = serde_json::json!({
+            "max_ratio_enabled": true,
+            "max_ratio": 0,
+            "max_ratio_act": 0,
+        });
+        let form = vec![("json".to_string(), prefs.to_string())];
+        self.call("app/setPreferences", Some(form))
+            .await
+            .map(|_| ())
+    }
+
+    /// Seeds finished torrents, because the person asked for it, until they are stopped. The
+    /// limit that stopped them goes first, and the client's own does not count either: one the
+    /// torrent has passed would stop it again within seconds, or remove it.
+    pub async fn seed(&self, hashes: &[String]) -> Result<(), CoreError> {
+        self.set_share(hashes, Share::Always).await?;
+        self.start(hashes).await
+    }
+
+    /// Sets how torrents already in the client share.
+    pub async fn set_share(&self, hashes: &[String], share: Share) -> Result<(), CoreError> {
+        let mut form = vec![("hashes".to_string(), hashes.join("|"))];
+        form.extend(share.set_fields());
+        self.call("torrents/setShareLimits", Some(form))
+            .await
+            .map(|_| ())
+    }
+
     /// Adds magnet and http(s) links, saved into `save_path`. qBittorrent
     /// fetches a web link itself. Tags go as one comma-separated field, and
     /// none at all when there are none, so the client's own defaults apply.
@@ -206,12 +294,14 @@ impl QbtClient {
         urls: &[String],
         save_path: &str,
         tags: &[String],
+        share: Share,
     ) -> Result<(), CoreError> {
         let mut form = vec![
             ("urls".to_string(), urls.join("\n")),
             ("savepath".to_string(), save_path.to_string()),
         ];
         form.extend(tags_field(tags));
+        form.extend(share.add_fields());
         let r = self.call("torrents/add", Some(form)).await?;
         added_or_not(&r)
     }
@@ -225,9 +315,11 @@ impl QbtClient {
         file_name: &str,
         save_path: &str,
         tags: &[String],
+        share: Share,
     ) -> Result<(), CoreError> {
         let mut fields = vec![("savepath".to_string(), save_path.to_string())];
         fields.extend(tags_field(tags));
+        fields.extend(share.add_fields());
         let file_name = if file_name.is_empty() {
             "file.torrent"
         } else {
@@ -593,8 +685,30 @@ pub enum Held {
     Absent,
     /// Held, and private: never handed on.
     Private,
-    /// Held, with its magnet.
-    Public(String),
+    /// Held, with its magnet, and whether it is stopped: then it seeds to nobody.
+    Public {
+        magnet: String,
+        stopped: bool,
+    },
+}
+
+/// The 5 of "v5.2.4". 0 for one that does not say its number, which is then asked what it
+/// does at a limit as an old one is.
+fn major_of(version: &str) -> u32 {
+    let digits: String = version
+        .trim_start_matches(['v', 'V'])
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().unwrap_or(0)
+}
+
+/// What the client does with a torrent that reaches a share limit.
+struct Limits {
+    /// It stops it, rather than removing it.
+    stops: bool,
+    /// Its own limit is reached the moment a torrent is done.
+    stops_at_once: bool,
 }
 
 /// Tags trimmed, blanks dropped and repeats dropped in order. qBittorrent
@@ -988,7 +1102,12 @@ mod tests {
             "https://dl.example/b.torrent".to_string(),
         ];
         client(&http)
-            .add_urls(&links, "/srv/TV/Show", &[" TV, New ".into(), "TV".into()])
+            .add_urls(
+                &links,
+                "/srv/TV/Show",
+                &[" TV, New ".into(), "TV".into()],
+                Share::Client,
+            )
             .await
             .unwrap();
         let sent = http.requests();
@@ -1007,7 +1126,7 @@ mod tests {
         // No tags, no tags field: qBittorrent's own defaults apply
         http.push_for("torrents/add", 200, "Ok.");
         client(&http)
-            .add_urls(&links[..1], "/srv/TV/Show", &[" ".into()])
+            .add_urls(&links[..1], "/srv/TV/Show", &[" ".into()], Share::Client)
             .await
             .unwrap();
         assert!(matches!(&http.requests()[1].body, Some(Body::Form(f)) if f.len() == 2));
@@ -1024,22 +1143,94 @@ mod tests {
             200,
             json!({"success_count": 0, "pending_count": 1, "failure_count": 0}).to_string(),
         );
-        c.add_urls(&links, "/x", &[]).await.unwrap();
+        c.add_urls(&links, "/x", &[], Share::Client).await.unwrap();
         http.push_for(
             "torrents/add",
             200,
             json!({"success_count": 0, "failure_count": 1}).to_string(),
         );
-        let e = c.add_urls(&links, "/x", &[]).await.unwrap_err();
+        let e = c
+            .add_urls(&links, "/x", &[], Share::Client)
+            .await
+            .unwrap_err();
         assert!(
             matches!(&e, CoreError::Service { code, .. } if code == "add_failed"),
             "{e:?}"
         );
         http.push_for("torrents/add", 200, "Fails.");
-        let e = c.add_urls(&links, "/x", &[]).await.unwrap_err();
+        let e = c
+            .add_urls(&links, "/x", &[], Share::Client)
+            .await
+            .unwrap_err();
         assert!(
             matches!(&e, CoreError::Service { code, .. } if code == "add_failed"),
             "{e:?}"
         );
+    }
+    #[tokio::test]
+    async fn a_torrent_stops_when_it_is_done_unless_the_client_would_remove_it() {
+        let share = async |version: &str, prefs: Value, seeds: bool| {
+            let http = Arc::new(FakeHttp::new());
+            http.push_for("app/version", 200, version);
+            http.push_for("app/preferences", 200, prefs.to_string());
+            client(&http).share(seeds).await.unwrap()
+        };
+        // 0 pauses, 1 removes the torrent, 3 its files too
+        let at_limit = |act: i64| json!({"max_ratio_act": act, "max_ratio_enabled": false});
+        for (version, act, want) in [
+            ("v5.2.4", 3, Share::Never),
+            ("v5.0.0", 1, Share::Never),
+            ("v4.6.7", 0, Share::Never),
+            ("v4.6.7", 1, Share::Client),
+            ("v4.6.7", 3, Share::Client),
+            ("nightly", 3, Share::Client),
+        ] {
+            assert_eq!(
+                share(version, at_limit(act), false).await,
+                want,
+                "{version} {act}"
+            );
+        }
+        // Asked once, and never taken from another answer that came in before it
+        let http = Arc::new(FakeHttp::new());
+        http.push_for("app/defaultSavePath", 200, "/srv/TV");
+        http.push_for("app/version", 200, "v5.2.4");
+        let c = client(&http);
+        c.default_save_path().await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(c.share(false).await.unwrap(), Share::Never);
+        }
+        assert_eq!(http.requests().len(), 2);
+        // Turned on, it seeds as the client is set, unless that is not at all
+        assert_eq!(share("v5.2.4", at_limit(0), true).await, Share::Client);
+        let none = json!({"max_ratio_act": 0, "max_ratio_enabled": true, "max_ratio": 0});
+        assert_eq!(share("v5.2.4", none, true).await, Share::Always);
+        let some = json!({"max_ratio_act": 0, "max_ratio_enabled": true, "max_ratio": 1.5});
+        assert_eq!(share("v5.2.4", some, true).await, Share::Client);
+    }
+
+    #[tokio::test]
+    async fn a_torrent_in_the_client_says_whether_it_is_stopped() {
+        let http = Arc::new(FakeHttp::new());
+        let c = client(&http);
+        for (state, want) in [
+            ("stoppedUP", true),
+            ("pausedUP", true),
+            ("stalledUP", false),
+        ] {
+            http.push_for(
+                "torrents/info",
+                200,
+                json!([{"hash": "aa", "state": state, "private": false,
+                        "magnet_uri": "magnet:?xt=urn:btih:aa"}])
+                .to_string(),
+            );
+            http.push_for("torrents/properties", 200, "{}");
+            let held = c.held("aa").await.unwrap();
+            assert!(
+                matches!(held, Held::Public { stopped, .. } if stopped == want),
+                "{state}: {held:?}"
+            );
+        }
     }
 }

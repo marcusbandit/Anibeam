@@ -1587,6 +1587,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = glissant, épisodes { $next } à { $through } sur { $total }
 torrent-row-stop = Arrêter
+torrent-row-seed = Partager
 
 ## SourceRow
 
@@ -2419,6 +2420,8 @@ settings-find-torrent-client =
     .words = qbittorrent mot de passe utilisateur adresse webui seedbox client torrent
 settings-find-next-few =
     .words = glissant glisser téléchargement épisodes avance supprimer vus garder disque espace
+settings-find-seeding =
+    .words = partage partager seed seeding envoi ratio torrent salons
 settings-find-unsubscribe =
     .words = désabonner flux terminées nettoyer
 settings-find-delete-watched =
@@ -2523,6 +2526,8 @@ settings-downloads-roll-over = Glisser les séries de plus de
 settings-downloads-roll-watched = Épisodes vus
 settings-downloads-roll-delete = Supprimer les épisodes vus
 settings-downloads-keep-behind = Épisodes vus à garder
+settings-downloads-seeding-title = Partage
+settings-downloads-seeding-rooms = Salons Regarder ensemble
 settings-downloads-disk-title = Espace disque
 settings-downloads-watched-on-disk = Épisodes vus sur le disque
 settings-downloads-watched-none = Aucun

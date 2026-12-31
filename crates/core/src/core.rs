@@ -1215,13 +1215,17 @@ impl Core {
             Call::DownloadMovie {
                 link,
                 needs_video,
+                provider,
                 to,
             } if host::targets::first_host(&to).is_some() => {
-                host::targets::movie(&self.host, link, needs_video, &to).map(started)
+                host::targets::movie(&self.host, link, needs_video, provider, &to).map(started)
             }
             Call::DownloadMovie {
-                link, needs_video, ..
-            } => downloads::movie(&self.downloads, link, needs_video).map(started),
+                link,
+                needs_video,
+                provider,
+                ..
+            } => downloads::movie(&self.downloads, link, needs_video, provider).map(started),
             Call::ReadMagnet { link } => Ok(Reply::Magnet {
                 magnet: downloads::read_magnet(&link),
             }),
@@ -1308,6 +1312,11 @@ impl Core {
             } => repos::set_credentials(&self.releases, install, credentials),
             Call::SetEndpointEnabled { install, enabled } => {
                 repos::set_enabled(&self.releases, install, enabled)
+            }
+            Call::SetEndpointSeeds { install, seeds } => {
+                let reply = repos::set_seeds(&self.releases, install, seeds)?;
+                downloads::source_seeds_changed(&self.downloads);
+                Ok(reply)
             }
             Call::AddCustomEndpoint {
                 name,

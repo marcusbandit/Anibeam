@@ -11,7 +11,7 @@
 pub mod index;
 mod pace;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,6 +23,7 @@ use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::secrets::Secrets;
 use anibeam_foundation::services::Services;
+use anibeam_foundation::store::settings;
 use anibeam_foundation::sync::recover;
 use anibeam_net::HttpRequest;
 use index::{Definition, Index, RepoFault};
@@ -369,10 +370,13 @@ fn admit(stored: &RepoRow, idx: &Index) -> Result<(), RepoFault> {
 // The calls ---------------------------------------------------------------------------------
 
 pub fn catalog(releases: &Releases) -> Result<EndpointCatalog, CoreError> {
-    let (repos, installed) = releases
-        .services
-        .store
-        .read(|conn| Ok((read_repos(conn)?, read_installed(conn)?)))?;
+    let (repos, installed, seeding) = releases.services.store.read(|conn| {
+        Ok((
+            read_repos(conn)?,
+            read_installed(conn)?,
+            seeding_installs(conn)?,
+        ))
+    })?;
     let offered_defs: Vec<(String, Definition)> = repos
         .iter()
         .flat_map(|r| {
@@ -427,6 +431,7 @@ pub fn catalog(releases: &Releases) -> Result<EndpointCatalog, CoreError> {
                 update_host: update
                     .filter(|d| d.host() != i.def.host())
                     .map(|d| d.host()),
+                seeds: seeding.contains(&i.install_id),
             }
         })
         .collect();
@@ -829,6 +834,7 @@ pub fn update(
 pub fn remove(releases: &Releases, install: String) -> Result<Reply, CoreError> {
     let row = find_install(&releases.services, &install)?;
     forget_credentials(&releases.services, &install, &row.def.auth)?;
+    save_seeds(&releases.services, install.clone(), false)?;
     execute(
         &releases.services,
         "DELETE FROM installed_endpoints WHERE install_id = ?1",
@@ -869,6 +875,48 @@ pub fn set_enabled(
             tr("core-repos-no-such-endpoint", &[]),
         ));
     }
+    changed(releases)
+}
+
+/// The install ids whose downloads seed.
+fn seeding_installs(conn: &rusqlite::Connection) -> Result<HashSet<String>, CoreError> {
+    settings::get_or_default(conn, settings::SEEDING_ENDPOINTS)
+}
+
+/// The installed endpoints whose downloads seed once they are done (#2286), by the name a
+/// search answers with. None can be read as none does: nothing seeds on a doubt.
+pub fn seeding(services: &Services) -> HashSet<String> {
+    services
+        .store
+        .read(|c| Ok((read_installed(c)?, seeding_installs(c)?)))
+        .map(|(installed, seeds)| {
+            installed
+                .into_iter()
+                .filter(|i| seeds.contains(&i.install_id))
+                .map(|i| i.def.id)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_seeds(services: &Services, install: String, seeds: bool) -> Result<(), CoreError> {
+    services.store.write(move |c| {
+        let mut all = seeding_installs(c)?;
+        let changed = if seeds {
+            all.insert(install)
+        } else {
+            all.remove(&install)
+        };
+        if changed {
+            settings::set(c, settings::SEEDING_ENDPOINTS, &all)?;
+        }
+        Ok(())
+    })
+}
+
+pub fn set_seeds(releases: &Releases, install: String, seeds: bool) -> Result<Reply, CoreError> {
+    find_install(&releases.services, &install)?;
+    save_seeds(&releases.services, install, seeds)?;
     changed(releases)
 }
 

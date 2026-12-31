@@ -650,6 +650,9 @@ pub enum Call {
         link: String,
         #[serde(default)]
         needs_video: bool,
+        // The source it was found on, as `DownloadOptions::provider`.
+        #[serde(default)]
+        provider: String,
         // Where the film goes, as `DownloadOptions::to`.
         #[serde(default)]
         to: Vec<Target>,
@@ -966,6 +969,11 @@ pub enum Call {
     SetEndpointEnabled {
         install: String,
         enabled: bool,
+    },
+    /// Whether what is downloaded from it from now on seeds once it is done (#2286).
+    SetEndpointSeeds {
+        install: String,
+        seeds: bool,
     },
     /// Adds an endpoint by hand, outside any repo: a name, and an address with `{query}`
     /// where the search goes. A secret in the address (a
@@ -1323,6 +1331,7 @@ impl Call {
             Call::RemoveEndpoint { .. } => "RemoveEndpoint",
             Call::SetEndpointCredentials { .. } => "SetEndpointCredentials",
             Call::SetEndpointEnabled { .. } => "SetEndpointEnabled",
+            Call::SetEndpointSeeds { .. } => "SetEndpointSeeds",
             Call::AddCustomEndpoint { .. } => "AddCustomEndpoint",
             Call::EditCustomEndpoint { .. } => "EditCustomEndpoint",
             Call::CastDevices => "CastDevices",
