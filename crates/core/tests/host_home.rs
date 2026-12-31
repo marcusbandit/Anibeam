@@ -1013,6 +1013,24 @@ fn the_hello_signs_its_clock_over_the_nonce_it_was_asked_with() {
     assert_eq!(phone.hello(&rt).seal, "", "nothing asked, nothing signed");
 }
 
+/// The owner's own phone, paired and signing, from the address the tailnet has it at: on
+/// the home network's listener it reads the library and not the history.
+#[test]
+fn the_history_is_not_given_on_the_home_network() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_home(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    assert_eq!(phone.get(&rt, wire::SNAPSHOT).0, 200);
+    let (status, body) = phone.get(&rt, wire::HISTORY);
+    assert_eq!(status, 403, "{body}");
+    assert!(error(&body).contains("watch history"), "{body}");
+    let hello = phone.hello(&rt);
+    assert!(!hello.features.iter().any(|f| f == wire::FEATURE_HISTORY));
+}
+
 #[test]
 fn downloads_and_trackers_are_taken_over_the_tailnet_only() {
     let rt = tokio::runtime::Runtime::new().unwrap();

@@ -6,6 +6,11 @@
 //! whatever a device says of itself. While the tailnet does not say whose this
 //! computer is, nothing is exchanged, and it is asked again.
 //!
+//! A tagged computer does not merge history, in either direction. The tailnet
+//! names no person for it, so no other computer can tell whose it is: none
+//! takes history from it or gives it any. The owner picked on it (#663) is
+//! known to it alone, and says only whose devices it answers.
+//!
 //! Each computer serves its own as an `anibeam-export` document at
 //! [`wire::HISTORY`]. While Share over Tailscale is on, a computer pulls from
 //! every other Anibeam of its owner on the tailnet once it serves there, and
@@ -29,6 +34,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anibeam_host_api as wire;
 use rusqlite::Connection;
+use tokio::task::JoinHandle;
 
 use crate::Host;
 use crate::place::Onto;
@@ -389,8 +395,11 @@ fn translate(history: History, paths: &HashMap<String, String>) -> History {
     }
 }
 
-/// Leaves out what is dated after `latest`.
-fn until(history: &mut History, latest: i64) {
+/// Leaves out what is dated after `latest`, and says how many entries that was.
+fn until(history: &mut History, latest: i64) -> usize {
+    let entries =
+        |h: &History| h.views.len() + h.completed.len() + h.removed.len() + h.resume_points.len();
+    let all = entries(history);
     let come = |at: &serde_json::Value| format::parse_instant(at).is_some_and(|at| at <= latest);
     history.views.retain(|v| come(&v.at));
     history.completed.retain(|c| come(&c.at));
@@ -398,12 +407,16 @@ fn until(history: &mut History, latest: i64) {
     history.resume_points.retain(|r| match r {
         ResumeEntry::Series { at, .. } | ResumeEntry::File { at, .. } => come(at),
     });
+    all - entries(history)
 }
 
 /// Merges another computer's document into this library.
 pub async fn merge(services: &Services, mut doc: Document) -> Result<Merged, CoreError> {
     if let Some(history) = &mut doc.history {
-        until(history, time::now_secs() + CLOCKS_APART);
+        let ahead = until(history, time::now_secs() + CLOCKS_APART);
+        if ahead > 0 {
+            tracing::info!("history: left out {ahead} entries dated ahead of this clock");
+        }
     }
     // A read, on the writer the async side has, so no runtime thread blocks.
     let here = services.store.write_async(|c| locals(c)).await?;
@@ -722,7 +735,7 @@ async fn pull_if_due(host: &Host, base: &str) {
     if !takes_from(host, base) || !due(host, base) {
         return;
     }
-    if let Err(e) = pull(&host.services, base).await {
+    if let Err(e) = pull(&host.services, &host.reach(base)).await {
         tracing::debug!("history: pulling from {base} failed: {e}");
         recover(&host.pulled).remove(&device(host, base));
     }
@@ -731,7 +744,7 @@ async fn pull_if_due(host: &Host, base: &str) {
 /// Pulls from every other Anibeam of the owner's on the tailnet that is due, on a
 /// worker. While the tailnet does not say whose this computer is it pulls from none, and
 /// the host's supervisor asks again (`Host::history_owed`).
-pub fn pull_all(host: &Arc<Host>) {
+pub fn pull_all(host: &Arc<Host>) -> JoinHandle<()> {
     let host = host.clone();
     let handle = host.services.handle.clone();
     handle.spawn(async move {
@@ -741,18 +754,19 @@ pub fn pull_all(host: &Arc<Host>) {
             .ok()
             .flatten();
         host.history_owed.store(asked.is_none(), Ordering::SeqCst);
-        for found in peers::find(asked.unwrap_or_default()).await {
+        let found = peers::find_at(asked.unwrap_or_default(), |base| host.reach(base));
+        for found in found.await {
             pull_if_due(&host, &found.url).await;
         }
-    });
+    })
 }
 
 /// Pulls back from the computer at `from` that just asked for this one's
-/// history, when it is due.
-pub fn pull_back(host: &Arc<Host>, from: IpAddr) {
+/// history, when it is due. None for an address off the tailnet.
+pub fn pull_back(host: &Arc<Host>, from: IpAddr) -> Option<JoinHandle<()>> {
     let from = trust::canonical(from);
     if !super::addr::is_tailscale(&from) {
-        return;
+        return None;
     }
     let base = format!(
         "http://{}",
@@ -760,7 +774,7 @@ pub fn pull_back(host: &Arc<Host>, from: IpAddr) {
     );
     let host = host.clone();
     let handle = host.services.handle.clone();
-    handle.spawn(async move { pull_if_due(&host, &base).await });
+    Some(handle.spawn(async move { pull_if_due(&host, &base).await }))
 }
 
 #[cfg(test)]

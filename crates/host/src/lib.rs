@@ -158,6 +158,9 @@ pub struct Host {
     /// The tailnet did not say whose this computer is when the owner's other computers
     /// were to be pulled from, so the supervisor tries again at its next look.
     pub(crate) history_owed: AtomicBool,
+    /// Where a test has other computers answer, by the base URL each has on the tailnet.
+    #[cfg(test)]
+    stand_ins: Mutex<std::collections::HashMap<String, String>>,
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
@@ -252,6 +255,8 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             history_owed: AtomicBool::new(false),
+            #[cfg(test)]
+            stand_ins: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
@@ -332,6 +337,15 @@ impl Host {
     pub fn set_status(&self, json: Option<Vec<u8>>) {
         *recover(&self.fixed_status) = json;
         *recover(&self.tailnet) = (None, None);
+    }
+
+    /// Where the computer at `base` is asked: there, or at the stand-in a test gave it.
+    pub(crate) fn reach(&self, base: &str) -> String {
+        #[cfg(test)]
+        if let Some(stand_in) = recover(&self.stand_ins).get(base) {
+            return stand_in.clone();
+        }
+        base.to_string()
     }
 
     /// The tailnet as last read, read again when the read is older than
@@ -1165,11 +1179,11 @@ async fn supervise(
                 }
             }
         }
-        if serving.is_some()
+        if let Some(s) = &serving
             && let Some(host) = host.upgrade()
-            && host.history_owed.swap(false, Ordering::SeqCst)
         {
-            history::pull_all(&host);
+            let served: Vec<SocketAddr> = s.listeners.iter().map(|l| l.at).collect();
+            pull_owed(&host, &served);
         }
         tokio::select! {
             _ = cancel.cancelled() => break,
@@ -1180,6 +1194,15 @@ async fn supervise(
     if let Some(old) = serving.take() {
         old.stop().await;
     }
+}
+
+/// Pulls from the owner's other computers again when the last try could not tell whose
+/// this computer is (`Host::history_owed`), while one of the addresses `served` is a
+/// tailnet one: with none there is nobody to pull from, and nothing to ask Tailscale.
+fn pull_owed(host: &Arc<Host>, served: &[SocketAddr]) -> Option<JoinHandle<()>> {
+    let on_tailnet = |at: &SocketAddr| addr::is_tailscale(&trust::canonical(at.ip()));
+    (served.iter().any(on_tailnet) && host.history_owed.swap(false, Ordering::SeqCst))
+        .then(|| history::pull_all(host))
 }
 
 /// Reads this machine's MagicDNS name into `serving` and the host. False when
@@ -1472,6 +1495,118 @@ mod tests {
             Asker::Owner,
             "forgotten: everyone is the owner's"
         );
+    }
+
+    /// An Anibeam at `ip` on the tailnet of `host`, answering on loopback, and the paths it
+    /// was asked for.
+    async fn stand_in(host: &Host, ip: &str) -> Arc<Mutex<Vec<String>>> {
+        use anibeam_host_api as wire;
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+            recover(&seen).push(uri.path().to_string());
+            async move {
+                if uri.path() == wire::HELLO {
+                    r#"{"app":"anibeam","api":1,"version":"2.8.0","host":"x","now":0,"features":["history"]}"#
+                } else {
+                    r#"{"format":"anibeam-export","version":2,"series":[]}"#
+                }
+            }
+        });
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await });
+        let base = format!("http://{ip}:{}", wire::DEFAULT_PORT);
+        recover(&host.stand_ins).insert(base, at);
+        asked
+    }
+
+    fn all_online() -> Vec<u8> {
+        let status = String::from_utf8(STATUS.to_vec()).unwrap();
+        status
+            .replace(r#""TailscaleIPs""#, r#""Online": true, "TailscaleIPs""#)
+            .into_bytes()
+    }
+
+    /// The owner's phone and Sam's tablet both answer as Anibeam and offer their history.
+    /// On its start this computer asks the owner's alone, Sam's not even for a hello.
+    #[test]
+    fn the_pull_at_the_start_asks_only_the_owners_computers() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        host.set_status(Some(all_online()));
+        host.services.handle.clone().block_on(async {
+            let owners = stand_in(host, "100.64.0.2").await;
+            let sams = stand_in(host, "100.64.0.3").await;
+            let tagged = stand_in(host, "100.64.0.6").await;
+            // The rest of the tailnet is asked nothing real.
+            stand_in(host, "100.64.0.4").await;
+            stand_in(host, "100.64.0.5").await;
+            stand_in(host, "100.64.0.7").await;
+            history::pull_all(host).await.unwrap();
+            let history = anibeam_host_api::HISTORY.to_string();
+            assert!(recover(&owners).contains(&history), "{owners:?}");
+            assert!(recover(&sams).is_empty(), "{sams:?}");
+            assert!(recover(&tagged).is_empty(), "{tagged:?}");
+        });
+    }
+
+    /// Whoever asks for the history here, it is pulled back only from the owner's.
+    #[test]
+    fn history_is_pulled_back_only_from_the_owners_computers() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        host.set_status(Some(all_online()));
+        host.tailnet(false).unwrap();
+        host.services.handle.clone().block_on(async {
+            for (ip, taken) in [
+                ("100.64.0.2", true),
+                ("100.64.0.3", false),
+                ("100.64.0.6", false),
+            ] {
+                let asked = stand_in(host, ip).await;
+                let pulled = history::pull_back(host, ip.parse().unwrap());
+                pulled.expect("a tailnet address").await.unwrap();
+                assert_eq!(recover(&asked).is_empty(), !taken, "{ip}: {asked:?}");
+            }
+        });
+    }
+
+    /// A pull that could not tell whose this computer is is made once the tailnet says,
+    /// and once only. Without a tailnet address nothing is asked, and it stays owed.
+    #[test]
+    fn an_owed_pull_is_made_once_the_tailnet_says_whose_computer_this_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let home: SocketAddr = "192.168.1.5:8790".parse().unwrap();
+        let tailnet: SocketAddr = "100.64.0.1:8790".parse().unwrap();
+        host.set_status(Some(b"not json".to_vec()));
+        host.services.handle.clone().block_on(async {
+            let owners = stand_in(host, "100.64.0.2").await;
+            assert!(pull_owed(host, &[tailnet]).is_none(), "nothing owed yet");
+            history::pull_all(host).await.unwrap();
+
+            assert!(pull_owed(host, &[home]).is_none(), "no tailnet address");
+            assert!(pull_owed(host, &[]).is_none());
+            let tried = pull_owed(host, &[home, tailnet]).expect("still owed");
+            tried.await.unwrap();
+            assert!(recover(&owners).is_empty(), "{owners:?}");
+
+            host.set_status(Some(
+                String::from_utf8(STATUS.to_vec())
+                    .unwrap()
+                    .replace(r#""ID": "nPhone","#, r#""ID": "nPhone", "Online": true,"#)
+                    .into_bytes(),
+            ));
+            let made = pull_owed(host, &[home, tailnet]).expect("still owed");
+            made.await.unwrap();
+            let history = anibeam_host_api::HISTORY.to_string();
+            assert!(recover(&owners).contains(&history), "{owners:?}");
+            assert!(pull_owed(host, &[tailnet]).is_none(), "made once");
+        });
     }
 
     /// #558: switching the home network wakes the supervisor once per change, so its

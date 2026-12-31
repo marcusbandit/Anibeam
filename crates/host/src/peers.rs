@@ -31,15 +31,24 @@ pub fn candidates(t: &Tailnet, off: &[String], port: u16) -> Vec<(String, String
 
 /// The candidates that answer their hello as Anibeam, in the order given.
 pub async fn find(candidates: Vec<(String, String)>) -> Vec<wire::PeerHost> {
+    find_at(candidates, str::to_string).await
+}
+
+/// [`find`], asking each at the base URL `reach` gives for its own.
+pub(crate) async fn find_at(
+    candidates: Vec<(String, String)>,
+    reach: impl Fn(&str) -> String,
+) -> Vec<wire::PeerHost> {
     let Ok(http) = anibeam_net::lan_client(ASK_FOR) else {
         return Vec::new();
     };
     let mut asks = tokio::task::JoinSet::new();
     for (i, (name, url)) in candidates.into_iter().enumerate() {
         let http = http.clone();
+        let at = reach(&url);
         asks.spawn(async move {
             let hello: Option<wire::Hello> =
-                match http.get(format!("{url}{}", wire::HELLO)).send().await {
+                match http.get(format!("{at}{}", wire::HELLO)).send().await {
                     Ok(r) if r.status().is_success() => r.json().await.ok(),
                     _ => None,
                 };
