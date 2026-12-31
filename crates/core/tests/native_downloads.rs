@@ -1029,16 +1029,12 @@ fn a_finished_torrent_seeds_only_when_it_is_told_to() {
     r.http.push_for("torrents/start", 200, "");
     let done = control(&["aa", "bb"], TorrentAction::Start);
     assert!(
-        !matches!(done.body, EventBody::JobFailed { .. }),
+        matches!(&done.body, EventBody::TorrentsControlled { hashes, .. } if *hashes == ["bb"]),
         "{done:?}"
     );
     assert_eq!(last("torrents/start", "hashes").as_deref(), Some("bb"));
 
-    r.http.push_for(
-        "app/preferences",
-        200,
-        json!({"max_ratio_enabled": true, "max_ratio": 0, "max_ratio_act": 0}).to_string(),
-    );
+    // Whatever the client's own limits are: the torrent may have passed them already
     r.http.push_for("torrents/setShareLimits", 200, "");
     r.http.push_for("torrents/start", 200, "");
     let done = control(&["aa"], TorrentAction::Seed);
@@ -1048,7 +1044,9 @@ fn a_finished_torrent_seeds_only_when_it_is_told_to() {
     );
     let limited = "torrents/setShareLimits";
     assert_eq!(last(limited, "hashes").as_deref(), Some("aa"));
-    assert_eq!(last(limited, "ratioLimit").as_deref(), Some("-1"));
+    for limit in ["ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit"] {
+        assert_eq!(last(limited, limit).as_deref(), Some("-1"), "{limit}");
+    }
     // qBittorrent 5.3 refuses the call without it
     assert_eq!(last(limited, "shareLimitsMode").as_deref(), Some("Default"));
     assert_eq!(last("torrents/start", "hashes").as_deref(), Some("aa"));

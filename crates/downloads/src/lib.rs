@@ -2083,6 +2083,7 @@ pub fn control(
         .clone()
         .start(JobKind::ControlTorrents, async move |_| {
             let client = qbt_client(&owner).await?;
+            let mut hashes = hashes;
             let verb = match &action {
                 TorrentAction::Stop => {
                     client.stop(&hashes).await?;
@@ -2097,13 +2098,9 @@ pub fn control(
                         .filter(|t| seeding::only_seeds(t))
                         .map(|t| t.hash.to_ascii_lowercase())
                         .collect();
-                    let rest: Vec<String> = hashes
-                        .iter()
-                        .filter(|h| !done.contains(&h.to_ascii_lowercase()))
-                        .cloned()
-                        .collect();
-                    if !rest.is_empty() {
-                        client.start(&rest).await?;
+                    hashes.retain(|h| !done.contains(&h.to_ascii_lowercase()));
+                    if !hashes.is_empty() {
+                        client.start(&hashes).await?;
                     }
                     "Started"
                 }
@@ -2138,6 +2135,7 @@ pub fn control(
             };
             let n = hashes.len() as u64;
             let said = match &action {
+                _ if n == 0 => None,
                 TorrentAction::Stop => {
                     Some(anibeam_contract::words!("core-downloads-paused", count = n))
                 }
@@ -2161,7 +2159,7 @@ pub fn control(
             };
             Ok(Finished {
                 plain: said,
-                level: Level::Info,
+                level: if n == 0 { Level::Debug } else { Level::Info },
                 message: format!(
                     "{verb} {}",
                     plural(hashes.len() as u64, "torrent", "torrents")

@@ -1998,23 +1998,26 @@ fn seal_offer(
 }
 
 /// The magnet of the torrent the host's file came from (#1615), and whether
-/// the host's client seeds that torrent: the client's own magnet while it
-/// holds it, kept for later on the way; else one built from the kept
-/// `.torrent`. None for a torrent neither the client nor the kept copy shows
-/// to be public: it may be a private one, which is never handed on. Public
-/// trackers only, always.
-async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>, bool) {
+/// the host's client seeds that torrent, None when it does not hold it: the
+/// client's own magnet while it holds it, kept for later on the way; else one
+/// built from the kept `.torrent`. No magnet for a torrent neither the client
+/// nor the kept copy shows to be public: it may be a private one, which is
+/// never handed on. Public trackers only, always.
+async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>, Option<bool>) {
     use downloads::qbt::Held;
     let services = &rooms.services;
     match downloads::qbt_client(&rooms.downloads).await {
         Ok(qbt) => match qbt.held(&o.hash).await {
             Ok(Held::Public { magnet, stopped }) => {
                 downloads::kept::keep(services, &qbt, &o.hash).await;
-                return (anibeam_foundation::magnet::public_only(&magnet), !stopped);
+                return (
+                    anibeam_foundation::magnet::public_only(&magnet),
+                    Some(!stopped),
+                );
             }
             Ok(Held::Private) => {
                 downloads::kept::mark_private(&services.paths, &o.hash);
-                return (None, true);
+                return (None, Some(true));
             }
             Ok(Held::Absent) => {}
             Err(err) => tracing::debug!("room: the torrent client did not list: {err}"),
@@ -2022,11 +2025,11 @@ async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>,
         Err(err) => tracing::debug!("room: the torrent client was not reached: {err}"),
     }
     if downloads::kept::known_private(&services.paths, &o.hash) {
-        return (None, false);
+        return (None, None);
     }
     let magnet = downloads::kept::read(services, &o.hash)
         .and_then(|bytes| downloads::kept::magnet(&bytes, &o.hash, &o.name));
-    (magnet, false)
+    (magnet, None)
 }
 
 /// What the host found of its file for an offer: the offer, the file's path,
@@ -2075,9 +2078,9 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         origins::pass_over().await;
         origin = read(rooms, &path);
     }
-    let (magnet, seeds) = match &origin {
+    let (magnet, held) = match &origin {
         Some(o) => own_magnet(rooms, o).await,
-        None => (None, false),
+        None => (None, None),
     };
     let private =
         |o: &origins::Origin| downloads::kept::known_private(&rooms.services.paths, &o.hash);
@@ -2085,7 +2088,9 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         (_, Some(_)) => None,
         (None, None) => Some("no torrent is known for the file"),
         (Some(o), None) if private(o) => Some("the torrent is private"),
-        (Some(_), None) if seeds => Some("the torrent client's magnet for it has no usable hash"),
+        (Some(_), None) if held.is_some() => {
+            Some("the torrent client's magnet for it has no usable hash")
+        }
         (Some(_), None) => Some("the torrent client no longer holds it and no copy of it was kept"),
     };
     let file_name = path
@@ -2118,7 +2123,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
     Some(Found {
         offer,
         path,
-        seeds,
+        seeds: held == Some(true),
         no_torrent,
     })
 }

@@ -213,7 +213,7 @@ pub(super) fn rule_def(
 }
 
 /// Whether the person turned seeding on for the source `endpoint`. A pasted link has none.
-fn seeds(services: &Services, endpoint: &str) -> bool {
+pub(super) fn seeds(services: &Services, endpoint: &str) -> bool {
     !endpoint.is_empty() && anibeam_releases::repos::seeding(services).contains(endpoint)
 }
 

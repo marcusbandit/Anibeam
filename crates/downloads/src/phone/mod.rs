@@ -765,7 +765,12 @@ impl crate::rolling::RollClient for PhoneRolls<'_> {
     }
 
     /// The phone's engine runs a torrent again by itself once it wants more files.
-    async fn start(&self, _: &[String]) -> Result<(), CoreError> {
+    async fn wake(
+        &self,
+        _: &std::sync::Arc<Downloads>,
+        _: &Torrent,
+        _: &crate::rolling::Roll,
+    ) -> Result<(), CoreError> {
         Ok(())
     }
 

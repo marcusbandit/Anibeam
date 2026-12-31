@@ -269,14 +269,21 @@ impl QbtClient {
             .map(|_| ())
     }
 
-    /// Seeds finished torrents, because the person asked for it: the limit that stopped
-    /// them goes first, or the client stops them again within seconds.
+    /// Seeds finished torrents, because the person asked for it, until they are stopped. The
+    /// limit that stopped them goes first, and the client's own does not count either: one the
+    /// torrent has passed would stop it again within seconds, or remove it.
     pub async fn seed(&self, hashes: &[String]) -> Result<(), CoreError> {
-        let share = self.share(true).await?;
+        self.set_share(hashes, Share::Always).await?;
+        self.start(hashes).await
+    }
+
+    /// Sets how torrents already in the client share.
+    pub async fn set_share(&self, hashes: &[String], share: Share) -> Result<(), CoreError> {
         let mut form = vec![("hashes".to_string(), hashes.join("|"))];
         form.extend(share.set_fields());
-        self.call("torrents/setShareLimits", Some(form)).await?;
-        self.start(hashes).await
+        self.call("torrents/setShareLimits", Some(form))
+            .await
+            .map(|_| ())
     }
 
     /// Adds magnet and http(s) links, saved into `save_path`. qBittorrent

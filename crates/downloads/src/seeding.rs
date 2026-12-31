@@ -29,7 +29,8 @@ pub enum Share {
     Never,
     /// It seeds until the client's own limits say otherwise.
     Client,
-    /// It seeds with no limit, in a client whose own would stop it at once.
+    /// It seeds with no limit: the person asked for this one, or the client's own limit would
+    /// stop it at once.
     Always,
 }
 
@@ -128,6 +129,8 @@ fn settled(def: &Value, seeds: bool, share: Share) -> Option<Value> {
 /// Has every subscription on one of the installed sources seed or not as that source is set.
 /// A rule on any other feed is the person's own and stays as it is.
 pub async fn settle_rules(downloads: &Arc<Downloads>, qbt: &QbtClient) -> Result<(), CoreError> {
+    // Before the switches are read, so of two flips the last one is written last
+    let _one = downloads.rules.lock().await;
     // Filling in a source's address reads the secret store
     let services = downloads.services.clone();
     let (sources, seeding) = tokio::task::spawn_blocking(move || {
@@ -142,7 +145,6 @@ pub async fn settle_rules(downloads: &Arc<Downloads>, qbt: &QbtClient) -> Result
     if sources.is_empty() {
         return Ok(());
     }
-    let _one = downloads.rules.lock().await;
     let rules = qbt.rules().await?;
     for (name, def) in rules.as_object().into_iter().flatten() {
         let feed = def["affectedFeeds"][0].as_str().unwrap_or("");
