@@ -748,7 +748,7 @@ fn library_backup(lib: &Path) -> String {
 }
 
 /// What the backup said about each show, whether it is missing, and how many files it has.
-fn restored(core: &Core) -> Vec<String> {
+fn imported(core: &Core) -> Vec<String> {
     core.store()
         .read(|c| {
             let mut stmt = c.prepare(
@@ -766,7 +766,7 @@ fn restored(core: &Core) -> Vec<String> {
         .unwrap()
 }
 
-fn restored_shows(missing: u8, files: u8) -> [String; 3] {
+fn imported_shows(missing: u8, files: u8) -> [String; 3] {
     [
         format!("Fixed hidden 1 0 missing {missing} files {files}"),
         format!("Hidden tvmaze 7 hidden 1 1 24 2 missing {missing} files {files}"),
@@ -784,12 +784,12 @@ fn put_episode(lib: &Path, show: &str) {
     fs::write(lib.join(show).join(format!("{show} - 01.mkv")), b"x").unwrap();
 }
 
-/// #2238: a restore before the videos are in place. Until a show's folder has been found
+/// #2238: an import before the videos are in place. Until a show's folder has been found
 /// once, no scan takes the show or anything the backup said about it: not one that finds
 /// another show, not one of an empty library folder, not one of the show alone, and not
 /// one that finds its folder with no video in it yet.
 #[test]
-fn a_restored_show_waits_for_its_files_through_every_scan() {
+fn an_imported_show_waits_for_its_files_through_every_scan() {
     for beside in [Some("Another"), None] {
         let (dir, core, c) = common::open_core();
         let lib = dir.path().join("anime");
@@ -800,68 +800,141 @@ fn a_restored_show_waits_for_its_files_through_every_scan() {
         let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
         let job = started(&core, Call::Import { path });
         assert_eq!(summary_of(common::wait_job(&c, job)).series_created, 3);
-        // The restore scans the show with the fix by itself.
+        // The import scans the show with the fix by itself.
         common::wait_for(
             &c,
             |e| matches!(e.body, EventBody::ScanFinished { .. }),
             std::time::Duration::from_secs(30),
         );
         let shows = |core: &Core| {
-            let mut rows = restored(core);
+            let mut rows = imported(core);
             rows.retain(|r| !r.starts_with("Another"));
             rows
         };
-        assert_eq!(shows(&core), restored_shows(1, 0));
+        assert_eq!(shows(&core), imported_shows(1, 0));
 
         for _ in 0..2 {
             scan_all(&core, &c);
-            assert_eq!(shows(&core), restored_shows(1, 0));
+            assert_eq!(shows(&core), imported_shows(1, 0));
         }
         for row in metadata(&core).iter().filter(|r| r.series.missing) {
             let series = row.series.id;
             let job = started(&core, Call::RescanSeries { series });
             common::wait_job(&c, job);
         }
-        assert_eq!(shows(&core), restored_shows(1, 0));
+        assert_eq!(shows(&core), imported_shows(1, 0));
 
         for show in ["Matched", "Hidden", "Fixed"] {
             fs::create_dir_all(lib.join(show)).unwrap();
         }
         scan_all(&core, &c);
-        assert_eq!(shows(&core), restored_shows(1, 0));
+        assert_eq!(shows(&core), imported_shows(1, 0));
 
         for show in ["Matched", "Hidden", "Fixed"] {
             put_episode(&lib, show);
         }
         scan_all(&core, &c);
-        assert_eq!(shows(&core), restored_shows(0, 1));
+        assert_eq!(shows(&core), imported_shows(0, 1));
         assert_eq!(file_column(&core, "number", "Fixed - 01.mkv"), Some(13.0));
     }
 }
 
-/// #2238: a folder that is there with no video in it when the backup is restored, as in
-/// the middle of a copy, is no found show either.
+/// #2238: a folder that is there with no video in it when the backup is imported, as in
+/// the middle of a copy, is no found show either. In a library folder with nothing else it
+/// does not pass for a show the source held, which would make the source unavailable.
 #[test]
-fn a_restored_show_waits_in_a_folder_with_no_video_yet() {
+fn an_imported_show_waits_in_a_folder_with_no_video_yet() {
+    for beside in [Some("Another"), None] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        fs::create_dir_all(lib.join("Hidden")).unwrap();
+        if let Some(other) = beside {
+            put_episode(&lib, other);
+        }
+        let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+        let job = started(&core, Call::Import { path });
+        common::wait_job(&c, job);
+        scan_all(&core, &c);
+        assert!(imported(&core).contains(&imported_shows(1, 0)[1]));
+        put_episode(&lib, "Hidden");
+        scan_all(&core, &c);
+        assert!(imported(&core).contains(&imported_shows(0, 1)[1]));
+        assert!(
+            !c.bodies()
+                .iter()
+                .any(|b| matches!(b, EventBody::SourceChanged { source } if !source.available))
+        );
+    }
+}
+
+/// #2238: a show in two season folders, each matched by hand. The first one alone reads as
+/// the show itself, and it still has its match when the second one arrives.
+#[test]
+fn an_imported_season_keeps_its_match_while_the_next_is_on_its_way() {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("anime");
+    fs::create_dir_all(&lib).unwrap();
+    let season = |n: u64| {
+        serde_json::json!({
+            "kind": "series", "title": format!("Show {n}"), "hidden": false,
+            "path": lib.join("Show").join(format!("Season {n}")).to_string_lossy(),
+            "match": { "provider": "anilist", "anilistId": 100 + n, "malId": null }
+        })
+    };
+    let mut doc: serde_json::Value = serde_json::from_str(&library_backup(&lib)).unwrap();
+    doc["series"] = serde_json::json!([season(1), season(2)]);
+    let path = write_document(dir.path(), "backup.json", &doc.to_string());
+    let job = started(&core, Call::Import { path });
+    common::wait_job(&c, job);
+    for n in 1..=2 {
+        let folder = lib.join("Show").join(format!("Season {n}"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("Show S0{n}E01.mkv")), b"x").unwrap();
+        for _ in 0..2 {
+            scan_all(&core, &c);
+        }
+    }
+    assert_eq!(
+        rows(
+            &core,
+            "SELECT path, concat_ws(' ', anilist_id, missing_since IS NOT NULL) FROM series ORDER BY path"
+        ),
+        [1, 2].map(|n| (
+            lib.join("Show")
+                .join(format!("Season {n}"))
+                .to_string_lossy()
+                .into_owned(),
+            format!("{} 0", 100 + n)
+        ))
+    );
+}
+
+/// #2238: an import into a library that lists the show already, on a drive that has not
+/// got it any more, waits for it as well.
+#[test]
+fn an_import_keeps_a_listed_show_whose_folder_is_gone() {
     let (dir, core, c) = common::open_core();
     let lib = dir.path().join("anime");
     put_episode(&lib, "Another");
-    fs::create_dir_all(lib.join("Hidden")).unwrap();
+    put_episode(&lib, "Matched");
     let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    scan_all(&core, &c);
+    fs::remove_dir_all(lib.join("Matched")).unwrap();
     let job = started(&core, Call::Import { path });
     common::wait_job(&c, job);
     scan_all(&core, &c);
-    assert!(restored(&core).contains(&restored_shows(1, 0)[1]));
-    put_episode(&lib, "Hidden");
-    scan_all(&core, &c);
-    assert!(restored(&core).contains(&restored_shows(0, 1)[1]));
+    assert!(imported(&core).contains(&imported_shows(1, 0)[2]));
 }
 
 /// #2238: the wait ends when the show is found: deleted after that, it goes as any show
-/// nothing tracks does. Forget takes one that still waits, and a second restore of the same
+/// nothing tracks does. Forget takes one that still waits, and a second import of the same
 /// file starts the wait again.
 #[test]
-fn a_restored_show_found_once_goes_with_its_folder() {
+fn an_imported_show_found_once_goes_with_its_folder() {
     let (dir, core, c) = common::open_core();
     let lib = dir.path().join("anime");
     put_episode(&lib, "Another");
@@ -870,13 +943,13 @@ fn a_restored_show_found_once_goes_with_its_folder() {
     let job = started(&core, Call::Import { path: path.clone() });
     common::wait_job(&c, job);
     scan_all(&core, &c);
-    assert!(restored(&core).contains(&restored_shows(0, 1)[2]));
+    assert!(imported(&core).contains(&imported_shows(0, 1)[2]));
 
     fs::remove_dir_all(lib.join("Matched")).unwrap();
     scan_all(&core, &c);
     let names = |core: &Core| -> Vec<String> {
         let first = |r: String| r.split(' ').next().unwrap().to_string();
-        restored(core).into_iter().map(first).collect()
+        imported(core).into_iter().map(first).collect()
     };
     assert_eq!(names(&core), ["Another", "Fixed", "Hidden"]);
 

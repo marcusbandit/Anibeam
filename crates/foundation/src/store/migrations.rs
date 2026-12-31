@@ -100,7 +100,7 @@ pub(crate) const LOCAL_ENTRIES_PROFILES: usize = 36;
 #[cfg(test)]
 pub(crate) const TMDB_WITH_ANILIST: usize = 40;
 
-/// The version that marks the shows a restore stored without their files (#2238).
+/// The version that marks the shows an import stored without their files (#2238).
 #[cfg(test)]
 pub(crate) const AWAITS_FILES: usize = 41;
 

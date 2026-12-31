@@ -687,10 +687,10 @@ mod tests {
         );
     }
 
-    /// #2238: a show an earlier restore left without its files waits for them, and one a
+    /// #2238: a show an earlier import left without its files waits for them, and one a
     /// scan found gone does not.
     #[test]
-    fn a_show_an_earlier_restore_left_missing_waits_for_its_files() {
+    fn a_show_an_earlier_import_left_missing_waits_for_its_files() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.db");
         {

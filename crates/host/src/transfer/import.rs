@@ -325,13 +325,13 @@ async fn import_series(
                 let id = match existing {
                     // The file wins on the flag; the row keeps the missing
                     // state it already has, since only a scan can say the
-                    // path came back. A missing one waits for its files from
-                    // here on, as it would had the file created it.
+                    // path came back. One without its path waits for its files
+                    // from here on, as it would had the file created it.
                     Some(id) => {
                         tx.execute(
-                            "UPDATE series SET hidden = ?2, awaits_files = awaits_files OR missing_since IS NOT NULL
+                            "UPDATE series SET hidden = ?2, awaits_files = awaits_files OR missing_since IS NOT NULL OR ?3
                              WHERE id = ?1",
-                            params![id, i64::from(entry.hidden)],
+                            params![id, i64::from(entry.hidden), !Path::new(&path).exists()],
                         )?;
                         id as u64
                     }
