@@ -9,7 +9,7 @@
 //! added here too; a shell that names one of its types fails to build until it is.
 
 pub use anibeam_contract::{
-    calls, column_strings, downloads, enums, error, events, records, words,
+    calls, column_strings, downloads, enums, error, events, moment, records, words,
 };
 pub use anibeam_contract::{
     calls::*, downloads::*, enums::*, error::*, events::*, records::*, words::*,

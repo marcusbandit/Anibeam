@@ -16,12 +16,15 @@ pub fn to_secs(t: SystemTime) -> i64 {
     }
 }
 
+/// A date the platform cannot hold (Windows starts at 1601) reads as 1970.
 pub fn from_secs(s: i64) -> SystemTime {
+    let d = Duration::from_secs(s.unsigned_abs());
     if s >= 0 {
-        UNIX_EPOCH + Duration::from_secs(s as u64)
+        UNIX_EPOCH.checked_add(d)
     } else {
-        UNIX_EPOCH - Duration::from_secs((-s) as u64)
+        UNIX_EPOCH.checked_sub(d)
     }
+    .unwrap_or(UNIX_EPOCH)
 }
 
 pub fn opt_from_secs(s: Option<i64>) -> Option<SystemTime> {

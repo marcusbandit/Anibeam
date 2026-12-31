@@ -19,6 +19,7 @@ pub struct JobRef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Event {
     pub seq: u64,
+    #[serde(with = "crate::moment")]
     pub at: SystemTime,
     pub level: Level,
     pub stage: Stage,

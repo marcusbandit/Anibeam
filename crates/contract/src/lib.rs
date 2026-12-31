@@ -11,6 +11,7 @@ pub mod enums;
 pub mod error;
 pub mod events;
 pub mod i18n;
+pub mod moment;
 pub mod records;
 pub mod words;
 

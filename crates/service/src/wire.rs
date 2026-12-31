@@ -25,8 +25,12 @@ pub enum Line {
 }
 
 impl Line {
+    /// One that cannot be written goes out as an error, never as an empty line.
     pub fn to_line(&self) -> String {
-        let mut text = serde_json::to_string(self).unwrap_or_default();
+        let mut text = serde_json::to_string(self).unwrap_or_else(|e| {
+            let error = CoreError::internal(format!("the answer could not be written: {e}"));
+            serde_json::to_string(&Line::Error(error)).unwrap_or_default()
+        });
         text.push('\n');
         text
     }

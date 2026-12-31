@@ -829,6 +829,15 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
+/// `answer`, or the ordinary `Internal` error shape when it panicked: one crossing the FFI
+/// boundary aborts the process.
+fn caught(answer: impl FnOnce() -> QJsonObject) -> QJsonObject {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(answer)).unwrap_or_else(|payload| {
+        let e = CoreError::internal(panic_text(&*payload));
+        to_qjson_object(&json!({ "error": json::error_json(&e) }))
+    })
+}
+
 /// One running job as QML reads it. A job seeded from `ListJobs` before it has reported
 /// progress takes the same shape as one that has just started, so a delegate never has to
 /// tell the two apart. `doing` is the kind in plain words for the status strip.
@@ -913,13 +922,9 @@ impl qobject::Door {
     /// `dispatch` with the reply reshaped before it becomes a QJsonObject, so what QML is
     /// handed is only what it reads; kept in the read cache under its own key.
     fn dispatch_shaped(&self, call: Result<Call, CoreError>, shape: Option<Shape>) -> QJsonObject {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match call {
+        caught(|| match call {
             Ok(c) => self.answer(c, shape),
             Err(e) => to_qjson_object(&json!({ "error": json::error_json(&e) })),
-        }))
-        .unwrap_or_else(|payload| {
-            let e = CoreError::internal(panic_text(&*payload));
-            to_qjson_object(&json!({ "error": json::error_json(&e) }))
         })
     }
 
@@ -1003,8 +1008,9 @@ impl qobject::Door {
         }
         let reply = core.call(call);
         let t1 = Instant::now();
-        let ok = reply.is_ok();
         let mut v = json::reply_json(reply);
+        // A reply that could not be written is an error too, and is not kept
+        let ok = v.get("error").is_none();
         if let Some(s) = shape {
             (s.apply)(&mut v);
         }
@@ -1492,6 +1498,9 @@ impl qobject::Door {
     /// read, cached and revalidated like it. `args`: tab, query, sort, direction, reveal,
     /// arrange, group, genre, now (ms), season (the current season's label).
     pub fn library_view(&self, args: &QJsonObject) -> QJsonObject {
+        caught(|| self.read_library_view(args))
+    }
+    fn read_library_view(&self, args: &QJsonObject) -> QJsonObject {
         let a = from_qjson_object(args);
         let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
         let call = (|| -> Result<Call, CoreError> {
@@ -1571,6 +1580,9 @@ impl qobject::Door {
         out
     }
     pub fn home_view(&self) -> QJsonObject {
+        caught(|| self.read_home_view())
+    }
+    fn read_home_view(&self) -> QJsonObject {
         const KEY: &str = "home view";
         let core = crate::runtime::core();
         let generation = core.generation();

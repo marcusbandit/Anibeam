@@ -344,9 +344,13 @@ fn report(
     events: impl IntoIterator<Item = Event>,
     wait: bool,
 ) -> i32 {
-    match answer {
+    let written = answer.and_then(|reply| {
+        serde_json::to_string_pretty(&reply)
+            .map_err(|e| CoreError::internal(format!("the reply could not be written: {e}")))
+    });
+    match written {
         Ok(reply) => {
-            println!("{}", serde_json::to_string_pretty(&reply).unwrap());
+            println!("{reply}");
             if jobs.is_empty() {
                 0
             } else {
