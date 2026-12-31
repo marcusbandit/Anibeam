@@ -576,7 +576,7 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
         Some("pw"),
     );
     http.push_for(
-        "torrents/info?hashes=aa|bb|cc",
+        "torrents/info",
         200,
         json!([{"hash": "aa", "state": "downloading", "progress": 0.5, "completion_on": -1},
                {"hash": "bb", "state": "checkingDL", "progress": 0.5, "completion_on": -1},

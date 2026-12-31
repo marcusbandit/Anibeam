@@ -798,11 +798,19 @@ async fn cancel_whole(
     } else {
         &t.name
     };
+    let checking = crate::wrote::first_check(&t.state, t.completion_on);
+    let stayed = || {
+        format!(
+            "Cancelled {name}. Its files stay: the client was still checking them, and they can \
+             be older than the download"
+        )
+    };
     if !crate::settings::files_here(&crate::settings::read(services)?) {
-        let wrote = !crate::wrote::first_check(&t.state, t.completion_on);
-        client.delete(std::slice::from_ref(&t.hash), wrote).await?;
-        if !wrote {
-            return Ok(format!("Cancelled {name}"));
+        client
+            .delete(std::slice::from_ref(&t.hash), !checking)
+            .await?;
+        if checking {
+            return Ok(stayed());
         }
         return Ok(format!(
             "Cancelled {name}, its files deleted on the torrent client"
@@ -822,6 +830,9 @@ async fn cancel_whole(
             .map_err(|e| CoreError::Internal {
                 message: format!("trash: {e}"),
             })??;
+    }
+    if checking && n == 0 {
+        return Ok(stayed());
     }
     Ok(format!("Cancelled {name}, {n} {}", trash::WHERE))
 }

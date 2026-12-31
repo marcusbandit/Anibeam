@@ -1116,11 +1116,19 @@ Item {
         page.searchError = ""
         page.notice = ""
     }
-    // One search per source that is on (or per name in `only`, which asks for the list on
-    // screen, or just gone from it while nothing is typed), all at once
+    // What one more source is asked: the list on screen, or just gone from it while nothing is
+    // typed. Sources that all failed leave no list
+    function listAsked() {
+        var typed = search.text.trim()
+        var up = page.state !== null || page.searching || Object.keys(page.searchResults).some(function(n) {
+            var st = page.searchResults[n].state
+            return st === "searching" || st === "done"
+        })
+        return page.listQuery !== "" && (up || typed === "") ? page.listQuery : typed
+    }
+    // One search per source that is on (or per name in `only`), all at once
     function runSearch(only) {
-        var up = page.state !== null || page.searching || Object.keys(page.searchResults).length > 0
-        var q = only && page.listQuery !== "" && (up || search.text.trim() === "") ? page.listQuery : search.text.trim()
+        var q = only ? page.listAsked() : search.text.trim()
         if (q === "") { search.focusInput(); return }
         var names = only && only.length ? only : page.enabledEndpoints.map(function(e) { return e.name })
         if (!names.length) {
@@ -1275,8 +1283,9 @@ Item {
     }
     // One more source asked with the search on screen: what the others found stays
     function searchMore(name) {
-        var q = page.listQuery || search.text.trim()
+        var q = page.listAsked()
         if (q === "") return
+        if (q !== page.listQuery) { page.runSearch([name]); return }
         var res = Object.assign({}, page.searchResults)
         var r = Door.searchReleases(q, name)
         if (r.error) { res[name] = { state: "error", error: page.errorWords(r.error), detail: page.detailOf(r.error) }; page.searchResults = res; return }

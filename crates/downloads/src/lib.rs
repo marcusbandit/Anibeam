@@ -2219,15 +2219,18 @@ pub fn remove_show(
             let checked: Vec<String> = if deletes {
                 qbt_client(&owner)
                     .await?
-                    .torrents_named(&hashes)
+                    // Not by their hashes, which a long show has too many of for an address
+                    .torrents()
                     .await?
                     .iter()
                     .filter(|t| wrote::first_check(&t.state, t.completion_on))
                     .map(|t| t.hash.to_ascii_lowercase())
+                    .filter(|h| hashes.iter().any(|x| x.eq_ignore_ascii_case(h)))
                     .collect()
             } else {
                 Vec::new()
             };
+            let mut left = checked.len() as u64;
             let client_deletes_files = deletes && checked.len() < hashes.len();
             // What goes to the trash: the series' folder, and what the torrents wrote outside
             // it, read before they go
@@ -2261,7 +2264,10 @@ pub fn remove_show(
                         if goes && !with_series {
                             // A torrent whose drive is out can have nothing to show for it
                             reachable(&owner.services, Some(&t.save_path))?;
-                            candidates.extend(wrote::candidates(&client, &t).await?);
+                            let wrote = wrote::candidates(&client, &t).await?;
+                            let checking = wrote::first_check(&t.state, t.completion_on);
+                            left += u64::from(checking && wrote.is_empty());
+                            candidates.extend(wrote);
                         }
                     }
                 }
@@ -2352,7 +2358,15 @@ pub fn remove_show(
                     None => anibeam_contract::words!("core-downloads-removed-the-show"),
                 }),
                 level: Level::Info,
-                message: format!("Removed {title}: {what}"),
+                message: if left > 0 {
+                    format!(
+                        "Removed {title}: {what}. The files of {} stay: the client was still \
+                         checking them, and they can be older than the download",
+                        plural(left, "torrent", "torrents")
+                    )
+                } else {
+                    format!("Removed {title}: {what}")
+                },
                 body: EventBody::ShowRemoved {
                     title,
                     rule,

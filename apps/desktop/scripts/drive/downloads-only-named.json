@@ -237,6 +237,67 @@
   "expect": "[[\"\",false,-1,\"Twice\"],[\"\",false,-1,\"Twice @one\"]]"
  },
  {
+  "eval": "var n = []; for (var i = 1; i < 60; i++) n.push('Example Show ' + i); function open() { frame.item.askRemoval(null, { heading: 'Example', base: '', rule: true, torrentCount: 0, names: n }, function() {}) } open(); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "wheel": "remove-sheet-names-pane",
+  "dy": 0
+ },
+ {
+  "wheel": "remove-sheet-names-pane",
+  "dy": -240
+ },
+ {
+  "until": "driver.item.findItem('remove-sheet-names-pane').contentY > 150",
+  "timeout": 4000
+ },
+ {
+  "key": "end"
+ },
+ {
+  "until": "Math.abs(driver.item.findItem('remove-sheet-names-pane').contentY - (driver.item.findItem('remove-sheet-names-pane').contentHeight - driver.item.findItem('remove-sheet-names-pane').height)) < 1",
+  "timeout": 4000
+ },
+ {
+  "key": "home"
+ },
+ {
+  "until": "driver.item.findItem('remove-sheet-names-pane').contentY === 0",
+  "timeout": 4000
+ },
+ {
+  "key": "pagedown"
+ },
+ {
+  "until": "driver.item.findItem('remove-sheet-names-pane').contentY > 100",
+  "timeout": 4000
+ },
+ {
+  "shot": "named-12-many-names"
+ },
+ {
+  "click": "remove-sheet-cancel"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "frame.item.askRemoval(null, { heading: 'Example', base: '', rule: true, torrentCount: 0, names: ['a', 'b'] }, function() {}); driver.item.findItem('remove-sheet-names-pane').contentY",
+  "expect": 0
+ },
+ {
+  "click": "remove-sheet-cancel"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
   "expect": 1
  },
@@ -387,6 +448,10 @@
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(typed, text) { p.clearSearch(); p.startList('Old', typed); input.text = text; p.runSearch(['one']); return p.listQuery } var said = [ask(true, 'New'), ask(false, 'New'), ask(false, '')]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
   "expect": "[\"New\",\"New\",\"Old\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(state) { p.clearSearch(); p.startList('Old', true); p.searchResults = { one: { state: state, search: { items: [] } } }; input.text = 'New'; return p.listAsked() } var said = ['error', 'idle', 'searching', 'done'].map(ask); p.clearSearch(); p.startList('Old', true); p.searchResults = { one: { state: 'error' } }; input.text = 'New'; p.searchMore('one'); said.push(p.listQuery); p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"New\",\"New\",\"Old\",\"Old\",\"New\"]"
  },
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); p.startList('Old', false); input.text = 'Old'; p.runSearch(); var said = [p.listQuery, p.listTyped]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",

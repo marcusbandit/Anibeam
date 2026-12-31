@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anibeam_contract::*;
+use anibeam_foundation::names::is_video;
 use anibeam_library::trash::Candidate;
 
 use crate::qbt::QbtClient;
@@ -66,9 +67,7 @@ fn in_folder(content: PathBuf, files: &[TorrentFile], unread: bool) -> Vec<PathB
         // those lie in the client's `.parts`: until it is whole, what has its name can be
         // another download's
         .filter(|f| f.priority != 0 || f.progress >= 1.0)
-        .filter_map(|f| {
-            on_disk(base.join(&f.name), f.progress, unread).filter(|p| could_be(p, f.size))
-        })
+        .filter_map(|f| on_disk(base.join(&f.name), f.progress, unread).filter(|p| could_be(p, f)))
         .collect();
     if has_own && holds_only(&content, &own) {
         return vec![content];
@@ -141,11 +140,13 @@ fn as_it_lies(path: PathBuf) -> Option<PathBuf> {
     (!gone(&finished)).then_some(finished)
 }
 
-/// Whether what lies at `path` can be a torrent's file of `size`. An empty one reads as whole at
-/// once, and the client leaves a folder or a fuller file of its name as it is.
-fn could_be(path: &Path, size: u64) -> bool {
+/// Whether what lies at `path` can be the torrent's file `f`. An empty one reads as whole at once,
+/// and the client leaves a folder or a fuller file of its name as it is. So does a small one it
+/// skips, once the piece it shares is there, though its bytes are only in the client's `.parts`.
+fn could_be(path: &Path, f: &TorrentFile) -> bool {
+    let sure = f.size > 0 && (f.priority != 0 || is_video(&f.name));
     match std::fs::symlink_metadata(path) {
-        Ok(there) => !there.is_dir() && (size > 0 || there.len() == 0),
+        Ok(there) => !there.is_dir() && (sure || there.len() == f.size),
         Err(_) => true,
     }
 }
@@ -350,6 +351,26 @@ mod tests {
         let mut goes = in_folder(show, &listed, false);
         goes.sort();
         assert_eq!(goes, [own, empty]);
+    }
+
+    #[test]
+    fn a_small_skipped_file_is_the_torrents_only_at_its_size() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Example Show");
+        let own = write(show.join("01.mkv"));
+        let subtitle = write(show.join("01.srt"));
+        let mut listed = files(&[("01.mkv", 1.0), ("01.srt", 1.0)]);
+        listed[1].priority = 0;
+        listed[1].size = 40;
+        assert_eq!(
+            in_folder(show.clone(), &listed, false),
+            std::slice::from_ref(&own),
+            "one put there by hand"
+        );
+        listed[1].size = 1;
+        let mut goes = in_folder(show, &listed, false);
+        goes.sort();
+        assert_eq!(goes, [own, subtitle]);
     }
 
     #[test]
