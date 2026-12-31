@@ -25,7 +25,7 @@ use anibeam_contract::*;
 use anibeam_foundation::paths::{normalise, under};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::settings as kv;
-use anibeam_library::drives::{self, Drives};
+use anibeam_library::drives::{self, Drives, Pick};
 
 use super::home::AnirssHome;
 use super::qbt::QbtClient;
@@ -99,37 +99,6 @@ impl Chosen {
             movie_path: path(self.movie_path).or(path(other.movie_path)),
             tags: self.tags.or(other.tags),
         }
-    }
-}
-
-/// A save folder picked in Settings, and the mount point it was on then.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Pick {
-    folder: String,
-    /// `SYSTEM_DISK` on the system disk. None when it is not known: the folder was picked
-    /// before this was kept, and was not there when it was looked up.
-    #[serde(default)]
-    mount: Option<String>,
-}
-
-/// The mount of a pick that was on no drive of its own.
-const SYSTEM_DISK: &str = "/";
-
-impl Pick {
-    /// A folder that is there now, with the mount it is on.
-    fn of(folder: &str) -> Pick {
-        let mount = drives::mount_of(Path::new(folder));
-        Pick {
-            folder: normalise(folder),
-            mount: Some(mount.map_or(SYSTEM_DISK.to_string(), |m| {
-                m.to_string_lossy().into_owned()
-            })),
-        }
-    }
-
-    fn out(&self) -> bool {
-        let mount = self.mount.as_deref().filter(|m| *m != SYSTEM_DISK);
-        mount.is_some_and(|m| drives::left(Path::new(&self.folder), Path::new(m)))
     }
 }
 
@@ -255,7 +224,7 @@ impl Whereabouts {
         Ok(Whereabouts {
             sources: sources.collect::<Result<_, _>>()?,
             drives: Drives::load(c)?,
-            picks: kv::get_or_default(c, kv::SAVE_FOLDERS_PICKED)?,
+            picks: drives::picks(c)?,
         })
     }
 
@@ -456,7 +425,7 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
         );
     services.store.write(move |c| {
         let mut blob: Chosen = kv::get(c, KEY)?.unwrap_or_default();
-        let mut picks: Vec<Pick> = kv::get_or_default(c, kv::SAVE_FOLDERS_PICKED)?;
+        let mut picks = drives::picks(c)?;
         blob.save_base = None;
         picks.extend(before);
         if let Some(picked) = picked {
@@ -464,7 +433,7 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
             blob.save_base = Some(picked.folder.clone());
             picks.push(picked);
         }
-        kv::set(c, kv::SAVE_FOLDERS_PICKED, &picks)?;
+        drives::set_picks(c, picks)?;
         kv::set(c, KEY, &blob)
     })
 }
@@ -475,6 +444,13 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
 pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, CoreError> {
     let s = settings::read(services)?;
     let chosen = planned(services, &s, settings::files_here(&s))?;
+    if chosen.from == SaveFolderFrom::Chosen
+        && !chosen.away
+        && let Some(folder) = chosen.save_base.clone()
+    {
+        let used = move |c: &mut Connection| drives::pick_used(c, &folder);
+        services.store.write_async(used).await?;
+    }
     let managed = s.torrent_mode == TorrentMode::Managed;
     let save_base = match chosen.save_base {
         Some(base) => base,
@@ -549,9 +525,7 @@ pub fn remove_roots(
     }
     let here = settings::files_here(&s);
     if here {
-        let picks: Vec<Pick> = services
-            .store
-            .read(|c| kv::get_or_default(c, kv::SAVE_FOLDERS_PICKED))?;
+        let picks = services.store.read(drives::picks)?;
         let dir = home.dir();
         roots.extend(
             picks

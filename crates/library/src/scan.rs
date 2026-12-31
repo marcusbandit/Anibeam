@@ -47,7 +47,7 @@ pub struct LibraryState {
     /// settle timer is never armed for one of these: the match it would ask
     /// for is already under way.
     pub match_in_flight: Mutex<HashSet<u64>>,
-    /// Sources a person asked to scan, until a whole scan has read them: what is there then
+    /// Sources a person asked to scan by name, until a whole scan has read them: what is there then
     /// is the library, also with the drive it was on before gone (`drives::remember`).
     asked: Mutex<HashSet<u64>>,
     /// Scopes asked for while a scan was already walking. Scan runs one at
@@ -1270,14 +1270,8 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
-    let asked = match source {
-        Some(id) => vec![id],
-        None => {
-            let all = library.services.store.read(all_targets)?;
-            all.into_iter().map(|t| t.id).collect()
-        }
-    };
-    recover(&library.state.asked).extend(asked);
+    // Not for a scan of everything: that names no folder whose drive may be out.
+    recover(&library.state.asked).extend(source);
     let scope = match source {
         Some(id) => ScanScope::Source(id),
         None => ScanScope::All,
@@ -1676,6 +1670,10 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 let videos = scanned.iter().map(|s| s.files.len() as u64).sum();
                                 let mount = mount.as_deref();
                                 drives::remember(tx, &root, mount, videos, held, asked)?;
+                                if asked {
+                                    let files = scanned.iter().flat_map(|s| &s.files);
+                                    drives::picks_found(tx, files.map(|f| f.path.as_str()))?;
+                                }
                             }
                             Ok(r)
                         })

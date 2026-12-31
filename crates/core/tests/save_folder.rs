@@ -718,7 +718,7 @@ fn a_picked_folder_waits_for_its_drive() {
 fn picked_on(r: &Rig, picks: &[(&str, Option<&str>)]) {
     let picks: Vec<_> = picks
         .iter()
-        .map(|(folder, mount)| json!({ "folder": folder, "mount": mount }))
+        .map(|(folder, mount)| json!([folder, mount]))
         .collect();
     r.core
         .store()
@@ -759,7 +759,7 @@ fn a_folder_picked_before_picks_were_kept_is_kept_with_its_mount_when_it_changes
             .unwrap()
     };
     let with_mount = kept();
-    assert!(with_mount[0]["mount"].is_string(), "{with_mount}");
+    assert!(with_mount[0][1].is_string(), "{with_mount}");
     picked_on(&r, &[]);
     pick(&r, None);
     assert_eq!(kept(), with_mount);
@@ -773,9 +773,56 @@ fn a_library_started_again_on_this_disk_is_taken_by_a_scan_asked_for() {
     drive_gone_from(&r, &path, &path);
     r.http.push_for("app/version", 200, "v5.0.0");
     assert_eq!(refused_over(&r, new_show()), path);
-    let job = started(&r.core, Call::Scan { source: None });
-    common::wait_job(&r.c, job);
+    // A scan of everything names no folder, and one stray show is not the library
+    let everything = started(&r.core, Call::Scan { source: None });
+    common::wait_job(&r.c, everything);
+    assert_eq!(refused_over(&r, new_show()), path);
+    let this_one = started(&r.core, Call::Scan { source: Some(1) });
+    common::wait_job(&r.c, this_one);
     assert_eq!(download(&r, None), format!("{path}/Show"));
+}
+
+#[test]
+fn a_scan_asked_for_takes_an_old_pick_where_it_is_now() {
+    let r = managed();
+    let show = common::library_show(r.dir.path(), &r.core, &r.c);
+    // The show's own folder was picked while a drive was mounted there, then reset. The drive
+    // is retired and its files are back at the same path.
+    picked_on(&r, &[(&show, Some(&show))]);
+    let episode_of_show = || Call::DownloadReleasesWith {
+        items: vec![episode(3)],
+        name: None,
+        options: DownloadOptions {
+            series: Some(1),
+            ..Default::default()
+        },
+    };
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, episode_of_show()), show);
+    let scan = started(&r.core, Call::Scan { source: Some(1) });
+    common::wait_job(&r.c, scan);
+    assert_eq!(download(&r, Some(1)), show);
+}
+
+/// `/dev/shm` is a file system of its own on every Linux machine.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_drive_mounted_at_a_picked_folder_later_is_the_one_it_is_on() {
+    let r = managed();
+    let on = tempfile::tempdir_in("/dev/shm").unwrap();
+    let picked = on.path().to_string_lossy().into_owned();
+    for before in [Some("/"), None] {
+        pick(&r, Some(&picked));
+        picked_on(&r, &[(&picked, before)]);
+        assert_eq!(download(&r, None), format!("{picked}/Show"));
+        let kept: serde_json::Value = r
+            .core
+            .store()
+            .read(|c| kv::get(c, kv::SAVE_FOLDERS_PICKED))
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept, json!([[picked, "/dev/shm"]]));
+    }
 }
 
 /// The Downloads page's own removal, with everything.

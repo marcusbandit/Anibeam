@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use anibeam_contract::CoreError;
+use anibeam_foundation::paths::{normalise, under};
 use anibeam_foundation::store::settings as kv;
 
 use crate::mounts;
@@ -104,6 +105,93 @@ pub(crate) fn forget(conn: &Connection, source: &str) -> Result<(), CoreError> {
         kv::set(conn, kv::LIBRARY_DRIVES, &all)?;
     }
     Ok(())
+}
+
+/// A save folder picked in Settings, and the mount point it was on when it was last seen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick {
+    pub folder: String,
+    /// `SYSTEM_DISK` on the system disk. None when it is not known: the folder was picked
+    /// before this was kept, and was not there when it was looked up.
+    pub mount: Option<String>,
+}
+
+/// The mount of a pick that was on no drive of its own.
+const SYSTEM_DISK: &str = "/";
+
+impl Pick {
+    /// A folder that is there now, with the mount it is on.
+    pub fn of(folder: &str) -> Pick {
+        let mount = mount_of(Path::new(folder));
+        Pick {
+            folder: normalise(folder),
+            mount: Some(mount.map_or(SYSTEM_DISK.to_string(), |m| {
+                m.to_string_lossy().into_owned()
+            })),
+        }
+    }
+
+    /// Whether it was on a drive that is not connected.
+    pub fn out(&self) -> bool {
+        let mount = self.mount.as_deref().filter(|m| *m != SYSTEM_DISK);
+        mount.is_some_and(|m| left(Path::new(&self.folder), Path::new(m)))
+    }
+}
+
+/// The save folders picked so far, the newest last.
+pub fn picks(conn: &Connection) -> Result<Vec<Pick>, CoreError> {
+    let all: Vec<(String, Option<String>)> = kv::get_or_default(conn, kv::SAVE_FOLDERS_PICKED)?;
+    let each = all.into_iter();
+    Ok(each.map(|(folder, mount)| Pick { folder, mount }).collect())
+}
+
+pub fn set_picks(conn: &Connection, picks: Vec<Pick>) -> Result<(), CoreError> {
+    let all: Vec<_> = picks.into_iter().map(|p| (p.folder, p.mount)).collect();
+    kv::set(conn, kv::SAVE_FOLDERS_PICKED, &all)
+}
+
+/// Looks up the picks that `again` names once more, and keeps what `keep` takes of the answer.
+fn look_again(
+    conn: &Connection,
+    again: impl Fn(&Pick) -> bool,
+    keep: impl Fn(&Pick, &Pick) -> bool,
+) -> Result<(), CoreError> {
+    let mut all = picks(conn)?;
+    let mut changed = false;
+    for pick in all.iter_mut().filter(|p| again(p)) {
+        let now = Pick::of(&pick.folder);
+        if now != *pick && keep(pick, &now) {
+            *pick = now;
+            changed = true;
+        }
+    }
+    if changed {
+        set_picks(conn, all)
+    } else {
+        Ok(())
+    }
+}
+
+/// A download goes to the picked `folder`: a drive mounted there since it was picked is the
+/// one it is on from now on.
+pub fn pick_used(conn: &Connection, folder: &str) -> Result<(), CoreError> {
+    let folder = normalise(folder);
+    let deeper = |was: &Pick, now: &Pick| {
+        let was = Path::new(was.mount.as_deref().unwrap_or(SYSTEM_DISK));
+        let now = Path::new(now.mount.as_deref().unwrap_or(SYSTEM_DISK));
+        now != was && now.starts_with(was)
+    };
+    look_again(conn, |p| p.folder == folder, deeper)
+}
+
+/// A scan a person asked for found `videos` in a library folder: a pick with some of them in
+/// it is taken where it is now, its old drive gone or not.
+pub(crate) fn picks_found<'a>(
+    conn: &Connection,
+    videos: impl Iterator<Item = &'a str> + Clone,
+) -> Result<(), CoreError> {
+    let found = |p: &Pick| videos.clone().any(|v| under(v, &p.folder));
+    look_again(conn, |p| p.out() && found(p), |_, _| true)
 }
 
 /// The mount point each of the library's folders was on.
