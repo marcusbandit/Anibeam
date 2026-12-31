@@ -119,13 +119,17 @@ impl Whose {
     /// belongs to the Tailscale user `me`. While that is not known it is who the
     /// device was before, and nobody for one seen while nobody was picked.
     pub fn asker(&self, me: Option<&str>) -> Asker {
+        // Before the missing user: a tagged device names none either, and it was no more
+        // than anybody else's while nobody was picked (#1830).
+        if me.is_none() && self.was == Was::Undecided {
+            return Asker::Unknown;
+        }
         let Some(user) = &self.user else {
             return Asker::Owner;
         };
-        let owners = match (me, self.was) {
-            (Some(me), _) => user.id == me,
-            (None, Was::Undecided) => return Asker::Unknown,
-            (None, was) => was == Was::Owner,
+        let owners = match me {
+            Some(me) => user.id == me,
+            None => self.was == Was::Owner,
         };
         if owners {
             return Asker::Owner;
@@ -539,6 +543,11 @@ mod tests {
         assert!(person(early.asker(Some("100")), "200"));
         // Nobody's by name, a tagged device or one never seen there: the owner's.
         assert_eq!(Whose::default().asker(Some("100")), Asker::Owner);
+        assert_eq!(Whose::default().asker(None), Asker::Owner);
+        // But a tagged one kept while nobody was picked waits for the pick as the rest do.
+        let tagged = whose(Some("nNas"), None, Was::Undecided);
+        assert_eq!(tagged.asker(None), Asker::Unknown);
+        assert_eq!(tagged.asker(Some("100")), Asker::Owner);
     }
 
     #[test]

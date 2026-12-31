@@ -74,6 +74,7 @@ SettingsTab {
     function pickOwner(i) {
         var r = Door.call("SetTailnetOwner", { user: i === 0 ? "" : tab.users[i - 1].id })
         if (r.error) frame.fail(r.error, function() { tab.pickOwner(i) })
+        reloadDevices()
     }
     function reloadHost() { var r = Door.call("GetHost", {}); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
     function reloadDevices() {
@@ -172,7 +173,7 @@ SettingsTab {
             label: words.t("settings-tailnet-owner")
             Dropdown {
                 objectName: "tailnet-owner-pick"
-                options: [words.t("settings-tailnet-owner-nobody")].concat(tab.users.map(function(u) { return u.name }))
+                options: [words.t("settings-tailnet-owner-nobody")].concat(frame.userNames(tab.users))
                 index: 1 + tab.users.map(function(u) { return u.id }).indexOf(tab.ownerUser)
                 onPicked: function(i) { tab.pickOwner(i) }
             }

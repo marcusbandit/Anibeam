@@ -28,22 +28,19 @@ Frost {
         category: "owner-ask"
         property bool putAway: false
     }
-    PrivacyBlur { id: veil; visible: false }
 
     function take(b) { tagged = !!b.tagged; users = b.users || [] }
-    // The tailnet is asked only while this computer shares; the fresh read comes as an event
+    // The tailnet is asked only while this computer shares; the fresh read comes as an event.
+    // Tailscale may start after Anibeam, so it is asked again with each change to the sharing
+    // until it says the computer is tagged
     function follow(status) {
-        if (status.enabled && !sharing) {
+        if (status.enabled && !tagged) {
             var r = Door.call("ListTailnetDevices", {})
             if (!r.error) take(r.reply)
         }
         sharing = status.enabled
     }
-    // Two people of one name are told apart by their login
-    function nameOf(p) {
-        var same = users.filter(function(q) { return q.name === p.name }).length > 1
-        return same && p.login ? p.login : p.name
-    }
+    readonly property var names: frame.userNames(users)
     function pick(id) {
         var r = Door.call("SetTailnetOwner", { user: id })
         if (r.error) frame.fail(r.error, function() { root.pick(id) })
@@ -89,9 +86,10 @@ Frost {
                 model: root.users
                 Button {
                     required property var modelData
+                    required property int index
                     objectName: "owner-ask-user"
                     icon: "user"
-                    text: veil.privacyOn ? veil.mask(root.nameOf(modelData)) : root.nameOf(modelData)
+                    text: root.names[index] || ""
                     onClicked: root.pick(modelData.id)
                 }
             }

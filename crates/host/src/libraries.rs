@@ -1145,7 +1145,8 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
                 tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
                 // Refused, or taken too late to say: without an id to count it once by,
                 // sent again it could count twice.
-                if !(unreached(&e) || (late(&e) && once.is_some() && takes_once(&host, index))) {
+                let taken_later = unreached(&e) || undecided(&e);
+                if !(taken_later || (late(&e) && once.is_some() && takes_once(&host, index))) {
                     continue;
                 }
                 // Back in front, in order, for the next time it answers.
@@ -1198,6 +1199,12 @@ fn unreached(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == "unreachable")
 }
 
+/// Whether an error says the computer does not know whose it is yet: it took nothing, and
+/// takes the call once its owner is picked (#1830).
+fn undecided(e: &CoreError) -> bool {
+    matches!(e, CoreError::Service { code, .. } if code == wire::UNDECIDED)
+}
+
 /// Whether an error says the computer took too long to answer: it may have taken the call.
 fn late(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == LATE)
@@ -1214,9 +1221,10 @@ fn takes_once(host: &Host, index: u16) -> bool {
 }
 
 /// Whether a call sent under an id that failed this way goes again later: one not
-/// reached, or one that timed out on a computer that counts it once.
+/// reached, one refused while the computer's owner is unknown, or one that timed out on a
+/// computer that counts it once.
 fn again(host: &Host, index: u16, e: &CoreError) -> bool {
-    unreached(e) || (late(e) && takes_once(host, index))
+    unreached(e) || undecided(e) || (late(e) && takes_once(host, index))
 }
 
 /// The computers the shell named, as hosts to read. Only a paired one is the owner's to send

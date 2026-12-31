@@ -838,6 +838,51 @@ fn a_paired_phone_is_known_by_its_key_while_the_tailnet_names_nobody() {
     assert_eq!(rt.block_on(send(bare)).0, 403);
 }
 
+/// #1830: on a computer whose Tailscale cannot be read, pairing is the way in: a phone that
+/// pairs over the tailnet is the owner's there, as one that pairs at home is.
+#[test]
+fn a_phone_that_pairs_while_the_tailnet_cannot_be_read_is_known_by_its_key() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(b"not a status".to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    let asked = Call::ListNotInterested;
+    assert_eq!(phone.call(&rt, &asked, &asked), 403);
+    phone.pair(&rt, &core);
+    assert_eq!(phone.call(&rt, &asked, &asked), 200);
+    // The key alone says who asks, so another call under its proof is refused, and so is
+    // one whose body was never signed.
+    let swapped = Call::OpenPlayback { file: 1 };
+    assert_eq!(phone.call(&rt, &asked, &swapped), 403);
+    assert_eq!(phone.call_at(&rt, &phone.sent_to(wire::CALL), &asked), 403);
+    // One paired before whose it is was kept is no worse off.
+    let old = Device {
+        key: DeviceKey::from_seed([5; 32]),
+        ..phone.at(&phone.base)
+    };
+    anibeam_core::host::keys::pair(core.host(), &old.key.public(), "old", None).unwrap();
+    assert_eq!(old.call(&rt, &asked, &asked), 200);
+
+    // Once the tailnet can be read it says whose each is, and that stays when it stops.
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    core.host().tailnet(true);
+    let tablet = old.at(&serve_as(&rt, &core, "100.64.0.3"));
+    let friends = |hello: Hello| assert_eq!(hello.profile.unwrap().name, "Friend");
+    friends(tablet.hello(&rt));
+    let stopped = br#"{"BackendState": "Stopped", "Self": {"ID": "", "UserID": 0}}"#;
+    core.set_tailscale_status(Some(stopped.to_vec()));
+    core.host().tailnet(true);
+    friends(tablet.hello(&rt));
+    // A key never placed is not the owner's now: this computer's owner has been named.
+    let third = Device {
+        key: DeviceKey::from_seed([9; 32]),
+        ..phone.at(&phone.base)
+    };
+    anibeam_core::host::keys::pair(core.host(), &third.key.public(), "third", None).unwrap();
+    assert_eq!(third.call(&rt, &asked, &asked), 403);
+}
+
 #[test]
 fn a_former_owners_phone_is_not_the_new_owners() {
     let rt = tokio::runtime::Runtime::new().unwrap();

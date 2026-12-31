@@ -1291,6 +1291,16 @@ FocusScope {
             return Qt.formatDateTime(d, words.t("activity-drawer-stamp-format"))
         return formatDate(d) + " " + formatTime(d)
     }
+    PrivacyBlur { id: namesVeil; visible: false }
+    // The Tailscale users a computer can belong to, as buttons and lists name them: two of one
+    // name are told apart by their login, and privacy mode hides them all
+    function userNames(users) {
+        return users.map(function(u) {
+            var same = users.filter(function(o) { return o.name === u.name }).length > 1
+            var name = same && u.login ? u.login : u.name
+            return namesVeil.privacyOn ? namesVeil.mask(name) : name
+        })
+    }
     function askPrivacyReveal(item, confirmFn) { privacyPopover.open(item, confirmFn) }
     function closePrivacyReveal(item) { if (!item || privacyPopover.target === item) privacyPopover.close() }
     // The last Downloads search, for this run only

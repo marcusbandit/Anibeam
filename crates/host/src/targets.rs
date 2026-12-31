@@ -139,7 +139,7 @@ pub(crate) fn from_host(e: CoreError, device: &str) -> CoreError {
             message,
         } if service == "host" => match code.as_str() {
             "unreachable" => return away(device),
-            "refused" => message,
+            "refused" | wire::UNDECIDED => message,
             _ => return CoreError::service("host", &code, message),
         },
         CoreError::Service { message, .. } => message,

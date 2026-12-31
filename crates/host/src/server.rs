@@ -254,11 +254,21 @@ enum Judged {
     /// From the home network and not a paired device: the hello and pairing
     /// alone (#558).
     Limited,
-    /// Answered as this profile, for this person as the tailnet names them, and
-    /// whether it came from off the tailnet.
-    Answered(u64, Option<TailnetUser>, bool),
+    /// Answered as this profile, for this person as the tailnet names them.
+    Answered(u64, Option<TailnetUser>, Way),
     /// Trusted, but the host cannot tell whose device it is.
     Nobody,
+}
+
+/// What a request [`trusted`] answers is known by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// Its tailnet address.
+    Tailnet,
+    /// The key it is signed with, on the tailnet, which cannot say whose it is (#1830).
+    Key,
+    /// The key it is signed with, from off the tailnet.
+    Outside,
 }
 
 /// What a device that must pair first is told, from the home network.
@@ -341,6 +351,7 @@ async fn trusted(
         // of one already paired (#558). Off the tailnet that is what was kept; on it,
         // what the tailnet says now, also of a device switched off there.
         let mut whose = None;
+        let mut way = if outside { Way::Outside } else { Way::Tailnet };
         if outside {
             if let keys::Proof::Paired { key, .. } = &proof {
                 match team.paired_as(key) {
@@ -372,15 +383,22 @@ async fn trusted(
                     tracing::warn!("host: whose device a paired key is was not kept: {e}");
                 }
             }
+            // Nothing on a computer whose Tailscale cannot be read says whose a device
+            // is: one that pairs is then taken as on the home network, until the tailnet
+            // says more. Only its pairing goes by this, so it is not kept above.
+            if whose.is_none() && sent_here && team.unsaid() {
+                whose = Some(keys::Whose::default());
+            }
             // The tailnet does not say whose device this is or whose this machine is, but
             // a paired one that signed this request for here is who its key says, as off
             // the tailnet (#1830). On a tagged machine nobody owns yet that says no more.
             if let (Some((Asker::Undecided, _)), keys::Proof::Paired { key, .. }) = (&asker, &proof)
                 && sent_here
-                && let Some(PairedAs::Asker(who, me)) = team.paired_as(key)
-                && who != Asker::Unknown
+                && let Some(PairedAs::Asker(who, me)) = team.paired_unplaced(key)
+                && !matches!(who, Asker::Unknown | Asker::Undecided)
             {
                 asker = Some((who, me));
+                way = Way::Key;
             }
         }
         // A paired proof opens only an address off the tailnet. One the host
@@ -418,13 +436,13 @@ async fn trusted(
             Asker::Owner => String::new(),
             Asker::Person(user) => user.id.clone(),
             Asker::Undecided => {
-                return Ok((proof, whose, Judged::Answered(NOBODY, None, outside)));
+                return Ok((proof, whose, Judged::Answered(NOBODY, None, way)));
             }
             Asker::Unknown => return Ok((proof, whose, Judged::Nobody)),
         };
         let known = recover(&served.profiles).get(&key).copied();
         if let Some(id) = known {
-            return Ok((proof, whose, Judged::Answered(id, who, outside)));
+            return Ok((proof, whose, Judged::Answered(id, who, way)));
         }
         let now = time::now_secs();
         let learned = me.is_some();
@@ -442,7 +460,7 @@ async fn trusted(
         Ok::<_, CoreError>((
             proof,
             whose,
-            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who, outside)),
+            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who, way)),
         ))
     })
     .await;
@@ -469,14 +487,17 @@ async fn trusted(
         Judged::Limited => {
             request.extensions_mut().insert(Limited);
         }
-        Judged::Answered(profile, who, outside) => {
-            if outside {
+        Judged::Answered(profile, who, way) => {
+            if way == Way::Outside {
                 // A request signed for another address was passed on by what answers there.
                 if !sent_here {
                     tracing::debug!("host refused {from}: signed for another address");
                     return error(StatusCode::FORBIDDEN, SIGNED_ELSEWHERE);
                 }
                 request.extensions_mut().insert(OffTailnet);
+            }
+            // The key alone says who asks, so it has to have signed all of the request.
+            if way != Way::Tailnet {
                 request = match signed_body(request).await {
                     Ok(request) => request,
                     Err(refused) => return *refused,
@@ -527,7 +548,7 @@ const SIGNED_BODY_MAX: usize = 2 * 1024 * 1024;
 /// `request` when its body is the one its proof was made for. Off the tailnet
 /// the connection is plain HTTP, so a device on the way could keep a proof and
 /// swap the call under it; there the signed query must hold the body's hash
-/// (`proof::with_body`).
+/// (`proof::with_body`). So it must on the tailnet when only the key says who asks.
 async fn signed_body(
     request: axum::extract::Request,
 ) -> Result<axum::extract::Request, Box<Response>> {
@@ -810,7 +831,15 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
 /// computer it is (#1830).
 pub(super) fn undecided(team: &Host) -> Response {
     let why = trust::undecided(team.tailnet_now().as_deref());
-    error(StatusCode::FORBIDDEN, &why)
+    // Under a code of its own, so a device keeps what it sent for later.
+    let core = CoreError::service("host", wire::UNDECIDED, why.clone());
+    let body = serde_json::json!({ "error": why, "core": core }).to_string();
+    (
+        StatusCode::FORBIDDEN,
+        [(header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+        .into_response()
 }
 
 async fn not_found() -> Response {
