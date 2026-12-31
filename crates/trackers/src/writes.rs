@@ -182,7 +182,7 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
         (None, Some(a)) => mal_lookup::saved(conn, a)?.flatten(),
         (None, None) => None,
     };
-    let total = published(conn, anilist)?;
+    let total = published(conn, anilist)?.map(|(total, _)| total);
     // A show no provider here knows the length of has the one it was completed
     // at, noted when a rewatch lowered its count (#1915)
     let total = match total {
@@ -199,45 +199,55 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
     })
 }
 
-/// The episode count AniList publishes for an entry. A count of nought is
-/// AniList saying it does not know yet, the same as a NULL, so it must never
-/// complete a list on the first episode.
-fn published(conn: &Connection, anilist: Option<u64>) -> Result<Option<u32>, CoreError> {
+/// The episode count AniList publishes for an entry, and its format. A count
+/// of nought is AniList saying it does not know yet, the same as a NULL, so it
+/// must never complete a list on the first episode.
+fn published(
+    conn: &Connection,
+    anilist: Option<u64>,
+) -> Result<Option<(u32, Option<String>)>, CoreError> {
     let Some(id) = anilist else {
         return Ok(None);
     };
-    Ok(conn
+    let row: Option<(Option<i64>, Option<String>)> = conn
         .query_row(
-            "SELECT episodes FROM anilist_media WHERE id = ?1",
+            "SELECT episodes, format FROM anilist_media WHERE id = ?1",
             params![id as i64],
-            |r| r.get::<_, Option<i64>>(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .optional()?
-        .flatten()
-        .and_then(|episodes| u32::try_from(episodes).ok())
-        .filter(|total| *total > 0))
+        .optional()?;
+    Ok(row.and_then(|(episodes, format)| {
+        let total = u32::try_from(episodes?).ok().filter(|total| *total > 0)?;
+        Some((total, format))
+    }))
 }
 
 /// The published count when `episode` is numbered past it, as in a second
 /// season's files 13 to 24 on its own entry of 12 (#2239). Such a number says
 /// nothing about how far the entry has got, so it is never sent. Only the
 /// published count tells: the one a rewatch noted (`local::kept_total`) is how
-/// far the list had got, and a new episode goes past it. A film's one file is
-/// the film, whatever number it reads as.
+/// far the list had got, and a new episode goes past it.
+///
+/// A film's file is the film, whatever number it reads as. The entry says what
+/// is one, since the scan calls any file on its own in a source a movie, an
+/// episode too; such a file is the whole of an entry of one episode.
 pub(crate) fn past_the_count(
     conn: &Connection,
     target: &Targets,
     episode: u32,
 ) -> Result<Option<u32>, CoreError> {
-    let Some(total) = published(conn, target.anilist)?.filter(|total| episode > *total) else {
+    let Some((total, format)) = published(conn, target.anilist)? else {
         return Ok(None);
     };
-    let film: bool = conn.query_row(
+    if episode <= total || format.as_deref() == Some("MOVIE") {
+        return Ok(None);
+    }
+    let alone: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND kind = 'movie')",
         params![target.series as i64],
         |r| r.get(0),
     )?;
-    Ok((!film).then_some(total))
+    Ok((total > 1 || !alone).then_some(total))
 }
 
 /// Whether every whole episode of `season` on disk is numbered past the
@@ -600,16 +610,19 @@ fn cached_id(target: &Targets, main: Tracker) -> Option<(Tracker, u64)> {
 /// completed on this device and the ones after it are not, at once, with no
 /// job. None then, where a tracker write answers with its job.
 ///
-/// A season numbered past the entry's count keeps them here as well, tracker
-/// or not (#2239): 13 is not the entry's, and neither is the 12 that taking
-/// 13 back asks for. A lone number past it is refused, as a mark is.
+/// `episode` is the one whose box was pressed. One numbered past the entry's
+/// count is refused as its mark is (#2239), ticked or taken back: 13 is not
+/// the entry's, and neither is the 12 that taking 13 back asks for. A client
+/// that does not say which it was is refused for a season on disk that is all
+/// numbered past it.
 pub fn set_progress(
     trackers: &Arc<Trackers>,
     series: u64,
     progress: u32,
     season: Option<u32>,
+    episode: Option<f64>,
 ) -> Result<Option<u64>, CoreError> {
-    set_progress_as(trackers, OWNER, series, progress, season)
+    set_progress_as(trackers, OWNER, series, progress, season, episode)
 }
 
 /// [`set_progress`] for one profile (#632). A person with no account behind
@@ -620,18 +633,19 @@ pub fn set_progress_as(
     series: u64,
     progress: u32,
     season: Option<u32>,
+    episode: Option<f64>,
 ) -> Result<Option<u64>, CoreError> {
     let target = trackers
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    let (past, whole_season) = trackers.services.store.read(|c| {
-        Ok((
-            past_the_count(c, &target, progress)?,
-            season_past_the_count(c, &target, season.unwrap_or(1))?,
-        ))
+    let pressed = episode.map(|e| e.floor() as u32);
+    let (past, entrys) = trackers.services.store.read(|c| {
+        let past = past_the_count(c, &target, pressed.unwrap_or(progress).max(progress))?;
+        let entrys = past.is_none()
+            && (pressed.is_some() || !season_past_the_count(c, &target, season.unwrap_or(1))?);
+        Ok((past, entrys))
     })?;
-    let entrys = past.is_none() && !whole_season;
     if kept_here(&trackers.services, &target, true)? {
         // A rewatch keeps its own count, and what the first watch finished
         // stays as it is (#1915). The last episode ends it, as a mark does.
@@ -672,20 +686,11 @@ pub fn set_progress_as(
         }
         return Ok(None);
     }
-    if let Some(total) = past {
-        say_past_the_count(&trackers.services, &target, progress, total);
-    }
-    if whole_season {
-        mark_here(
-            &trackers.services,
-            profile,
-            series,
-            progress,
-            season.unwrap_or(1),
-        )?;
-        return Ok(None);
-    }
-    if past.is_some() {
+    if !entrys {
+        // Taking one back is no news to the list
+        if let Some(total) = past.filter(|_| pressed.is_none_or(|e| progress >= e)) {
+            say_past_the_count(&trackers.services, &target, progress, total);
+        }
         return Err(CoreError::Refused {
             reason: Refusal::Unmatched,
         });

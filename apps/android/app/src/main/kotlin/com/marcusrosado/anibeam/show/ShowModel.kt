@@ -227,7 +227,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
         // Drawn at once; a failed call or a tracker's refusal takes it back
         val mine = Pending(target, season, row.file, !row.seen, number)
         pending = mine
-        progress(mine, before)
+        progress(mine, before, number)
     }
 
     /** Row [i] as the page draws it: with a mark not yet read back, as that mark leaves it. */
@@ -247,7 +247,8 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
         if (anchor.seen == p.watched) pending = null
     }
 
-    private fun progress(mine: Pending, before: Int?) {
+    /** [episode] is the one pressed: taking 13 back asks for 12, as ticking 12 does (#2239). */
+    private fun progress(mine: Pending, before: Int?, episode: Int) {
         val target = mine.target
         val season = mine.season
         viewModelScope.launch {
@@ -256,6 +257,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
                     put("series", series)
                     put("progress", target)
                     put("season", season)
+                    put("episode", episode)
                 }
                 if (before != null && kotlin.math.abs(target - before) > 1) {
                     val text = if (target > before) tr("mark-watched-up-to", "episode" to target)
@@ -264,7 +266,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
                         // Back up keeps the last one watched, back down the first one after
                         val back = if (before > target) Pending(before, season, 0, true, before) else Pending(before, season, 0, false, before + 1)
                         pending = back
-                        progress(back, null)
+                        progress(back, null, episode)
                     }
                 }
             } catch (e: CoreException) {

@@ -107,6 +107,7 @@ fn a_hidden_series_is_refused() {
             series,
             progress: 3,
             season: None,
+            episode: None,
         },
         Call::SetScore {
             series,
@@ -155,6 +156,7 @@ fn an_unmatched_series_is_refused() {
             series,
             progress: 1,
             season: None,
+            episode: None
         })
         .unwrap(),
         Reply::Ok
@@ -193,6 +195,7 @@ fn set_progress_marks_locally_when_no_tracker_is_connected() {
             series,
             progress: 2,
             season: None,
+            episode: None
         })
         .unwrap(),
         Reply::Ok
@@ -213,6 +216,7 @@ fn set_progress_marks_locally_when_no_tracker_is_connected() {
             series,
             progress: 0,
             season: None,
+            episode: None
         })
         .unwrap(),
         Reply::Ok
@@ -786,6 +790,7 @@ fn a_count_set_by_hand_replaces_a_kept_mark() {
             series,
             progress: 4,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -810,6 +815,7 @@ fn a_correction_that_fails_still_takes_a_kept_mark_back() {
             series,
             progress: 4,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -832,6 +838,7 @@ fn a_higher_count_that_fails_leaves_a_kept_mark() {
             series,
             progress: 7,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -1055,6 +1062,7 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
                 series,
                 progress,
                 season: Some(season),
+                episode: None,
             };
             if with_anilist {
                 entry(&http, 4, "CURRENT", 0);
@@ -1127,6 +1135,7 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
             series,
             progress,
             season: Some(season),
+            episode: None,
         })
         .unwrap()
     };
@@ -1264,28 +1273,53 @@ fn a_season_numbered_on_marks_nothing() {
     }
 }
 
-/// The watched box on such a season is kept here, both ways: taking 13 back
-/// asks for 12, which would complete the show.
+/// Presses the watched box of `episode`, which asks for `progress`.
+fn press(
+    core: &Core,
+    series: u64,
+    progress: u32,
+    season: u32,
+    episode: Option<f64>,
+) -> Result<Reply, CoreError> {
+    core.call(Call::SetProgress {
+        series,
+        progress,
+        season: Some(season),
+        episode,
+    })
+}
+
+/// The watched box on such a season changes nothing, ticked or taken back:
+/// taking 13 back asks for 12, which would complete the show. A client that
+/// does not say which box it was gets the same answer. An episode of the
+/// entry's own, watched elsewhere, still marks.
 #[test]
-fn a_season_numbered_on_is_ticked_here() {
+fn the_box_on_a_season_numbered_on_changes_nothing() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     let (series, _) = numbered_on(&core, Some(2), 0, "watching");
-    let set = |progress| {
-        let season = Some(2);
-        core.call(Call::SetProgress {
-            series,
-            progress,
-            season,
-        })
-    };
-    assert_eq!(set(14), Ok(Reply::Ok));
-    assert_eq!(ticked(&core, series), [13.0, 14.0]);
-    assert_eq!(said_past(&c), ["14"]);
-    assert_eq!(set(12), Ok(Reply::Ok));
-    assert!(ticked(&core, series).is_empty());
-    assert_eq!(said_past(&c), ["14"]);
+    fixtures::insert_completed(&core, series, "S02E13", 1);
+    assert_eq!(ticked(&core, series), [13.0]);
+    let asked = [
+        (14, Some(14.0)),
+        (12, Some(13.0)),
+        (14, None),
+        (12, None),
+        (0, None),
+    ];
+    for (progress, episode) in asked {
+        let answer = press(&core, series, progress, 2, episode);
+        assert_eq!(answer, Err(UNMATCHED), "{progress} {episode:?}");
+        assert_eq!(ticked(&core, series), [13.0]);
+    }
+    assert_eq!(said_past(&c), ["14", "14"], "taking one back is no news");
     assert!(http.requests().is_empty(), "{:?}", http.requests());
+
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    let job = job_of(press(&core, series, 5, 2, Some(5.0)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(sent(&http), [5]);
 }
 
 /// Renumbered with the fix the page offers, the files mark as any others: the
@@ -1316,8 +1350,8 @@ fn renumbered_files_mark_the_entry() {
     assert!(said_past(&c).is_empty());
 }
 
-/// A stray 13 beside 1 to 12 is turned away by a mark and by the box, and the
-/// twelfth still completes the show.
+/// A stray 13 beside 1 to 12 is turned away by a mark and by the box, taken
+/// back too, and the twelfth's own box still completes the show.
 #[test]
 fn a_stray_past_the_end_marks_nothing() {
     let http = FakeHttp::new();
@@ -1328,27 +1362,75 @@ fn a_stray_past_the_end_marks_nothing() {
         fixtures::insert_episode_file(&core, series, &path, f64::from(n), 1);
     }
     fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
-    fixtures::insert_tracker_entry(&core, "anilist", 1, 11, "watching", None);
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 5, "watching", None);
     let episode = 13.0;
     assert_eq!(
         core.call(Call::MarkEpisode { series, episode }),
         Err(UNMATCHED)
     );
-    let (progress, season) = (13, None);
-    assert_eq!(
-        core.call(Call::SetProgress {
-            series,
-            progress,
-            season
-        }),
-        Err(UNMATCHED)
-    );
+    for progress in [13, 12] {
+        let answer = press(&core, series, progress, 1, Some(13.0));
+        assert_eq!(answer, Err(UNMATCHED), "{progress}");
+    }
     assert_eq!(said_past(&c), ["13", "13"]);
     assert!(http.requests().is_empty());
 
-    entry(&http, 11, "CURRENT", 0);
+    entry(&http, 5, "CURRENT", 0);
     saved(&http);
-    mark(&core, &c, series, 12.0);
+    let job = job_of(press(&core, series, 12, 1, Some(12.0)).unwrap());
+    common::wait_job(&c, job);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+}
+
+/// A file on its own in a source is filed as a movie. The entry says whether
+/// it is one: an episode past its count is turned away, and a film is the film
+/// whatever its files read as, also once it has left the library.
+#[test]
+fn the_entry_says_what_is_a_film() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let src = fixtures::insert_source(&core, "/lib");
+    let path = "/lib/Example Show 2 - 13.mkv";
+    let loose = fixtures::insert_series(&core, src, SeriesKind::Movie, path, "Example Show 2");
+    fixtures::insert_episode_file(&core, loose, path, 13.0, 1);
+    fixtures::media(6, "Example Show 2")
+        .episodes(12)
+        .insert(&core);
+    fixtures::match_series(&core, loose, Some(6), None);
+    let (series, episode) = (loose, 13.0);
+    assert_eq!(
+        core.call(Call::MarkEpisode { series, episode }),
+        Err(UNMATCHED)
+    );
+    assert!(http.requests().is_empty());
+
+    // Two releases in a folder are filed as a show, and keep their number
+    let film = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Film 2", "Film 2");
+    for release in ["a", "b"] {
+        let path = format!("/lib/Film 2/Film 2 [{release}].mkv");
+        fixtures::insert_episode_file(&core, film, &path, 2.0, 1);
+    }
+    fixtures::media(1, "Film 2")
+        .episodes(1)
+        .format("MOVIE")
+        .insert(&core);
+    fixtures::match_series(&core, film, Some(1), None);
+    http.push_for("anilist", 502, "Bad Gateway");
+    assert!(!mark(&core, &c, film, 2.0)[0].ok);
+    core.store()
+        .write(move |c| {
+            c.execute("DELETE FROM series WHERE id = ?1", [film as i64])?;
+            Ok(())
+        })
+        .unwrap();
+    whole_list(&http, 0, "CURRENT", 0);
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
     let last = graphql_variables(&http, "SaveMediaListEntry")
         .pop()
         .unwrap();
@@ -1356,7 +1438,7 @@ fn a_stray_past_the_end_marks_nothing() {
 }
 
 /// A show whose count nobody publishes takes any number, also past the count
-/// a rewatch noted, and a film is the film whatever its file reads as.
+/// a rewatch noted.
 #[test]
 fn only_a_published_count_turns_a_number_away() {
     let http = FakeHttp::new();
@@ -1379,22 +1461,6 @@ fn only_a_published_count_turns_a_number_away() {
     saved(&http);
     mark(&core, &c, series, 13.0);
     assert_eq!(sent(&http), [13]);
-
-    let src = fixtures::insert_source(&core, "/films");
-    let film = fixtures::insert_series(&core, src, SeriesKind::Movie, "/films/Film 2.mkv", "Film");
-    fixtures::insert_episode_file(&core, film, "/films/Film 2.mkv", 2.0, 1);
-    fixtures::media(5, "Film")
-        .episodes(1)
-        .format("MOVIE")
-        .insert(&core);
-    fixtures::match_series(&core, film, Some(5), None);
-    entry(&http, 0, "PLANNING", 0);
-    saved(&http);
-    mark(&core, &c, film, 2.0);
-    let last = graphql_variables(&http, "SaveMediaListEntry")
-        .pop()
-        .unwrap();
-    assert_eq!(last["status"], "COMPLETED");
 }
 
 /// A mark an older version kept through an outage is dropped, not sent.

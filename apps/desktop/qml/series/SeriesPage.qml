@@ -466,12 +466,14 @@ Item {
         optimisticWatched = !watched
         // The season goes along for a show with no tracker, whose marks are kept per season
         var id = props.id, season = ep.season || 1
-        var r = Door.call("SetProgress", { series: id, progress: Math.max(0, target), season: season > 0 ? season : null })
-        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.call("SetProgress", { series: id, progress: Math.max(0, target), season: season > 0 ? season : null }) }, "")); return }
+        // The episode pressed goes along too: taking 13 back asks for 12, as ticking 12 does (#2239)
+        var set = function(progress) { return Door.call("SetProgress", { series: id, progress: Math.max(0, progress), season: season > 0 ? season : null, episode: ep.number }) }
+        var r = set(target)
+        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return set(target) }, "")); return }
         // A mark that moves more than one episode says so, with the way back
         if (before >= 0 && Math.abs(target - before) > 1)
             frame.toast(target > before ? words.t("series-watched-up-to", { episode: words.episodeName("", target) }) : words.t("series-unwatched-from", { episode: words.episodeName("", target + 1) }), 8, words.t("series-undo"),
-                        function() { Door.call("SetProgress", { series: id, progress: Math.max(0, before), season: season > 0 ? season : null }); optimisticProgress = -1; optimisticFile = -1 })
+                        function() { set(before); optimisticProgress = -1; optimisticFile = -1 })
     }
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
