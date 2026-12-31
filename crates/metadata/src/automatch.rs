@@ -316,16 +316,16 @@ async fn stamp_attempt(
         .await
 }
 
-/// The name of a series that has no match and is still on disk.
-async fn unmatched_name(services: &Services, series: u64) -> Result<Option<String>, CoreError> {
+/// The name of a series that is still on disk, and whether it has a match.
+async fn name_now(services: &Services, series: u64) -> Result<Option<(String, bool)>, CoreError> {
     services
         .store
         .write_async(move |c| {
             Ok(c.query_row(
-                "SELECT folder_name FROM series
-                 WHERE id = ?1 AND provider IS NULL AND missing_since IS NULL",
+                "SELECT folder_name, provider IS NOT NULL FROM series
+                 WHERE id = ?1 AND missing_since IS NULL",
                 params![series as i64],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?)
         })
@@ -666,14 +666,21 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
                     attempt(&owner, series, &folder, kind, &order).await
                 };
                 if !matches!(turn, Ok(Turn::Missed | Turn::Overtaken)) {
-                    break turn;
+                    break Some(turn);
                 }
-                match unmatched_name(&owner.services, series).await? {
-                    Some(name) if name != folder => folder = name,
-                    _ => break turn,
+                match name_now(&owner.services, series).await? {
+                    None => break None,
+                    Some((_, true)) => {
+                        had += 1;
+                        break None;
+                    }
+                    Some((name, false)) if name != folder => folder = name,
+                    Some(_) => break Some(turn),
                 }
                 ctx.checkpoint()?;
             };
+            // Gone from disk meanwhile, or matched by the user
+            let Some(outcome) = outcome else { continue };
             match outcome {
                 Ok(Turn::Matched(hit)) => {
                     matched += 1;
@@ -686,9 +693,7 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
                         ctx.changed(card);
                     }
                 }
-                // Matched by someone else meanwhile, or gone
-                Ok(Turn::Overtaken) => had += 1,
-                Ok(Turn::Missed) => {
+                Ok(Turn::Missed | Turn::Overtaken) => {
                     unmatched += 1;
                     // A cleared match keeps its versionless stamp: a miss
                     // stamped with the version would let the next version's

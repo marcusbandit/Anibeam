@@ -70,6 +70,9 @@ static OVA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:OVA|OAD|ONA
 static SPECIAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bSpecials?\b").unwrap());
 static ORDINAL_SEASON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b([0-9]+)(?:st|nd|rd|th)\s+Season\b").unwrap());
+/// A folder for one episode of a season (`Show.S01E11-GRP`): the title and the season.
+static EPISODE_OF_SEASON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(.*?)\bS([0-9]{1,2})E[0-9]{1,4}\b").unwrap());
 static PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\(.*?\)\s*").unwrap());
 static DOT_YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.[0-9]{4}\.").unwrap());
 static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:19|20)[0-9]{2}$").unwrap());
@@ -162,20 +165,34 @@ pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
     is_bare_label(folder_name, &title_key(&clean_folder_title(above)))
 }
 
-/// The part of the show in the folder above that a folder is named for, whatever the
-/// release says after it: `Season 1`, `Show S01 1080p`. None for the part of some other
-/// title (`Other Show S01`).
+/// The part of the show in the folder above that a folder holds by its name, whatever the
+/// release says after it: `Season 1`, `Show S01 1080p`, `Show S01E05`. One with the show's
+/// title alone (`[Group] Show (1080p)`) holds the first season, and one with a season and the
+/// OVA beside it (`Show S01+OVA`) that season. None for some other title (`Other Show S01`).
 pub(crate) fn part_of_show(folder_name: &str, above: &str) -> Option<Part> {
-    let part = part_named(folder_name)?;
+    let above = [clean_folder_title(above), clean_movie_title(above)].map(|t| title_key(&t));
+    let is_show = |title: &str| above.contains(&title_key(title));
     let cleaned = clean_folder_title(folder_name);
+    if let Some(m) = EPISODE_OF_SEASON.captures(&cleaned) {
+        return is_show(&m[1]).then(|| m[2].parse().ok().map(Part::of_season))?;
+    }
+    let Some(part) = part_named(folder_name) else {
+        return is_show(&clean_movie_title(folder_name)).then_some(Part::Season(1));
+    };
     let label = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
         .into_iter()
         .chain(SEASON_PATTERNS.iter())
         .filter_map(|re| re.find(&cleaned))
         .map(|m| m.start())
         .min()?;
-    let title = title_key(&cleaned[..label]);
-    (title.is_empty() || title == title_key(&clean_folder_title(above))).then_some(part)
+    let title = &cleaned[..label];
+    if !title_key(title).is_empty() && !is_show(title) {
+        return None;
+    }
+    Some(match (part, ova_season(&cleaned)) {
+        (Part::Ova, Some(n)) => Part::of_season(n),
+        _ => part,
+    })
 }
 
 /// Whether a folder is named for one episode, as a torrent of one brings it.
@@ -923,9 +940,15 @@ mod tests {
             ("Show S01 1080p", Some(Part::Season(1))),
             ("[Group] Show - 2nd Season [BD]", Some(Part::Season(2))),
             ("Show OVA", Some(Part::Ova)),
+            ("Show S01 Specials", Some(Part::Special)),
+            ("Show S01+OVA", Some(Part::Season(1))),
+            ("Show.S01E11-GRP", Some(Part::Season(1))),
+            ("Show", Some(Part::Season(1))),
+            ("[Group] Show (1080p)", Some(Part::Season(1))),
+            ("Show 2", None),
             ("Seed", None),
             ("Seed Season 1", None),
-            ("Show", None),
+            ("Seed.S01E11-GRP", None),
         ] {
             assert_eq!(part_of_show(folder, "Show"), part, "{folder}");
         }

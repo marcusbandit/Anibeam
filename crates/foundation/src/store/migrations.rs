@@ -57,7 +57,7 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0039_only_what_is_used.sql")),
         // Changes no key either.
         M::up(include_str!("sql/0040_tmdb_match_with_anilist_id.sql")),
-        // Adds a column and marks rows with it.
+        // Adds two columns and marks rows with the first.
         M::up(include_str!("sql/0041_awaits_files.sql")),
     ])
 });
