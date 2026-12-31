@@ -131,7 +131,7 @@ static SEASON_SCRIPT_RE: LazyLock<Regex> =
 
 /// The longest run AniList keeps as one entry: a year of weekly episodes. A longer one (One
 /// Piece, Naruto Shippuuden) is a run its releases cut into seasons of their own.
-const ONE_SEASON: u32 = 52;
+pub const ONE_SEASON: u32 = 52;
 
 /// The show's own names (`Show::names`), or its queries and title when it has none.
 fn own_names(show: &Show) -> Vec<&str> {
