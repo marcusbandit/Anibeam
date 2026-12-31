@@ -526,7 +526,7 @@ impl Show {
             )?;
         }
         let mut stmt = c.prepare(
-            "SELECT f.number, f.season, f.path, x.path IS NOT NULL FROM files f
+            "SELECT f.number, f.season, f.path, x.reading, x.was FROM files f
              LEFT JOIN file_fixes x ON x.path = f.path
              WHERE f.series_id = ?1 AND f.kind = 'episode' AND f.number IS NOT NULL ORDER BY f.path",
         )?;
@@ -536,7 +536,7 @@ impl Show {
                     r.get::<_, f64>(0)?,
                     r.get::<_, Option<u32>>(1)?,
                     r.get::<_, String>(2)?,
-                    r.get::<_, bool>(3)?,
+                    fixes_season(r.get(3)?, r.get(4)?),
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -572,6 +572,17 @@ impl Show {
             .map(|(_, path)| path.clone())
             .collect()
     }
+}
+
+/// Whether a quick fix gave a file its season. The sheet sends the one the scan read along
+/// with a corrected number, which says nothing of the season.
+fn fixes_season(reading: Option<String>, was: Option<String>) -> bool {
+    let season = |json: Option<String>| match serde_json::from_str(&json?).ok()? {
+        FileReading::Episode { season, .. } => season,
+        FileReading::Extra { .. } => None,
+    };
+    let given = season(reading);
+    given.is_some() && given != season(was)
 }
 
 /// Every name AniList has for the entries `which` finds from this one.
@@ -2326,6 +2337,36 @@ mod tests {
         let out = |season, n| left_out((season, n), &plain(), "", &t, &files);
         assert!(out(Code(2), 3));
         assert!(!out(Code(2), 4) && !out(Code(2), 5) && !out(Number(1), 3));
+    }
+
+    #[test]
+    fn a_fix_of_the_number_alone_leaves_the_season_to_the_name() {
+        let (_d, store, paths) = holding(
+            "[Old] Example Show S01-S02 [BD]",
+            &[("Example Show S2 - 03.mkv", Some(1))],
+        );
+        let fix = |season: u32| {
+            let path = paths[0].clone();
+            store
+                .write(move |c| {
+                    let json = |season: u32, number: f64| {
+                        let season = Some(season);
+                        serde_json::to_string(&FileReading::Episode { number, season }).unwrap()
+                    };
+                    c.execute(
+                        "INSERT OR REPLACE INTO file_fixes (path, reading, was, fixed_at)
+                         VALUES (?1, ?2, ?3, 0)",
+                        params![path, json(season, 3.0), json(1, 2.0)],
+                    )?;
+                    c.execute("UPDATE files SET season = ?1", [season])?;
+                    Ok(())
+                })
+                .unwrap();
+            let show = store.read(|c| Show::read(c, Some(1))).unwrap();
+            show.files[0].1
+        };
+        assert_eq!(fix(1), Some(Code(2)));
+        assert_eq!(fix(3), Some(Number(3)));
     }
 
     #[test]
