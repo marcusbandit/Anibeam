@@ -108,6 +108,8 @@ FocusScope {
     // job runs, and the outcome settles it.
     property bool tracked: false
     property real markJob: -1
+    // The episode last marked, for a retry: its outcome names no season
+    property var lastMark: null
     // An episode streamed from another computer (#1778): its session is that computer's,
     // so Watch together, which needs a session here, is not offered
     readonly property bool fromHost: !!session && session.session >= hostIds
@@ -790,6 +792,7 @@ FocusScope {
     // The series, episode and season are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
     function markEpisode(series, episode, season) {
+        lastMark = { series, episode, season }
         var call = { series, episode, season: season ?? null }
         // A host's episode is marked over the network: the window does not wait on it (#1778)
         if (series >= hostIds
@@ -835,7 +838,9 @@ FocusScope {
         // A list that did not answer (not a refusal) gets Try again, which marks the same
         // episode again
         var failed = list.some(function(o) { return !o.ok && !o.reason })
-        page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(series, episode) } : null)
+        var again = lastMark && lastMark.series === series && Math.floor(lastMark.episode) === episode ? lastMark
+                  : { series, episode, season: episode === Math.floor(fileNumber) ? episodeSeason : null }
+        page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(again.series, again.episode, again.season) } : null)
         // The episode before can be tracked once this one is already open (a skipped ending
         // opens the next in seconds), and its outcome says nothing about this one
         if (episode !== Math.floor(fileNumber)) return

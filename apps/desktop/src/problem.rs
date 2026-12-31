@@ -273,6 +273,14 @@ pub fn plain(e: &CoreError) -> Problem {
         {
             problem(message.trim(), String::new(), Fix::Retry)
         }
+        // The same again would answer the same (#2165)
+        CoreError::Service {
+            service,
+            code,
+            message,
+        } if service == "host" && code == "episode-elsewhere" => {
+            problem(message.trim(), String::new(), Fix::None)
+        }
         CoreError::Service { service, code, .. } => service_problem(service, code),
     }
 }
@@ -571,6 +579,11 @@ mod tests {
         assert_eq!(p.said, "desk is not responding right now.");
         assert!(!p.said.contains("site"));
         assert_eq!(p.fix, Fix::Retry);
+        // Nothing to try again where only the other one can change it
+        let said = "Episodes that are only on desk cannot be marked from here.";
+        let only = plain(&CoreError::service("host", "episode-elsewhere", said));
+        assert_eq!((only.said.as_str(), only.next.as_str()), (said, ""));
+        assert_eq!(only.fix, Fix::None);
         // Any other host error keeps the translated lines it had.
         let other = plain(&CoreError::service("host", "refused", "streaming is off"));
         assert_ne!(other.said, "streaming is off");

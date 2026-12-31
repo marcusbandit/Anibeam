@@ -509,6 +509,7 @@ struct Pair {
     http: Arc<FakeHttp>,
     phone: Arc<Core>,
     computer: Arc<Core>,
+    heard: Arc<anibeam_core::events::Collector>,
     mine: u64,
     theirs: u64,
     _dirs: [common::Dir; 2],
@@ -559,6 +560,7 @@ fn pair_with(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)], tracker: bool)
         http,
         phone: a,
         computer: b,
+        heard: a_c,
         mine,
         theirs,
         _dirs: [a_dir, b_dir],
@@ -589,6 +591,18 @@ fn tick(p: &Pair, season: u32, progress: u32) -> Reply {
         season: Some(season),
     };
     p.phone.call(call).unwrap()
+}
+
+/// The computer still lists its library and plays none of it, and the phone has read so.
+fn stop_streaming(p: &Pair) {
+    let get = p.computer.call(Call::GetPreferences).unwrap();
+    let Reply::Preferences { mut preferences } = get else {
+        panic!()
+    };
+    preferences.stream_over_tailscale = false;
+    let off = Call::SetPreferences { preferences };
+    p.computer.call(off).unwrap();
+    read(&p.phone, &p.heard);
 }
 
 fn wrote(http: &FakeHttp) -> bool {
@@ -635,6 +649,15 @@ fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
     let p = pair(&run(1, 1..=12), &run(2, 1..=5));
     assert!(said(set(&p, 3)));
     assert!(seen(&p.phone, p.mine, 2).is_empty());
+    // Nor on a computer that does not stream, whose rows have no file to play
+    stop_streaming(&p);
+    let page = Call::GetSeries { series: p.mine };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    let there = detail.episodes.iter().filter(|e| e.season == Some(2));
+    assert!(there.clone().count() == 5 && there.clone().all(|e| e.file == 0));
+    assert!(said(set(&p, 3)));
 
     let mine = [run(1, 1..=12), run(2, 1..=3)].concat();
     let p = pair(&mine, &run(2, 3..=5));
@@ -680,6 +703,19 @@ fn a_rewatch_of_a_season_held_elsewhere_leaves_this_one_alone() {
     };
     let next = detail.episodes.iter().find(|e| e.next_up).unwrap();
     assert_eq!((next.season, next.number), (Some(1), 3.0));
+
+    // With season 1 not to be played from there, no episode of season 2 stands in for it
+    for key in ["S02E04", "S02E05", "S02E06"] {
+        fixtures::insert_completed(&p.phone, p.mine, key, long_ago);
+    }
+    stop_streaming(&p);
+    let page = Call::GetSeries { series: p.mine };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    assert_eq!(seen(&p.phone, p.mine, 2).len(), 6);
+    assert_eq!(detail.next_up, None);
+    assert!(!detail.episodes.iter().any(|e| e.next_up));
 }
 
 /// With no tracker, the player's button on a later season finishes it on both, and a special

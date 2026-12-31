@@ -1125,8 +1125,7 @@ impl Core {
                     let Reply::SeriesDetail { detail } = page else {
                         return Err(CoreError::internal("the page's reply was not one"));
                     };
-                    missed =
-                        crate::host::libraries::beyond_reach(&self.host, &detail, season, progress);
+                    missed = crate::host::libraries::beyond_reach(&detail, season, progress);
                 }
                 let set = writes::set_progress(&self.trackers, series, progress, season)?;
                 missed.map_or_else(|| Ok(started_or_ok(set)), Err)

@@ -76,7 +76,7 @@ Item {
             root.episodeNumber = ep ? ep.number : stray ? stray.number : -1
             Qt.callLater(root.counted)
             if (!ep || (d.asks_rewatch || []).indexOf(file) < 0) { root.rewatchAsked = -1; if (!root.rewatchStarted) root.rewatchOf = null; return }
-            if (root.rewatchAsked !== series && !root.counts) root.rewatchOf = { series: series, number: ep.number, season: ep.season || null }
+            if (root.rewatchAsked !== series && !root.counts) root.rewatchOf = { series: series, number: ep.number, season: ep.season ?? null }
             root.rewatchAsked = series
         }, root)
     }

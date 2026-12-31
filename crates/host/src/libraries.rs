@@ -1043,22 +1043,18 @@ pub fn any(host: &Host) -> bool {
 /// What to say of a count set in `season` of this device's own show and kept off every list,
 /// when it was to change an episode only another device holds: that one is saved nowhere
 /// (#2165). `page` is as it was drawn when the count was set.
-pub fn beyond_reach(
-    host: &Host,
-    page: &SeriesDetail,
-    season: u32,
-    progress: u32,
-) -> Option<CoreError> {
+pub fn beyond_reach(page: &SeriesDetail, season: u32, progress: u32) -> Option<CoreError> {
     let past = f64::from(progress) + 1.0;
-    let index = page
+    let changed = page
         .episodes
         .iter()
         .filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0)
-        .filter(|e| e.watched != (e.number < past))
-        .find_map(|e| overlay::split(e.file))?
-        .0;
-    let hosts = host.libraries.libraries();
-    let device = hosts.iter().find(|l| l.index == index)?.name.clone();
+        .filter(|e| e.watched != (e.number < past));
+    // By its places: an episode on a computer that does not stream has no file id
+    let away = changed
+        .filter(|e| e.places.iter().all(|p| p.holder != Holder::Here))
+        .find_map(|e| e.places.first())?;
+    let device = away.device.clone();
     Some(CoreError::service(
         "host",
         "episode-elsewhere",

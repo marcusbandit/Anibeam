@@ -615,6 +615,13 @@ fn next_across(detail: &mut SeriesDetail, unticked: bool, outside: &BTreeSet<u32
     // A pick made again skips a file still being written, as the first one did
     let plays = |e: &Episode| e.file != 0 && !(unticked && e.downloading.is_some());
     let Some(at) = (after..rows.len()).find(|&i| !rows[i].watched && plays(&rows[i])) else {
+        // Nothing left to play, and the pick was of a season the rewatch does not go over
+        for e in detail.episodes.iter_mut().filter(|e| e.next_up) {
+            if e.watched && outside.contains(&e.season.unwrap_or(1)) {
+                e.next_up = false;
+                detail.next_up = None;
+            }
+        }
         return;
     };
     if split(rows[at].file).is_none() && !unticked {
