@@ -1,6 +1,6 @@
 // One torrent as the torrent client reports it: the name, its state in words, the facts
 // in the ledger cut (done of size, speed, time left, peers), a 2 px progress line along
-// the foot, and Stop or Start and Remove at the right. Remove opens the removal sheet
+// the foot, and Stop, Start or (once it is all there, #2286) Seed, and Remove at the right. Remove opens the removal sheet
 // (the torrent goes, and with a tick what it downloaded goes to the trash).
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -10,6 +10,7 @@ Item {
     property var torrent: ({})
     signal stop()
     signal start()
+    signal seed()
     signal removeAsked(Item anchor)
 
     readonly property var t: torrent || ({})
@@ -96,13 +97,15 @@ Item {
         spacing: theme.space(1.5)
         Button {
             visible: !root.erred
-            text: root.stopped ? words.t("action-start") : words.t("torrent-row-stop")
-            icon: root.stopped ? "play" : "pause"
+            objectName: "torrent-run"
+            readonly property bool seeds: root.stopped && root.done
+            text: seeds ? words.t("torrent-row-seed") : root.stopped ? words.t("action-start") : words.t("torrent-row-stop")
+            icon: seeds ? "upload" : root.stopped ? "play" : "pause"
             flat: true
             small: true
             // The whole row height clicks it
             hitHeight: root.height
-            onClicked: root.stopped ? root.start() : root.stop()
+            onClicked: seeds ? root.seed() : root.stopped ? root.start() : root.stop()
         }
         Button {
             id: removeButton

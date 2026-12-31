@@ -32,6 +32,7 @@ fn settings(mode: TorrentMode, torrent_url: &str) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
+        seed_rooms: false,
     }
 }
 
@@ -110,6 +111,8 @@ fn episode(n: u32) -> Release {
 
 /// Downloads one episode and returns the folder the add named.
 fn download(r: &Rig, series: Option<u64>) -> String {
+    // The core asks whether its client is up, and how old it is for the seeding limit
+    r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("torrents/add", 200, "Ok.");
     let job = started(
@@ -134,6 +137,8 @@ fn download(r: &Rig, series: Option<u64>) -> String {
 
 /// Downloads one film and returns the folder the add named.
 fn download_film(r: &Rig) -> String {
+    // The core asks whether its client is up, and how old it is for the seeding limit
+    r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("torrents/add", 200, "Ok.");
     let done = common::wait_job(&r.c, started(&r.core, film()));
@@ -148,6 +153,7 @@ fn film() -> Call {
     Call::DownloadMovie {
         link: format!("magnet:?xt=urn:btih:{:040x}", 7),
         needs_video: false,
+        provider: String::new(),
         to: Vec::new(),
     }
 }
@@ -428,12 +434,13 @@ fn what_needs_no_save_folder_works_with_the_library_drive_out() {
     common::library_show(r.dir.path(), &r.core, &r.c);
     std::fs::rename(r.dir.path().join("lib"), r.dir.path().join("unplugged")).unwrap();
     r.http.push_for("app/version", 200, "v5.0.0");
+    r.http.push_for("app/version", 200, "v5.0.0");
 
     // An add and a subscription that name their own folder
     let own = folder(&r, "own");
     r.http.push_for("torrents/add", 200, "Ok.");
     let added = on_engine(&r, async |b| {
-        b.download(&[episode(1)], None, Some(&own)).await
+        b.download(&[episode(1)], None, Some(&own), "").await
     });
     assert_eq!(added.save_path, own);
 
@@ -628,6 +635,7 @@ fn a_new_episode_waits_for_the_drive_its_show_is_on() {
 fn a_rolling_download_of_a_new_show_keeps_the_folder_it_started_in() {
     let r = managed();
     let lib = add_library(&r, "Anime");
+    r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("torrents/add", 200, "Ok.");
     let rolling = Call::DownloadReleasesWith {
@@ -1158,4 +1166,25 @@ fn a_scan_remembers_the_drive_a_library_folder_is_on() {
     assert_eq!(seen, json!({ path.as_str(): ["/dev/shm", 2] }));
     // Connected, it takes a new show
     assert_eq!(download(&r, None), format!("{path}/Show"));
+}
+
+/// Anibeam's own client is told to seed nothing each time it is reached (#2286): one an older
+/// build started is still running, with torrents that seed for ever.
+#[test]
+fn anibeam_s_own_client_is_told_to_seed_nothing() {
+    let r = managed();
+    for _ in 0..3 {
+        r.http.push_for("app/version", 200, "v5.1.2");
+    }
+    r.http.push_for("app/setPreferences", 200, "");
+    common::wait_job(&r.c, common::started(&r.core, Call::ConnectDownloads));
+    let told = r
+        .http
+        .requests()
+        .into_iter()
+        .find(|q| q.url.ends_with("app/setPreferences"))
+        .expect("it was told");
+    let said = format!("{:?}", told.body);
+    assert!(said.contains(r#"\"max_ratio\":0"#), "{said}");
+    assert!(said.contains(r#"\"max_ratio_enabled\":true"#), "{said}");
 }

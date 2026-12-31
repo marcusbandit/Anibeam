@@ -68,6 +68,7 @@ fn settings() -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
+        seed_rooms: false,
     }
 }
 
@@ -94,6 +95,7 @@ fn person(relay: &Relay, name: &str, episodes: &[f64]) -> Person {
     })
     .unwrap();
     http.push_for("app/defaultSavePath", 200, "/srv/TV");
+    http.push_for("app/version", 200, "v5.2.4");
     let now = anibeam_core::time::now_secs();
     let src = fixtures::insert_source(&core, "/lib");
     let series =

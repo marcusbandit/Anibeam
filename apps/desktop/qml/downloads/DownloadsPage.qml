@@ -1281,11 +1281,11 @@ Item {
         var wire = state.wireQuery && state.wireQuery !== state.query ? state.wireQuery : ""
         act(Door.subscribe(state.query, state.endpoint, state.items, name, wire, -1, taker.to))
     }
-    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.taker()) }
-    function downloadTo(items, name, taker) {
-        page.actionRetry = function() { page.downloadTo(items, name, taker) }
+    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.state ? page.state.endpoint : "", page.taker()) }
+    function downloadTo(items, name, source, taker) {
+        page.actionRetry = function() { page.downloadTo(items, name, source, taker) }
         page.actionTaker = taker.name
-        act(taker.to.length ? Door.downloadReleasesWith(items, name, { to: taker.to }) : Door.downloadReleases(items, name))
+        act(Door.downloadReleasesWith(items, name, { provider: source, to: taker.to }))
     }
     function movie() {
         var one = selectedItems()
@@ -1295,7 +1295,7 @@ Item {
     function movieTo(link, taker) {
         page.actionRetry = function() { page.movieTo(link, taker) }
         page.actionTaker = taker.name
-        act(Door.call("DownloadMovie", { link: link, to: taker.to }))
+        act(Door.call("DownloadMovie", { link: link, provider: page.state ? page.state.endpoint : "", to: taker.to }))
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1593,12 +1593,14 @@ Item {
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
         var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
-        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.taker())
+        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.detailRule ? page.endpointFor(page.detailRule.feed_url) : "", page.taker())
     }
     // Said to be sent once the client or the host took it, and a failure shows over the show
-    function sendEntry(item, name, series, taker) {
-        var r = taker.to.length ? Door.downloadReleasesWith([item], name, { to: taker.to, series: series }) : Door.downloadReleases([item], name)
-        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, taker) })
+    function sendEntry(item, name, series, source, taker) {
+        var options = { provider: source, to: taker.to }
+        if (taker.to.length) options.series = series
+        var r = Door.downloadReleasesWith([item], name, options)
+        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, source, taker) })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1630,7 +1632,7 @@ Item {
     function stoppedNow(t) { var st = String(t.state || ""); return st.indexOf("paused") === 0 || st.indexOf("stopped") === 0 }
     function landed(action, t) {
         if (action === "Stop") return page.stoppedNow(t)
-        if (action === "Start") return !page.stoppedNow(t)
+        if (action === "Start" || action === "Seed") return !page.stoppedNow(t)
         if (action === "Sequential" || action === "Unsequential") return !!t.seq_dl === (action === "Sequential")
         if (action === "FirstLast" || action === "UnFirstLast") return !!t.f_l_piece_prio === (action === "FirstLast")
         return true

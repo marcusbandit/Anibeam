@@ -1157,6 +1157,11 @@ core-downloads-resumed =
         [one] Genoptog { $count } download.
        *[other] Genoptog { $count } downloads.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] Seeder { $count } download.
+       *[other] Seeder { $count } downloads.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] Slettede { $count } download og filerne.
