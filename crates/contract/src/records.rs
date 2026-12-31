@@ -38,6 +38,7 @@ pub struct WeekDrop {
     pub episode: u32,
     pub through: Option<u32>,
     pub season: Option<u32>,
+    #[serde(with = "crate::moment")]
     pub at: SystemTime,
     pub here: bool,
 }
@@ -52,6 +53,7 @@ pub struct Strip {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Airing {
     pub episode: u32,
+    #[serde(with = "crate::moment")]
     pub at: SystemTime,
     /// The episode's season for a provider that numbers within one (TVmaze),
     /// None for AniList, whose numbers run through a media. `serde(default)`
@@ -148,6 +150,7 @@ pub struct SeriesCard {
     /// and says whether it landed (#236).
     #[serde(default)]
     pub week_airings: Vec<WeekDrop>,
+    #[serde(default, with = "crate::moment::opt")]
     pub last_viewed_at: Option<SystemTime>,
     /// A Completed series whose last play here, within the last week, was
     /// of an episode finished here before, or came after the list was
@@ -157,16 +160,17 @@ pub struct SeriesCard {
     pub rewatching: bool,
     /// When the season before this one, a series of its own in the library,
     /// was finished here: Home's Continue goes on with this one (#1697).
-    #[serde(default)]
+    #[serde(default, with = "crate::moment::opt")]
     pub previous_season_finished_at: Option<SystemTime>,
+    #[serde(with = "crate::moment")]
     pub latest_activity_at: SystemTime,
     /// When the folder was first seen by a scan: when the person decided
     /// to start on it, the order they expect a list in.
-    #[serde(default = "epoch")]
+    #[serde(default = "epoch", with = "crate::moment")]
     pub added_at: SystemTime,
     /// When the newest file arrived (its mtime), the "recently
     /// downloaded" order; None with nothing on disk.
-    #[serde(default)]
+    #[serde(default, with = "crate::moment::opt")]
     pub downloaded_at: Option<SystemTime>,
     /// The episodes a torrent is still writing and how far each is, laid on
     /// by the downloads overlay (`downloads::overlay`), never by the library
@@ -373,6 +377,7 @@ pub struct Episode {
     pub season: Option<u32>,
     pub code: String,
     pub title: Option<String>,
+    #[serde(default, with = "crate::moment::opt")]
     pub air_date: Option<SystemTime>,
     pub path: String,
     pub sidecars: Vec<Sidecar>,
@@ -446,6 +451,7 @@ pub struct AbsentEpisode {
     pub season: Option<u32>,
     pub code: String,
     pub title: Option<String>,
+    #[serde(default, with = "crate::moment::opt")]
     pub air_date: Option<SystemTime>,
     pub cube: String,
     /// As `Episode::still`.
@@ -464,6 +470,7 @@ pub struct UpcomingEpisode {
     pub season: Option<u32>,
     pub code: String,
     pub title: Option<String>,
+    #[serde(with = "crate::moment")]
     pub at: SystemTime,
     pub predicted: bool,
     /// As `Episode::still`.
@@ -483,6 +490,7 @@ pub struct UpcomingEpisode {
 pub struct ScheduleNote {
     pub first: u32,
     pub last: u32,
+    #[serde(default, with = "crate::moment::opt")]
     pub at: Option<SystemTime>,
     pub year: Option<i32>,
     /// The month, 1 to 12, of `year`, when the day is not known.
@@ -653,13 +661,16 @@ pub struct Artwork {
 pub enum FeedReason {
     Aired {
         episode: u32,
+        #[serde(with = "crate::moment")]
         at: SystemTime,
     },
     Downloaded {
+        #[serde(with = "crate::moment")]
         at: SystemTime,
     },
     Scheduled {
         episode: u32,
+        #[serde(with = "crate::moment")]
         at: SystemTime,
         /// As `Airing::season`.
         #[serde(default)]
@@ -736,7 +747,9 @@ pub struct TrackerAccount {
     pub connected: bool,
     pub username: Option<String>,
     pub user_id: Option<u64>,
+    #[serde(default, with = "crate::moment::opt")]
     pub expires_at: Option<SystemTime>,
+    #[serde(default, with = "crate::moment::opt")]
     pub last_sync: Option<SystemTime>,
     pub client_id: String,
     pub has_client_secret: bool,
@@ -779,6 +792,7 @@ pub struct TrackerOutcome {
 pub struct EpisodeOut {
     pub anilist_id: u64,
     pub episode: u32,
+    #[serde(with = "crate::moment")]
     pub at: SystemTime,
     /// The display title, by the title-language preference.
     pub title: String,
@@ -802,6 +816,7 @@ pub struct WatchingEntry {
     pub poster: Option<String>,
     pub progress: u32,
     pub total: Option<u32>,
+    #[serde(with = "crate::moment")]
     pub updated_at: SystemTime,
     pub owned: Option<u64>,
     pub repeating: bool,
@@ -871,6 +886,7 @@ pub struct StatSeries {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct WatchingList {
     pub entries: Vec<WatchingEntry>,
+    #[serde(default, with = "crate::moment::opt")]
     pub fetched_at: Option<SystemTime>,
 }
 
@@ -915,6 +931,7 @@ pub struct AiredEpisode {
     pub anilist_id: u64,
     pub title: String,
     pub episode: u32,
+    #[serde(with = "crate::moment")]
     pub at: SystemTime,
 }
 
@@ -930,6 +947,7 @@ pub struct AiringNow {
     pub aired: Vec<AiredEpisode>,
     /// How many of the season's shows are marked not interested.
     pub not_interested: u32,
+    #[serde(default, with = "crate::moment::opt")]
     pub fetched_at: Option<SystemTime>,
 }
 
@@ -939,6 +957,7 @@ pub struct NotInterestedShow {
     pub anilist_id: u64,
     pub title: String,
     pub poster: Option<String>,
+    #[serde(with = "crate::moment")]
     pub marked_at: SystemTime,
 }
 
@@ -951,6 +970,7 @@ pub struct Recommended {
     pub state: RecommendedState,
     pub shows: Vec<RecommendedShow>,
     pub counts: RecommendedCounts,
+    #[serde(default, with = "crate::moment::opt")]
     pub fitted_at: Option<SystemTime>,
 }
 
@@ -1719,6 +1739,7 @@ pub struct Progress {
 pub struct JobInfo {
     pub id: u64,
     pub kind: JobKind,
+    #[serde(with = "crate::moment")]
     pub started_at: SystemTime,
     pub progress: Option<Progress>,
 }

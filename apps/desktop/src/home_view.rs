@@ -6,6 +6,7 @@
 use std::sync::{Condvar, Mutex};
 
 use anibeam_core::{Call, Core, contract::*};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::json;
@@ -15,25 +16,61 @@ use crate::json;
 const SHOWN: usize = 16;
 const READ: usize = 32;
 
-/// `{ library, continues: [{ id, detail, episode, partial }] }`, `detail` holding only what the
-/// hero shows of a series, `episode` the one to play and `partial` whether it was stopped
-/// before its end; or `{ error }` when the library cannot be read.
+/// What the page is handed.
+#[derive(Serialize)]
+struct Home {
+    library: Library,
+    continues: Vec<Continue>,
+}
+
+#[derive(Serialize)]
+struct Library {
+    series: Vec<SeriesCard>,
+    airing: Vec<SeriesCard>,
+    counts: TabCounts,
+    rewatching: Vec<SeriesCard>,
+}
+
+/// `episode` is the one to play, `partial` whether it was stopped before its end.
+#[derive(Serialize)]
+struct Continue {
+    id: u64,
+    detail: Hero,
+    episode: Episode,
+    partial: bool,
+}
+
+/// Only what the hero shows of a series.
+#[derive(Serialize)]
+struct Hero {
+    backdrop: Option<String>,
+    banner: Option<String>,
+    logo: Option<String>,
+    synopsis: String,
+}
+
+/// `Home`, or `{ error }` when the library cannot be read or written.
 pub fn read(core: &Core) -> Value {
+    home(core)
+        .and_then(|h| json::written(&h))
+        .unwrap_or_else(|e| json!({ "error": json::error_json(&e) }))
+}
+
+fn home(core: &Core) -> Result<Home, CoreError> {
     let (series, airing, counts, rewatching) = match core.call(Call::ListLibrary {
         tab: Tab::All,
         query: String::new(),
         sort: Sort::LastViewed,
         direction: Direction::Desc,
         reveal_hidden: false,
-    }) {
-        Ok(Reply::Library {
+    })? {
+        Reply::Library {
             series,
             airing,
             counts,
             rewatching,
-        }) => (series, airing, counts, rewatching),
-        Ok(_) => return json!({ "error": json::error_json(&CoreError::internal("not a library")) }),
-        Err(e) => return json!({ "error": json::error_json(&e) }),
+        } => (series, airing, counts, rewatching),
+        _ => return Err(CoreError::internal("not a library")),
     };
     let mut continues = Vec::new();
     for card in started(&series, &rewatching).into_iter().take(READ) {
@@ -46,30 +83,28 @@ pub fn read(core: &Core) -> Value {
         };
         if let Some((episode, partial)) = to_play(&detail.episodes, detail.next_up, card.rewatching)
         {
-            continues.push(json!({
-                "id": card.id,
-                "detail": {
-                    "backdrop": detail.backdrop,
-                    "banner": detail.banner,
-                    "logo": detail.logo,
-                    "synopsis": detail.synopsis,
+            continues.push(Continue {
+                id: card.id,
+                episode: episode.clone(),
+                partial,
+                detail: Hero {
+                    backdrop: detail.backdrop,
+                    banner: detail.banner,
+                    logo: detail.logo,
+                    synopsis: detail.synopsis,
                 },
-                "episode": episode,
-                "partial": partial,
-            }));
+            });
         }
     }
-    let mut home = json!({
-        "library": {
-            "series": series,
-            "airing": airing,
-            "counts": counts,
-            "rewatching": rewatching,
+    Ok(Home {
+        library: Library {
+            series,
+            airing,
+            counts,
+            rewatching,
         },
-        "continues": continues,
-    });
-    json::flatten_times(&mut home);
-    home
+        continues,
+    })
 }
 
 /// The series to go on with, in Continue's order. One counts as started when it was played
@@ -170,7 +205,7 @@ pub fn take_warm() -> Option<(u64, Value)> {
 mod tests {
     use super::*;
 
-    fn at(secs: u64) -> Value {
+    fn at(secs: i64) -> Value {
         json!({ "secs_since_epoch": secs, "nanos_since_epoch": 0 })
     }
 
@@ -242,6 +277,36 @@ mod tests {
         ];
         let ids: Vec<u64> = started(&shelf, &rewatching).iter().map(|c| c.id).collect();
         assert_eq!(ids, [11, 9, 3, 2, 10, 4, 12]);
+    }
+
+    #[test]
+    fn a_show_from_1963_is_written_like_any_other() {
+        // 23 November 1963
+        let aired = -192_758_400;
+        let old = json!({ "latest_activity_at": at(aired), "added_at": at(aired) });
+        let home = Home {
+            library: Library {
+                series: vec![card(1, old)],
+                airing: vec![],
+                counts: TabCounts::default(),
+                rewatching: vec![],
+            },
+            continues: vec![Continue {
+                id: 1,
+                detail: Hero {
+                    backdrop: None,
+                    banner: None,
+                    logo: None,
+                    synopsis: String::new(),
+                },
+                episode: episode(1, json!({ "air_date": at(aired) })),
+                partial: false,
+            }],
+        };
+        let v = json::written(&home).unwrap();
+        let seconds = json!(aired as f64);
+        assert_eq!(v["library"]["series"][0]["latest_activity_at"], seconds);
+        assert_eq!(v["continues"][0]["episode"]["air_date"], seconds);
     }
 
     #[test]

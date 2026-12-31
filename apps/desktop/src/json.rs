@@ -3,6 +3,7 @@
 
 use anibeam_core::{Call, Core, CoreError, Event, Reply};
 use cxx_qt_lib::{QJsonArray, QJsonObject, QJsonValue, QString};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 pub fn call_from(name: &str, args: Value) -> Result<Call, String> {
@@ -49,11 +50,22 @@ fn split_tag(v: Value) -> (String, Value) {
     }
 }
 
+/// `v` as the shell reads it, its times in seconds. One that cannot be written is an error,
+/// never a null a page would take for an empty answer (#2236).
+pub fn written<T: Serialize>(v: &T) -> Result<Value, CoreError> {
+    let mut v = serde_json::to_value(v)
+        .map_err(|e| CoreError::internal(format!("the answer could not be written: {e}")))?;
+    flatten_times(&mut v);
+    Ok(v)
+}
+
 pub fn reply_json(r: Result<Reply, CoreError>) -> Value {
-    match r {
-        Ok(reply) => {
-            let mut v = serde_json::to_value(&reply).unwrap_or(Value::Null);
-            flatten_times(&mut v);
+    answer_json(r)
+}
+
+fn answer_json<T: Serialize>(r: Result<T, CoreError>) -> Value {
+    match r.and_then(|reply| written(&reply)) {
+        Ok(v) => {
             let (kind, inner) = split_tag(v);
             json!({ "kind": kind, "reply": inner })
         }
@@ -81,7 +93,8 @@ pub fn event_json(e: &Event) -> Value {
     let mut body = serde_json::to_value(&e.body).unwrap_or(Value::Null);
     flatten_times(&mut body);
     let (kind, fields) = split_tag(body);
-    let mut at = serde_json::to_value(e.at).unwrap_or(Value::Null);
+    let mut at = anibeam_core::contract::moment::serialize(&e.at, serde_json::value::Serializer)
+        .unwrap_or(Value::Null);
     flatten_times(&mut at);
     json!({
         "seq": e.seq,
@@ -266,6 +279,21 @@ mod tests {
             reason: Refusal::Hidden,
         }));
         assert_eq!(refused["error"]["reason"], "Hidden");
+    }
+
+    #[test]
+    fn an_answer_that_cannot_be_written_is_an_error() {
+        // Serde itself writes no time before 1970; the contract's own fields do
+        let v = answer_json(Ok(UNIX_EPOCH - Duration::from_secs(1)));
+        assert_eq!(v["error"]["kind"], "Internal");
+        assert!(v.get("reply").is_none());
+    }
+
+    #[test]
+    fn a_time_before_1970_flattens_to_seconds() {
+        let mut v = json!({"air_date": {"secs_since_epoch": -2, "nanos_since_epoch": 750_000_000}});
+        flatten_times(&mut v);
+        assert_eq!(v, json!({"air_date": -1.25}));
     }
 
     #[test]
