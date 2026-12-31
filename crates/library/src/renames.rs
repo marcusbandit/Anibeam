@@ -1,0 +1,522 @@
+//! A show whose folder was renamed, or a film whose file was, keeps its row
+//! (#2146). A series is found by its path, so under a new name it would be a
+//! new one, with no match and no history. A rename leaves the size and the
+//! modified time of every file as they were, and that is what tells it here.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::io::ErrorKind;
+
+use rusqlite::{Transaction, params};
+
+use crate::scan::{Existing, is_blank};
+use crate::walk::ScannedSeries;
+use anibeam_contract::CoreError;
+
+/// A file's size and modified time.
+type Stamp = (u64, i64);
+
+/// A series' kind and the stamps of all its files, in order.
+type Print = (String, Vec<Stamp>);
+
+/// A row whose path the walk did not find.
+struct Gone {
+    path: String,
+    id: u64,
+    files: Vec<(String, Stamp)>,
+}
+
+/// Which rows took a new path, and which blank ones went to free it.
+#[derive(Default)]
+pub(crate) struct Renamed {
+    pub moved: Vec<u64>,
+    pub deleted: Vec<u64>,
+}
+
+/// Moves each row that went to the walked series that has its files, with
+/// its file rows, quick fixes and file origins. Only when that is certain:
+/// one row and one series for the same files, none of the files still where
+/// it was, and no doubt which file is which. `scanned` is the whole source's
+/// walk, so a scan of the new path alone finds the row at the old one.
+pub(crate) fn follow(
+    tx: &Transaction,
+    scanned: &[ScannedSeries],
+    in_scope: &dyn Fn(&str) -> bool,
+    existing: &mut HashMap<(String, String), Existing>,
+) -> Result<Renamed, CoreError> {
+    let mut out = Renamed::default();
+    let walked: HashSet<(&str, &str)> = scanned
+        .iter()
+        .map(|s| (s.kind.as_str(), s.path.as_str()))
+        .collect();
+    let missed: Vec<(&(String, String), &Existing)> = existing
+        .iter()
+        .filter(|((kind, path), e)| !e.missing && !walked.contains(&(kind, path)))
+        .collect();
+    if missed.is_empty() {
+        return Ok(out);
+    }
+    let paths: HashSet<&str> = scanned
+        .iter()
+        .flat_map(|s| s.files.iter().map(|f| f.path.as_str()))
+        .collect();
+    let mut gone: BTreeMap<Print, Vec<Gone>> = BTreeMap::new();
+    for ((kind, path), e) in missed {
+        let files = files_of(tx, e.id)?;
+        // A file where it was means another reading of the folder, not a rename.
+        if files.iter().any(|(p, _)| paths.contains(p.as_str())) {
+            continue;
+        }
+        if let Some(stamps) = print(files.iter().map(|(_, stamp)| *stamp)) {
+            gone.entry((kind.clone(), stamps)).or_default().push(Gone {
+                path: path.clone(),
+                id: e.id,
+                files,
+            });
+        }
+    }
+    if gone.is_empty() {
+        return Ok(out);
+    }
+    let mut came: HashMap<Print, Vec<&ScannedSeries>> = HashMap::new();
+    for s in scanned {
+        let Some(stamps) = print(s.files.iter().map(|f| (f.size, f.mtime))) else {
+            continue;
+        };
+        let print = (s.kind.as_str().to_string(), stamps);
+        if gone.contains_key(&print) && is_free(tx, existing, s)? {
+            came.entry(print).or_default().push(s);
+        }
+    }
+    for (print, rows) in gone {
+        let ([row], Some([s])) = (&rows[..], came.get(&print).map(Vec::as_slice)) else {
+            continue;
+        };
+        if !in_scope(&row.path) && !in_scope(&s.path) {
+            continue;
+        }
+        let Some(pairs) = pair(row, s) else {
+            continue;
+        };
+        if !pairs.iter().all(|(from, to)| left(from, to)) || on_record(tx, s)? {
+            continue;
+        }
+        let key = (print.0.clone(), s.path.clone());
+        if let Some(blank) = existing.remove(&key) {
+            tx.execute("DELETE FROM series WHERE id = ?1", params![blank.id as i64])?;
+            out.deleted.push(blank.id);
+        }
+        tx.execute(
+            "UPDATE series SET path = ?2 WHERE id = ?1",
+            params![row.id as i64, s.path],
+        )?;
+        for (from, to) in pairs {
+            tx.execute(
+                "UPDATE files SET path = ?2 WHERE path = ?1",
+                params![from, to],
+            )?;
+            // Keyed by path alone, so a stale row already at the new path gives way.
+            for table in ["file_fixes", "file_origins"] {
+                tx.execute(
+                    &format!("UPDATE OR REPLACE {table} SET path = ?2 WHERE path = ?1"),
+                    params![from, to],
+                )?;
+            }
+        }
+        if let Some(e) = existing.remove(&(print.0, row.path.clone())) {
+            existing.insert(key, e);
+        }
+        out.moved.push(row.id);
+    }
+    Ok(out)
+}
+
+fn files_of(tx: &Transaction, series: u64) -> Result<Vec<(String, Stamp)>, CoreError> {
+    let mut stmt = tx.prepare_cached("SELECT path, size, mtime FROM files WHERE series_id = ?1")?;
+    let rows = stmt.query_map(params![series as i64], |r| {
+        Ok((r.get(0)?, (r.get::<_, i64>(1)? as u64, r.get(2)?)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The stamps in order, or None when they say nothing: there are no files, or
+/// one is empty, which is also how a file that could not be read is walked.
+fn print(stamps: impl Iterator<Item = Stamp>) -> Option<Vec<Stamp>> {
+    let mut stamps: Vec<Stamp> = stamps.collect();
+    stamps.sort_unstable();
+    stamps
+        .first()
+        .is_some_and(|(size, _)| *size > 0)
+        .then_some(stamps)
+}
+
+/// Whether a walked series has no row yet, or one that holds nothing. A quick
+/// fix is something: the row's own would replace it.
+fn is_free(
+    tx: &Transaction,
+    existing: &HashMap<(String, String), Existing>,
+    s: &ScannedSeries,
+) -> Result<bool, CoreError> {
+    let Some(e) = existing.get(&(s.kind.as_str().to_string(), s.path.clone())) else {
+        return Ok(true);
+    };
+    let fixed: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM files f JOIN file_fixes x ON x.path = f.path
+                         WHERE f.series_id = ?1)",
+        params![e.id as i64],
+        |r| r.get(0),
+    )?;
+    Ok(!fixed && is_blank(tx, e.id)?)
+}
+
+/// Each file of the row with the one it is now, or None when two of them could
+/// be the same one: first the file at the same place in the folder, then the
+/// only one left with its stamp.
+fn pair(row: &Gone, s: &ScannedSeries) -> Option<Vec<(String, String)>> {
+    let mut now: Vec<(&str, Stamp)> = s
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), (f.size, f.mtime)))
+        .collect();
+    let mut pairs = Vec::with_capacity(row.files.len());
+    let mut renamed = Vec::new();
+    for (from, stamp) in &row.files {
+        let same = from.strip_prefix(&row.path).and_then(|below| {
+            now.iter()
+                .position(|(to, at)| at == stamp && to.strip_prefix(&s.path) == Some(below))
+        });
+        match same {
+            Some(i) => pairs.push((from.clone(), now.swap_remove(i).0.to_string())),
+            None => renamed.push((from, stamp)),
+        }
+    }
+    for (from, stamp) in renamed {
+        let mut fits = now.iter().filter(|(_, at)| at == stamp);
+        let (Some((to, _)), None) = (fits.next(), fits.next()) else {
+            return None;
+        };
+        pairs.push((from.clone(), (*to).to_string()));
+    }
+    Some(pairs)
+}
+
+/// Whether nothing is at a file's old path any more. The walk passes over a
+/// folder it may not read, and a copy of it elsewhere is no rename. A name
+/// that only changed case is still found on a Mac and on Windows.
+fn left(from: &str, to: &str) -> bool {
+    from.to_lowercase() == to.to_lowercase()
+        || fs::symlink_metadata(from)
+            .is_err_and(|e| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+}
+
+/// Whether another series holds one of the files a walked series has now.
+fn on_record(tx: &Transaction, s: &ScannedSeries) -> Result<bool, CoreError> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM files f JOIN series s ON s.id = f.series_id
+                         WHERE f.path = ?1 AND NOT (s.kind = ?2 AND s.path = ?3))",
+    )?;
+    for f in &s.files {
+        if stmt.query_row(params![f.path, s.kind.as_str(), s.path], |r| r.get(0))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::classifier::{classify, episode_key};
+    use crate::scan::{Reconciled, reconcile_source};
+    use crate::walk::ScannedFile;
+    use anibeam_contract::SeriesKind;
+    use anibeam_foundation::store::Store;
+
+    /// A walked series whose files are `(name below it, size)`, or a film for no name.
+    fn walked(path: &str, files: &[(&str, u64)]) -> ScannedSeries {
+        let film = files[0].0.is_empty();
+        let files = files.iter().map(|(name, size)| {
+            let path = if film {
+                path.to_string()
+            } else {
+                format!("{path}/{name}")
+            };
+            let name = path.rsplit('/').next().unwrap().to_string();
+            let classified = classify(&name);
+            ScannedFile {
+                size: *size,
+                mtime: 7,
+                label: String::new(),
+                episode_key: if film {
+                    name.clone()
+                } else {
+                    episode_key(&classified, &name)
+                },
+                sidecars: Vec::new(),
+                path,
+                classified,
+            }
+        });
+        ScannedSeries {
+            kind: if film {
+                SeriesKind::Movie
+            } else {
+                SeriesKind::Show
+            },
+            path: path.to_string(),
+            name: path.rsplit('/').next().unwrap().to_string(),
+            season_hint: None,
+            files: files.collect(),
+        }
+    }
+
+    fn store() -> (tempfile::TempDir, Arc<Store>) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
+        sql(
+            &store,
+            "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
+        );
+        (dir, store)
+    }
+
+    fn sql(store: &Store, sql: &'static str) {
+        store.tx(move |tx| Ok(tx.execute_batch(sql)?)).unwrap();
+    }
+
+    fn scan(store: &Store, found: Vec<ScannedSeries>, only: Option<&str>) -> Reconciled {
+        let only = only.map(|p| vec![p.to_string()]);
+        store
+            .tx(move |tx| reconcile_source(tx, 1, &found, only.as_deref(), 20))
+            .unwrap()
+    }
+
+    /// Every row a query gives, its columns as text.
+    fn rows(store: &Store, sql: &'static str) -> Vec<String> {
+        store
+            .read(move |c| {
+                let mut stmt = c.prepare(sql)?;
+                let rows = stmt.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap()
+    }
+
+    const SERIES: &str =
+        "SELECT id || ' ' || path || CASE WHEN missing_since IS NULL THEN '' ELSE ' gone' END
+                          FROM series ORDER BY id";
+    const EPISODES: [(&str, u64); 3] = [
+        ("Rain - 01.mkv", 10),
+        ("Rain - 02.mkv", 20),
+        ("NCOP1.mkv", 30),
+    ];
+
+    /// A matched show with a view, a resume point, a fix and an origin.
+    fn with_show() -> (tempfile::TempDir, Arc<Store>) {
+        let (dir, store) = store();
+        scan(&store, vec![walked("/lib/Rain [BD]", &EPISODES)], None);
+        sql(
+            &store,
+            "UPDATE series SET provider = 'mal', mal_id = 5, confirmed = 1, episodes_set = 12;
+             INSERT INTO resume_points (series_id, episode_key, position, duration, at) VALUES (1, 'NCOP1.mkv', 5, 9, 1);
+             INSERT INTO file_fixes (path, reading, was, fixed_at) VALUES
+                 ('/lib/Rain [BD]/Rain - 02.mkv', '{}', '{}', 1);
+             INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES
+                 ('/lib/Rain [BD]/Rain - 01.mkv', 'aa', 'Rain', 1);",
+        );
+        (dir, store)
+    }
+
+    #[test]
+    fn a_renamed_folder_takes_the_row_and_all_that_goes_by_path() {
+        // The watcher names the new folder alone; a folder that moved out from under
+        // the scanned one is found all the same.
+        for only in [None, Some("/lib/Rain"), Some("/lib/Rain [BD]")] {
+            let (_dir, store) = with_show();
+            let ids = rows(&store, "SELECT id || '' FROM files ORDER BY id");
+            let r = scan(&store, vec![walked("/lib/Rain", &EPISODES)], only);
+            assert_eq!((r.changed, r.added.len()), (vec![1], 0), "{only:?}");
+            assert!(r.removed.is_empty() && r.forgotten.is_empty() && r.deleted.is_empty());
+            assert_eq!(rows(&store, SERIES), ["1 /lib/Rain"]);
+            assert_eq!(rows(&store, "SELECT folder_name FROM series"), ["Rain"]);
+            assert_eq!(
+                rows(&store, "SELECT mal_id || ' ' || episodes_set FROM series"),
+                ["5 12"]
+            );
+            assert_eq!(rows(&store, "SELECT id || '' FROM files ORDER BY id"), ids);
+            assert_eq!(
+                rows(
+                    &store,
+                    "SELECT path FROM file_fixes UNION ALL SELECT path FROM file_origins"
+                ),
+                ["/lib/Rain/Rain - 02.mkv", "/lib/Rain/Rain - 01.mkv"]
+            );
+            assert_eq!(
+                rows(&store, "SELECT episode_key FROM resume_points"),
+                ["NCOP1.mkv"]
+            );
+            store.close();
+        }
+    }
+
+    #[test]
+    fn files_renamed_with_their_folder_keep_their_history() {
+        let (_dir, store) = with_show();
+        let now = [("01.mkv", 10), ("02.mkv", 20), ("Rain OP1.mkv", 30)];
+        scan(&store, vec![walked("/lib/Rain", &now)], None);
+        assert_eq!(rows(&store, SERIES), ["1 /lib/Rain"]);
+        assert_eq!(
+            rows(&store, "SELECT episode_key FROM resume_points"),
+            ["Rain OP1.mkv"]
+        );
+        store.close();
+    }
+
+    #[test]
+    fn a_renamed_film_keeps_its_history_under_its_new_name() {
+        for only in [None, Some("/lib/Movies")] {
+            let (_dir, store) = store();
+            scan(&store, vec![walked("/lib/Movies/a.mkv", &[("", 40)])], None);
+            sql(
+                &store,
+                "INSERT INTO completed (series_id, episode_key, at) VALUES (1, 'a.mkv', 3)",
+            );
+            scan(&store, vec![walked("/lib/Movies/b.mkv", &[("", 40)])], only);
+            assert_eq!(rows(&store, SERIES), ["1 /lib/Movies/b.mkv"]);
+            assert_eq!(rows(&store, "SELECT episode_key FROM completed"), ["b.mkv"]);
+            store.close();
+        }
+    }
+
+    #[test]
+    fn a_row_moves_only_when_it_is_certain() {
+        let mut other = EPISODES;
+        other[1].1 = 21;
+        let empty = EPISODES.map(|(name, _)| (name, 0));
+        // Two folders with its files, a file that changed, one that is not there.
+        for found in [
+            vec![walked("/lib/A", &EPISODES), walked("/lib/B", &EPISODES)],
+            vec![walked("/lib/A", &other)],
+            vec![walked("/lib/A", &EPISODES[..2])],
+            vec![walked("/lib/A", &empty)],
+        ] {
+            let (_dir, store) = with_show();
+            let r = scan(&store, found, None);
+            assert!(!r.added.is_empty() && r.changed.is_empty(), "{r:?}");
+            assert_eq!(rows(&store, SERIES)[0], "1 /lib/Rain [BD] gone");
+            store.close();
+        }
+
+        // Two rows went that had the same files.
+        let (_dir, store) = with_show();
+        let both = vec![
+            walked("/lib/Rain [BD]", &EPISODES),
+            walked("/lib/Rain [TV]", &EPISODES),
+        ];
+        scan(&store, both, None);
+        let r = scan(&store, vec![walked("/lib/Rain", &EPISODES)], None);
+        assert_eq!((r.added.len(), r.removed), (1, vec![1]));
+        store.close();
+    }
+
+    /// Two files of one size and time, both under a new name: which is which
+    /// is not known. In their old places below the folder it is.
+    #[test]
+    fn files_that_look_alike_go_by_their_place_or_not_at_all() {
+        let old = [("a - 01.mkv", 10), ("a - 02.mkv", 10)];
+        for (now, moves) in [
+            (old, true),
+            ([("b - 01.mkv", 10), ("b - 02.mkv", 10)], false),
+        ] {
+            let (_dir, store) = store();
+            scan(&store, vec![walked("/lib/A", &old)], None);
+            let r = scan(&store, vec![walked("/lib/B", &now)], None);
+            assert_eq!(r.changed == [1], moves, "{r:?}");
+            assert_eq!(r.added.is_empty(), moves, "{r:?}");
+            store.close();
+        }
+    }
+
+    /// The walk passes over a folder it may not read. Its files elsewhere are a copy.
+    #[test]
+    fn a_folder_that_is_still_there_was_not_renamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("Rain [BD]");
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("Rain - 01.mkv"), b"x").unwrap();
+        let old = old.to_string_lossy().into_owned();
+        let one = [("Rain - 01.mkv", 10)];
+        let (_dir, store) = store();
+        scan(&store, vec![walked(&old, &one)], None);
+        let r = scan(&store, vec![walked("/lib/Rain", &one)], None);
+        assert_eq!((r.added.len(), r.changed.len()), (1, 0));
+        store.close();
+    }
+
+    #[test]
+    fn a_row_already_at_the_new_path_gives_way_only_when_it_holds_nothing() {
+        for (held, rows_after) in [
+            ("", vec!["1 /lib/Rain"]),
+            (
+                "INSERT INTO local_entries (series_id, status, updated_at) VALUES (2, 'planning', 1)",
+                vec!["1 /lib/Rain [BD] gone", "2 /lib/Rain"],
+            ),
+            (
+                "INSERT INTO file_fixes (path, reading, was, fixed_at) VALUES ('/lib/Rain/Rain - 01.mkv', '{}', '{}', 9)",
+                vec!["1 /lib/Rain [BD] gone", "2 /lib/Rain"],
+            ),
+        ] {
+            let (_dir, store) = with_show();
+            // Copied first, and the old folder deleted after.
+            let both = vec![
+                walked("/lib/Rain [BD]", &EPISODES),
+                walked("/lib/Rain", &EPISODES),
+            ];
+            scan(&store, both, None);
+            sql(&store, held);
+            let r = scan(&store, vec![walked("/lib/Rain", &EPISODES)], None);
+            assert_eq!(rows(&store, SERIES), rows_after);
+            assert_eq!(r.deleted.is_empty(), !held.is_empty());
+            store.close();
+        }
+    }
+
+    /// Files read from another folder than before are not renamed: the row stays
+    /// with the rules for that.
+    #[test]
+    fn a_folder_read_another_way_is_no_rename() {
+        let (_dir, store) = store();
+        scan(
+            &store,
+            vec![walked("/lib/Rain", &[("Season 1/Rain - 01.mkv", 10)])],
+            None,
+        );
+        let r = scan(
+            &store,
+            vec![walked("/lib/Rain/Season 1", &[("Rain - 01.mkv", 10)])],
+            None,
+        );
+        assert_eq!((r.added, r.changed.len()), (vec![2], 0));
+        store.close();
+    }
+
+    #[test]
+    fn a_renamed_folder_of_shows_takes_every_one_along() {
+        let (_dir, store) = store();
+        let shows = |at: &str| {
+            [("A", 10), ("B", 20), ("C", 30)]
+                .map(|(name, size)| walked(&format!("/lib/{at}/{name}"), &[("01.mkv", size)]))
+                .to_vec()
+        };
+        scan(&store, shows("Old"), None);
+        let r = scan(&store, shows("New"), Some("/lib/New"));
+        assert_eq!(r.changed, [1, 2, 3]);
+        assert_eq!(
+            rows(&store, SERIES),
+            ["1 /lib/New/A", "2 /lib/New/B", "3 /lib/New/C"]
+        );
+        store.close();
+    }
+}
