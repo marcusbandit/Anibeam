@@ -57,7 +57,8 @@ struct Asking {
     limit: Duration,
     /// How old a lookup gets before another is tried beside it, since one
     /// stuck on a dead mount stays stuck once the mount is back. Doubles with
-    /// each one that sticks, so their threads stay few.
+    /// each one that sticks, so their threads stay few. An answer too slow
+    /// for the pass that asked is kept this long for the ones after it.
     retry: Duration,
     resolve: fn(&str) -> Option<String>,
 }
@@ -78,13 +79,23 @@ const AFTER_SCAN: Asking = Asking {
 /// A source's real path being looked up on a thread of its own.
 #[derive(Clone)]
 struct Lookup {
-    /// The path once it is known. The sender goes when the lookup is over.
-    real: watch::Receiver<Option<String>>,
+    /// The path once it is known, and when that was. The sender goes when the
+    /// lookup is over.
+    answer: watch::Receiver<Option<(String, Instant)>>,
     began: Instant,
     /// How many before it stuck.
     stuck: u32,
-    /// Whether a task already waits for it to end.
-    followed: Arc<AtomicBool>,
+    /// Whether torrents were marked read without this source's answer. Handed
+    /// on to the source's next lookup.
+    missed: Arc<AtomicBool>,
+}
+
+/// How far a lookup is.
+enum Progress {
+    Running,
+    /// The path, and when it was known.
+    Found(String, Instant),
+    Failed,
 }
 
 /// The last lookup of each source.
@@ -121,6 +132,7 @@ async fn record_asking(
     torrents: &[Torrent],
     asking: Asking,
 ) -> Result<u64, CoreError> {
+    forget_missed(asking);
     let fresh: Vec<&Torrent> = {
         let seen = seen();
         torrents
@@ -194,10 +206,10 @@ async fn record_asking(
             }
         }
     }
-    // Only now that the torrents are all marked read: a lookup that ends
-    // clears the marks, and must not do so before they are made
-    for (source, lookup) in late {
-        lookup.follow(services, source);
+    // Said only now that the torrents are marked: a pass beside this one
+    // clears the marks when it takes this back, and must find them made
+    for lookup in late {
+        lookup.missed.store(true, Ordering::SeqCst);
     }
     let now = anibeam_foundation::time::now_secs();
     let count = found.len() as u64;
@@ -223,6 +235,22 @@ async fn record_asking(
     // The torrents those files came from are kept while the client still has them
     crate::kept::sync(services, client, torrents).await;
     Ok(count)
+}
+
+/// Has the finished torrents read again when some were read without a source
+/// that can be asked now: its lookup has since found a link, or has been stuck
+/// long enough to try another.
+fn forget_missed(asking: Asking) {
+    let mut again = false;
+    for (source, lookup) in recover(&LOOKUPS).iter() {
+        if lookup.missed.load(Ordering::SeqCst) && lookup.has_news(source, asking) {
+            lookup.missed.store(false, Ordering::SeqCst);
+            again = true;
+        }
+    }
+    if again {
+        seen().clear();
+    }
 }
 
 /// After a scan brought files in: one read of the client's torrents, only
@@ -273,9 +301,9 @@ struct Local {
 }
 
 impl Local {
-    /// Resolves `sources`. Those that take too long have no link, and are
-    /// handed back with their lookups.
-    async fn read(sources: Vec<String>, asking: Asking) -> (Local, Vec<(String, Lookup)>) {
+    /// Resolves `sources`. Those that take too long have no link, and their
+    /// lookups are handed back.
+    async fn read(sources: Vec<String>, asking: Asking) -> (Local, Vec<Lookup>) {
         let asked: Vec<_> = sources
             .into_iter()
             .map(|s| (Lookup::of(&s, asking), s))
@@ -284,15 +312,19 @@ impl Local {
         let mut late = Vec::new();
         for (mut lookup, source) in asked {
             let until = (lookup.began + asking.limit).into();
-            let answer = tokio::time::timeout_at(until, lookup.real.wait_for(Option::is_some))
+            let answer = tokio::time::timeout_at(until, lookup.answer.wait_for(Option::is_some))
                 .await
-                .map(|found| found.ok().and_then(|real| real.clone()));
+                .map(|found| {
+                    found
+                        .ok()
+                        .and_then(|a| a.as_ref().map(|(real, _)| real.clone()))
+                });
             match answer {
                 Ok(Some(real)) if real != source => links.push((real, source)),
                 Ok(_) => {}
                 Err(_) => {
                     tracing::debug!("{source} not resolved in time for origins");
-                    late.push((source, lookup));
+                    late.push(lookup);
                 }
             }
         }
@@ -313,33 +345,49 @@ impl Local {
 }
 
 impl Lookup {
-    /// The lookup of `source`: the one still running, unless it is so old
-    /// that another is worth a try, else a new one. Its thread is not one of
-    /// the runtime's, which waits for its blocking threads when it shuts down.
+    /// The lookup of `source`: the last one while it runs and is not too old,
+    /// or when its answer came too late for a pass to use and is still new,
+    /// else a new one. Its thread is not one of the runtime's, which waits for
+    /// its blocking threads when it shuts down.
     fn of(source: &str, asking: Asking) -> Lookup {
         let mut lookups = recover(&LOOKUPS);
-        let running = lookups.get(source).filter(|l| !l.is_over());
         let mut stuck = 0;
-        if let Some(l) = running {
-            if l.began.elapsed() < asking.retry * 2u32.pow(l.stuck) {
-                return l.clone();
+        let mut missed = Arc::default();
+        if let Some(last) = lookups.get(source) {
+            let mut running = false;
+            let kept = match last.progress() {
+                Progress::Running => {
+                    running = true;
+                    !last.is_old(asking)
+                }
+                Progress::Found(_, at) => {
+                    at.duration_since(last.began) > asking.limit && at.elapsed() < asking.retry
+                }
+                Progress::Failed => false,
+            };
+            if kept {
+                return last.clone();
             }
-            // Past ten the wait stays about eight hours
-            stuck = (l.stuck + 1).min(10);
+            if running {
+                // Past ten the wait stays about eight hours
+                stuck = (last.stuck + 1).min(10);
+            }
+            missed = last.missed.clone();
         }
-        let (tx, real) = watch::channel(None);
+        let (tx, answer) = watch::channel(None);
         let lookup = Lookup {
-            real,
+            answer,
             began: Instant::now(),
             stuck,
-            followed: Arc::default(),
+            missed,
         };
         lookups.insert(source.to_string(), lookup.clone());
         let owned = source.to_string();
         let spawned = std::thread::Builder::new()
             .name("source-lookup".into())
             .spawn(move || {
-                let _ = tx.send((asking.resolve)(&owned));
+                let real = (asking.resolve)(&owned);
+                let _ = tx.send(real.map(|real| (real, Instant::now())));
             });
         if let Err(e) = spawned {
             tracing::debug!("{source} not looked up for origins: {e}");
@@ -347,24 +395,28 @@ impl Lookup {
         lookup
     }
 
-    fn is_over(&self) -> bool {
-        self.real.borrow().is_some() || self.real.has_changed().is_err()
+    fn progress(&self) -> Progress {
+        // Before the answer is read, so one that lands in between is not
+        // taken for a failure
+        let ended = self.answer.has_changed().is_err();
+        match self.answer.borrow().clone() {
+            Some((real, at)) => Progress::Found(real, at),
+            None if ended => Progress::Failed,
+            None => Progress::Running,
+        }
     }
 
-    /// Has the finished torrents read again once this lookup ends, if it
-    /// finds a link: what sits behind it was not recognised without. One task
-    /// waits per lookup; a lookup already over may have cleared the marks
-    /// before the caller made its own, so it clears them once more.
-    fn follow(mut self, services: &Services, source: String) {
-        if self.followed.swap(true, Ordering::SeqCst) && !self.is_over() {
-            return;
+    fn is_old(&self, asking: Asking) -> bool {
+        self.began.elapsed() >= asking.retry * 2u32.pow(self.stuck)
+    }
+
+    /// Whether a pass now could place what one without this answer could not.
+    fn has_news(&self, source: &str, asking: Asking) -> bool {
+        match self.progress() {
+            Progress::Running => self.is_old(asking),
+            Progress::Found(real, _) => real != source,
+            Progress::Failed => false,
         }
-        services.handle.spawn(async move {
-            let real = self.real.wait_for(Option::is_some).await;
-            if real.is_ok_and(|real| real.as_ref() != Some(&source)) {
-                seen().clear();
-            }
-        });
     }
 }
 
@@ -735,7 +787,6 @@ mod tests {
         let torrents = vec![behind(&running, "/stuck", "R3AAA")];
         let hold = recover(&HANGS);
         assert_eq!(pass(&running, &torrents, asking), 0);
-        seen().clear();
         let again = Asking {
             limit: Duration::from_secs(20),
             retry: Duration::ZERO,
@@ -744,6 +795,39 @@ mod tests {
         assert_eq!(pass(&running, &torrents, again), 1);
         assert_eq!(ASKED.load(Ordering::SeqCst), 2);
         drop(hold);
+        running.shutdown();
+    }
+
+    /// A source that is always slower than a pass waits is asked once: its
+    /// answer is kept for the next pass, which places what the first could not.
+    #[test]
+    fn a_slow_answer_is_used_by_the_next_pass() {
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn resolve(source: &str) -> Option<String> {
+            if source != "/slow" {
+                return Some(source.into());
+            }
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(500));
+            Some("/real/slow".into())
+        }
+        let asking = Asking {
+            limit: Duration::from_millis(50),
+            retry: Duration::from_secs(3600),
+            resolve,
+        };
+        let (_dir, running) = running_with(FakeHttp::new());
+        library(&running);
+        let torrents = vec![behind(&running, "/slow", "R4AAA")];
+        let began = Instant::now();
+        while pass(&running, &torrents, asking) == 0 {
+            assert!(
+                began.elapsed() < Duration::from_secs(20),
+                "the slow answer is used"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
         running.shutdown();
     }
 
