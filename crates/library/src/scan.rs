@@ -471,8 +471,9 @@ fn has_one_of(tx: &Transaction, series: u64, files: &HashSet<&str>) -> Result<bo
 /// can change how the ones around it are read: a second season folder makes one
 /// show two, and the files of the first are then in another series (#2143). So
 /// each path stands for the highest series that holds it, on record or in the
-/// walk, with everything under it. A series the walk names anew, or finds in
-/// files no series holds, was read by what is beside it too.
+/// walk, with everything under it. A series the walk names anew was read by
+/// what is beside it too, and so may one be that is in no series yet and shares
+/// a folder of the source with a path. A new show elsewhere is not looked at.
 ///
 /// Two things wait for a full scan. A folder can change the season of one beside
 /// it and not its name (`1st Season/Disc 1`), and the season on record is not
@@ -481,15 +482,26 @@ fn has_one_of(tx: &Transaction, series: u64, files: &HashSet<&str>) -> Result<bo
 /// so its row stays until then.
 fn whole_shows(
     tx: &Transaction,
+    source_id: u64,
     paths: &[String],
     scanned: &[ScannedSeries],
     existing: &HashMap<(String, String), Existing>,
 ) -> Result<Vec<String>, CoreError> {
+    let source: String = tx.query_row(
+        "SELECT path FROM sources WHERE id = ?1",
+        params![source_id as i64],
+        |r| r.get(0),
+    )?;
+    let folder = |path| Path::new(path).strip_prefix(&source).ok()?.iter().next();
+    let folders: HashSet<_> = paths.iter().filter_map(|p| folder(p.as_str())).collect();
     let mut named: Vec<&String> = paths.iter().collect();
     for s in scanned {
         let anew = match existing.get(&(s.kind.as_str().to_string(), s.path.clone())) {
             Some(e) => e.name != s.name,
-            None => !renames::on_record(tx, s)?,
+            None => {
+                folder(s.path.as_str()).is_some_and(|f| folders.contains(f))
+                    && !renames::on_record(tx, s)?
+            }
         };
         if anew {
             named.push(&s.path);
@@ -544,7 +556,7 @@ pub fn reconcile_source(
         }
     }
     let scope = only_under
-        .map(|paths| whole_shows(tx, paths, scanned, &existing))
+        .map(|paths| whole_shows(tx, source_id, paths, scanned, &existing))
         .transpose()?;
     let in_scope = |p: &str| {
         let roots = scope.as_deref();
