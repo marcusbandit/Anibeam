@@ -16,6 +16,8 @@
 //             (SMOKE_LOG): nothing for messages that change nothing, about one
 //             row a second for the rest, nothing for a member who keeps coming
 //             back, and nothing lost to an object that left memory
+//   late      a client that sends on after its socket was closed: its connection
+//             ends, and everyone else comes back to their places (SMOKE_STATE)
 //   budget    a room that has used its rows still takes everyone and still
 //             stores a pause, and an address is held to its talk a minute
 //   crowd     twenty people behind one address fill two rooms, drop and rejoin
@@ -157,6 +159,37 @@ function upgradeStatus(path, address) {
       socket.destroy();
       resolve(res.statusCode);
     });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+/** A socket that keeps sending after the relay closed it, which `WebSocket` never does. */
+function deafSocket(code, address) {
+  return new Promise((resolve, reject) => {
+    const req = request(`${base}/rooms/${code}/ws`, {
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": Buffer.from("smoke test nonce").toString("base64"),
+        "cf-connecting-ip": address,
+      },
+    });
+    req.on("upgrade", (_, socket) => {
+      const deaf = { gone: false, end: () => socket.destroy() };
+      socket.on("data", () => {});
+      socket.on("error", () => {});
+      socket.on("close", () => (deaf.gone = true));
+      // One short masked text frame, with a mask of zeros
+      deaf.send = (msg) => {
+        const text = Buffer.from(JSON.stringify(msg));
+        const size = text.length < 126 ? [0x80 | text.length] : [0x80 | 126, text.length >> 8, text.length & 255];
+        if (!deaf.gone) socket.write(Buffer.concat([Buffer.from([0x81, ...size, 0, 0, 0, 0]), text]));
+      };
+      resolve(deaf);
+    });
+    req.on("response", (res) => reject(new Error(`no upgrade: ${res.statusCode}`)));
     req.on("error", reject);
     req.end();
   });
@@ -411,7 +444,8 @@ async function party(guests) {
   for (let i = 0; i <= guests; i++) {
     const client = await new Client(`member ${i}`, freshAddress()).open(code);
     client.send({ t: "hello", name: `Member ${i}`, proto: 1, client: "smoke/1", ...(i === 0 && { host_key }) });
-    client.you = (await client.next(isT("welcome"))).you;
+    const welcome = await client.next(isT("welcome"));
+    [client.you, client.key] = [welcome.you, welcome.rejoin_key];
     all.push(client);
   }
   return { code, all };
@@ -524,6 +558,53 @@ async function rows() {
   wrote = (await rowsWritten()) - before;
   check(wrote <= 3, `eight hellos and byes on one socket write ${wrote} rows`);
   for (const c of [...all, late]) c.close();
+}
+
+async function late() {
+  const { code, all } = await party(2);
+  const other = await party(0);
+  const [host, , guest] = all;
+  for (let i = 0; i < 10; i++) {
+    host.send({ t: "cmd", action: "seek", position: 890 + i });
+    await sleep(100);
+  }
+  await sleep(1_500);
+  guest.send({ t: "status", ready: "missing", progress: { percent: 42 } });
+  await sleep(300);
+  const deaf = await deafSocket(code, freshAddress());
+  deaf.send({ t: "hello", name: "Deaf", proto: 1, client: "smoke/1" });
+  await sleep(300);
+  deaf.send({ t: "bye" });
+  await sleep(300);
+  const sendLate = async (n) => {
+    for (let i = 0; i < n; i++) deaf.send({ t: "ping", c: i });
+    await sleep(1_000);
+  };
+  await sendLate(99);
+  check(!deaf.gone && !all.some((c) => c.closed), "99 messages on a socket the relay closed change nothing");
+  await sendLate(1);
+  await Promise.all(all.map((c) => c.waitClosed()));
+  check(deaf.gone && all.every((c) => c.closed), "the 100th ends the connections of that room");
+  const { state, slots } = storedRoom(code);
+  const percent = slots.find((m) => m.id === guest.you)?.progress?.percent;
+  check(state.position === 899 && percent === 42, `with everything in it stored (${state.position}, ${percent}%)`);
+
+  const back = await Promise.all(
+    all.map(async (c) => {
+      const client = await new Client(c.name, c.address).open(code);
+      client.send({ t: "hello", name: c.name, proto: 1, client: "smoke/1", rejoin_key: c.key });
+      client.welcome = await client.next(isT("welcome"));
+      return client;
+    }),
+  );
+  check(back.every((c, i) => c.welcome?.you === all[i].you), "everyone else comes back to their places");
+  check(back[0].welcome?.room.members.find((m) => m.id === host.you)?.host === true, "and the host is the host");
+  back[0].send({ t: "cmd", action: "seek", position: 1_000 });
+  check(!!(await back[2].next((f) => f.t === "state" && f.state.position === 1_000)), "and the room goes on");
+  other.all[0].send({ t: "ping", c: 3 });
+  check(!!(await other.all[0].next(isT("pong"))) && !other.all[0].closed, "another room noticed nothing");
+  deaf.end();
+  for (const c of [...back, ...other.all]) c.close();
 }
 
 async function budget() {
@@ -681,7 +762,7 @@ async function gone() {
   check(status === 404, `after a restart the closed room is still gone (got ${status})`);
 }
 
-const phases = { rooms, reload, timers, limits, rows, budget, crowd, again, close, gone };
+const phases = { rooms, reload, timers, limits, rows, late, budget, crowd, again, close, gone };
 if (!phases[phase]) {
   console.error(`unknown phase ${phase}`);
   process.exit(2);

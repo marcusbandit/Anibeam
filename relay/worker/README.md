@@ -66,7 +66,10 @@ root never builds it. It only builds for `wasm32-unknown-unknown`.
   minutes, once it has been in the room.
 - Each socket may send 20 messages a second, member or not; the counts live in
   the object's memory only, which is lost on eviction, and an object is only
-  evicted once its sockets are quiet. A socket that has not said hello within
+  evicted once its sockets are quiet. Messages on a socket the relay has closed
+  are not read. After 100 of them on one socket the object stores its room and
+  restarts, which ends that connection. The others in the room connect again and
+  have their places. A socket that has not said hello within
   10 s gets `proto` and is closed: each socket carries when it opened as a
   second tag (`o<ms>`), every message checks it, and the alarm sweeps sockets
   that never sent anything. The client gets the Close frame
@@ -96,13 +99,12 @@ root never builds it. It only builds for `wasm32-unknown-unknown`.
 ### A room's rows
 
 A room starts with 500 rows for who is in it and 500 for what plays, and gets
-one of each back every two minutes (`anibeam_room::limit::Budget`), so one room
-writes about 2,440 rows in a day at full speed, 2.4% of the 100,000. Each alarm
-is one of the first kind. Statuses stop at 250, so they never keep a pause from
-being stored. Four things are written whatever is left: a removal, the end of the
-room, the alarm of a room timer, and what only sockets carried when the last of
-them closes. A film night of ten people, two hours, with a change every minute,
-writes about 160.
+one of each back every two minutes (`anibeam_room::limit::Budget`): 2,440 rows in
+a day at full speed. Each alarm is one of the first kind. Statuses stop at 250, so
+they never keep a pause from being stored. Four things are written whatever is
+left: a removal, the end of the room, the alarm of a room timer, and what only
+sockets carried when the last of them closes. A film night of ten people, two
+hours, with a change every minute, writes about 160.
 
 ### An address, a site and everybody
 
@@ -123,9 +125,14 @@ for the /48 an IPv6 address is in, and for everybody at that Cloudflare location
 
 The rate limiting bindings count a minute at most. What is saved is kept in the
 location's cache (the Cache API), where a use past the first column is paid from
-it. Both are approximate, count each Cloudflare location apart, and write no
-rows. The Cache API does nothing on a `workers.dev` address, so a relay without a
-custom domain only remembers what is saved for as long as an isolate lives.
+it, under the address as it is and for a day at most. Both are approximate, count
+each Cloudflare location apart, and write no rows. The Cache API does nothing on a
+`workers.dev` address, so a relay without a custom domain only remembers what is
+saved for as long as an isolate lives. A cache that does not answer within half a
+second is left out the same way, and nobody is refused for it.
+
+New doors stop when everybody has used what there is. Someone already in a room is
+heard all the same while their own address is in its first column.
 
 A binding's `limit` in `wrangler.toml` is the first column, and has to match
 `src/meter.rs`. Work out again what they add up to before raising one.

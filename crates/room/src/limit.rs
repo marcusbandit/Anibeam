@@ -346,6 +346,29 @@ impl Ledger {
     }
 }
 
+/// How one use of an address was counted: for itself, for the site it is in and
+/// for everybody. A wider count is only asked once the narrower one let it through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counted {
+    /// The lane it used, `None` when the address has none left.
+    pub lane: Option<u32>,
+    pub site: bool,
+    pub everybody: bool,
+}
+
+impl Counted {
+    /// Whether something new is let in.
+    pub fn admitted(&self) -> bool {
+        self.lane.is_some() && self.site && self.everybody
+    }
+
+    /// Whether a message of someone already connected is heard. In its first lane
+    /// of the minute an address answers for itself, not for everybody.
+    pub fn heard(&self) -> bool {
+        self.site && self.lane.is_some_and(|lane| lane == 0 || self.everybody)
+    }
+}
+
 /// The answer to the first message over the rate. Not fatal.
 pub fn refusal() -> ServerMsg {
     ServerMsg::Error {
@@ -503,8 +526,7 @@ mod tests {
         }
         assert!(relay.rows <= ROOM_ROWS_A_DAY, "{}", relay.rows);
         assert!(relay.rows > ROOM_ROWS_A_DAY - 5);
-        // Cloudflare's free plan has 100,000 rows a day for the whole account
-        const { assert!(ROOM_ROWS_A_DAY <= 100_000 / 40) };
+        const { assert!(ROOM_ROWS_A_DAY == 2_440, "relay/worker/README.md says it") };
     }
 
     #[test]
@@ -587,8 +609,17 @@ mod tests {
         back_ms: 60_000,
     };
 
+    /// What everybody together may use where [`METER`] is an address's.
+    const EVERYBODY: Meter = Meter {
+        lane: 6,
+        lanes: 30,
+        saved: 600,
+        back_ms: 60_000,
+    };
+
     /// A key's counters, which forget each minute, and its ledger.
     struct Key {
+        meter: Meter,
         minute: u64,
         used: Vec<u32>,
         ledger: Ledger,
@@ -596,29 +627,113 @@ mod tests {
 
     impl Key {
         fn new() -> Key {
+            Key::with(METER)
+        }
+
+        fn with(meter: Meter) -> Key {
             Key {
+                meter,
                 minute: 0,
                 used: Vec::new(),
-                ledger: Ledger::new(&METER, START),
+                ledger: Ledger::new(&meter, START),
             }
         }
 
         fn uses(&mut self, now: u64) -> bool {
+            self.lane(now).is_some()
+        }
+
+        /// The lane one more use goes in.
+        fn lane(&mut self, now: u64) -> Option<u32> {
             if self.minute != now / 60_000 {
                 self.minute = now / 60_000;
-                self.used = vec![0; METER.lanes as usize];
+                self.used = vec![0; self.meter.lanes as usize];
             }
             loop {
-                let used = &mut self.used[self.ledger.lane(now) as usize];
-                if *used < METER.lane {
+                let lane = self.ledger.lane(now);
+                let used = &mut self.used[lane as usize];
+                if *used < self.meter.lane {
                     *used += 1;
-                    return true;
+                    return Some(lane);
                 }
-                if !self.ledger.pay(&METER, now) {
-                    return false;
+                if !self.ledger.pay(&self.meter, now) {
+                    return None;
                 }
             }
         }
+    }
+
+    /// Counts one use of `address` and of `everybody`, as a relay does.
+    fn count(address: &mut Key, everybody: &mut Key, now: u64) -> Counted {
+        let lane = address.lane(now);
+        Counted {
+            lane,
+            site: true,
+            everybody: lane.is_some() && everybody.uses(now),
+        }
+    }
+
+    #[test]
+    fn everybody_together_stays_within_one_ceiling() {
+        let mut everybody = Key::with(EVERYBODY);
+        let mut admitted = 0;
+        // A new address every two minutes, each with a full ledger
+        for n in 0..24 * 30 {
+            let mut address = Key::new();
+            let start = START + n * 120_000;
+            for now in (start..start + 120_000).step_by(500) {
+                admitted += u32::from(count(&mut address, &mut everybody, now).admitted());
+            }
+        }
+        assert!(admitted <= EVERYBODY.a_day(), "{admitted}");
+        assert!(admitted > EVERYBODY.a_day() - 2 * EVERYBODY.lane);
+    }
+
+    #[test]
+    fn a_member_in_their_own_first_lane_is_heard_past_the_ceiling() {
+        let mut everybody = Key::with(EVERYBODY);
+        while everybody.uses(START) {}
+        let (mut quiet, mut busy) = (Key::new(), Key::new());
+        for n in 0..u64::from(METER.lane) {
+            let counted = count(&mut quiet, &mut everybody, START + n);
+            assert!(counted.heard() && !counted.admitted(), "use {n}");
+        }
+        while busy.lane(START) == Some(0) {}
+        assert!(!count(&mut busy, &mut everybody, START).heard());
+
+        // An address or a site that has used its own is held to it all the same
+        let spent = Counted {
+            lane: None,
+            site: true,
+            everybody: true,
+        };
+        assert!(!spent.heard() && !spent.admitted());
+        let site = Counted {
+            lane: Some(0),
+            site: false,
+            everybody: true,
+        };
+        assert!(!site.heard() && !site.admitted());
+    }
+
+    #[test]
+    fn a_ledger_runs_out_and_comes_back_one_at_a_time() {
+        let mut ledger = Ledger::new(&METER, START);
+        let mut paid = 0;
+        let mut now = START;
+        while ledger.pay(&METER, now) {
+            paid += METER.lane;
+            // No more than a minute's lanes at once
+            if ledger.lane(now) + 1 == METER.lanes {
+                now += 60_000;
+            }
+        }
+        assert!(paid >= METER.saved, "{paid}");
+        assert!(ledger.left < METER.lane);
+        let short = u64::from(METER.lane - ledger.left);
+        assert!(!ledger.pay(&METER, now + (short - 1) * METER.back_ms));
+        assert!(ledger.pay(&METER, now + short * METER.back_ms));
+        assert!(!ledger.pay(&METER, now + short * METER.back_ms + 1));
     }
 
     #[test]

@@ -78,6 +78,9 @@ const ALARM_MIN_MS: u64 = 1_000;
 /// deadline. The apps say hello as soon as they are connected.
 const SILENT_MS: u64 = 1_500;
 
+/// How many messages may still come on one socket the relay has closed.
+const LATE_MESSAGES: u32 = 100;
+
 /// Set by `smoke.sh`, which counts the rows a room writes from the log.
 const COUNT_ROWS: &str = "COUNT_ROWS";
 
@@ -323,6 +326,8 @@ struct Cache {
     /// Each socket's message counts. Memory only: an object is evicted only
     /// once its sockets are quiet, and a fresh count then is harmless.
     windows: HashMap<ConnId, Window>,
+    /// The messages that came on each socket after the relay closed it.
+    late: HashMap<ConnId, u32>,
 }
 
 impl Cache {
@@ -376,7 +381,7 @@ impl DurableObject for RoomObject {
         // Nothing is heard from a socket the relay has closed, even while its
         // connection is still ending.
         if ws.as_ref().ready_state() != WS_OPEN {
-            return Ok(());
+            return self.relay.hear_late(&ws).await;
         }
         // Heard before it is counted, so messages stay in order.
         self.relay.hear(&ws, message).await?;
@@ -519,6 +524,38 @@ impl Relay {
         self.send(&stored.room, outs);
         let change = stored.room.take_change();
         cache.add(change, from);
+        Ok(())
+    }
+
+    /// A message on a socket the relay has closed. Nothing of it is heard, but the
+    /// connection only ends when its client ends it too. For one that sends on
+    /// and on, the object restarts, which ends every connection: the others come
+    /// back to their places as after a restart of the relay.
+    async fn hear_late(&self, ws: &WebSocket) -> Result<()> {
+        let Some(conn) = self.conn_of(ws) else {
+            return Ok(());
+        };
+        let count = {
+            let mut cache = self.cache.borrow_mut();
+            let count = cache.late.entry(conn).or_default();
+            *count += 1;
+            *count
+        };
+        if count % LATE_MESSAGES != 0 {
+            return Ok(());
+        }
+        self.load().await?;
+        // What only the sockets carry would go with them
+        if self.cache.borrow().unsaved.change() > Change::Seat {
+            self.save().await?;
+        }
+        self.state.storage().sync().await?;
+        self.log("restart");
+        let state: &JsValue = self.state.as_raw().as_ref();
+        let abort: js_sys::Function = js_sys::Reflect::get(state, &"abort".into())?.dyn_into()?;
+        // It cuts off whatever runs, so it runs by itself
+        let abort = abort.bind1(state, &"a closed socket kept sending".into());
+        queue_microtask(abort.unchecked_ref());
         Ok(())
     }
 
@@ -948,6 +985,12 @@ impl Relay {
             }
         }
     }
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = queueMicrotask)]
+    fn queue_microtask(callback: &js_sys::Function);
 }
 
 /// JSON text with everything outside ASCII escaped.

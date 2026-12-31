@@ -5,8 +5,9 @@
 //! a day is a [`Ledger`] kept in the location's cache: the first lane of a minute
 //! is free, and each further one is paid from it. A ledger the cache dropped
 //! starts full. Like the bindings, all of this is approximate and holds for one
-//! location. The Cache API does nothing on a `workers.dev` address; there a
-//! ledger only lasts as long as the isolate.
+//! location. The Cache API does nothing on a `workers.dev` address; there, and
+//! wherever it does not answer, a ledger only lasts as long as the isolate and
+//! nobody is refused for it.
 //!
 //! Two things are counted. A *door* is a room made, a socket opened or a join
 //! page shown, counted before any Durable Object is asked. *Talk* is what comes
@@ -15,10 +16,14 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::future::{Future, poll_fn};
 use std::net::IpAddr;
+use std::pin::pin;
+use std::task::Poll;
+use std::time::Duration;
 
-use anibeam_room::limit::{self, Ledger, Meter};
-use worker::{Cache, Env, Response, Result};
+use anibeam_room::limit::{self, Counted, Ledger, Meter};
+use worker::{Cache, Delay, Env, Response, Result};
 
 use crate::{now_ms, random};
 
@@ -106,8 +111,11 @@ const LEDGERS: &str = "https://rooms.anibeam.app/.ledger";
 /// The most ledgers an isolate remembers.
 const REMEMBERED: usize = 1_000;
 
-/// The most lanes one use looks at before it gives up.
+/// The most lanes one use looks at before it is let through uncounted.
 const TRIES: usize = 20;
+
+/// How long the cache may take to answer.
+const CACHE_WAIT: Duration = Duration::from_millis(500);
 
 thread_local! {
     /// The ledgers this isolate has used, the newest it knows of each.
@@ -116,46 +124,62 @@ thread_local! {
 
 impl Gate {
     /// Counts one use by `from`. False when the address, its site or everybody
-    /// here has used what there is. A wider count is only asked once the
-    /// narrower one let it through, and without an address only the widest.
+    /// here has used what there is.
     pub async fn admits(&self, env: &Env, from: Option<IpAddr>) -> bool {
-        if let Some(address) = from.map(limit::limit_key)
-            && !self.address.admits(env, &address.to_string()).await
-        {
-            return false;
-        }
-        if let Some(site) = from.and_then(limit::site_key)
-            && !self.site.admits(env, &site.to_string()).await
-        {
-            return false;
-        }
-        self.everybody.admits(env, "all").await
+        self.count(env, from).await.admitted()
     }
 
     /// Counts one message by `from`: one in [`MESSAGES`], drawn at random, is a
-    /// use.
+    /// use. What everybody uses closes nobody in their address's first lane.
     pub async fn hears(&self, env: &Env, from: Option<IpAddr>) -> bool {
-        random::<1>()[0] > u8::MAX / MESSAGES || self.admits(env, from).await
+        random::<1>()[0] > u8::MAX / MESSAGES || self.count(env, from).await.heard()
+    }
+
+    async fn count(&self, env: &Env, from: Option<IpAddr>) -> Counted {
+        let lane = match from.map(limit::limit_key) {
+            Some(address) => self.address.uses(env, &address.to_string()).await,
+            // Without an address only everybody counts, and no lane is its own
+            None => Some(1),
+        };
+        let site = lane.is_some()
+            && match from.and_then(limit::site_key) {
+                Some(site) => self.site.uses(env, &site.to_string()).await.is_some(),
+                None => true,
+            };
+        let everybody = site && self.everybody.uses(env, "all").await.is_some();
+        Counted {
+            lane,
+            site,
+            everybody,
+        }
     }
 }
 
 impl Counter {
-    /// Counts one use of `key`. A missing binding or a failed check lets it
-    /// through.
-    async fn admits(&self, env: &Env, key: &str) -> bool {
+    /// Counts one use of `key` and says in which lane, `None` when it has none
+    /// left. A missing binding or a failed check lets it through.
+    async fn uses(&self, env: &Env, key: &str) -> Option<u32> {
         let Ok(limiter) = env.rate_limiter(self.binding) else {
-            return true;
+            return Some(0);
         };
         let id = format!("{}/{key}", self.binding);
         let now = now_ms();
+        let mut lane = 0;
+        let mut answers = true;
         for _ in 0..TRIES {
-            let lane = latest(&id).map_or(0, |ledger| ledger.lane(now));
+            lane = latest(&id).map_or(0, |ledger| ledger.lane(now));
             match limiter.limit(format!("{key}#{lane}")).await {
                 Ok(outcome) if !outcome.success => {}
-                _ => return true,
+                _ => return Some(lane),
             }
             // Another isolate may have paid for more lanes already
-            let kept = read(&id).await;
+            let mut kept = None;
+            if answers {
+                match in_time(read(&id)).await {
+                    Some(read) => kept = read,
+                    None => answers = false,
+                }
+            }
             let mut ledger = latest(&id)
                 .max(kept)
                 .unwrap_or_else(|| Ledger::new(&self.meter, now));
@@ -164,15 +188,30 @@ impl Counter {
                 continue;
             }
             if !ledger.pay(&self.meter, now) {
-                return false;
+                return None;
             }
             remember(&id, ledger);
-            if let Err(err) = write(&id, &ledger, &self.meter).await {
-                worker::console_warn!("a ledger was not kept: {err}");
+            if answers {
+                match in_time(write(&id, &ledger, &self.meter)).await {
+                    Some(Ok(())) => {}
+                    Some(Err(err)) => worker::console_warn!("a ledger was not kept: {err}"),
+                    None => answers = false,
+                }
             }
         }
-        false
+        Some(lane)
     }
+}
+
+/// What the cache answers, or `None` when it takes longer than [`CACHE_WAIT`].
+async fn in_time<T>(answer: impl Future<Output = T>) -> Option<T> {
+    let mut answer = pin!(answer);
+    let mut late = pin!(Delay::from(CACHE_WAIT));
+    poll_fn(|cx| match answer.as_mut().poll(cx) {
+        Poll::Ready(answer) => Poll::Ready(Some(answer)),
+        Poll::Pending => late.as_mut().poll(cx).map(|()| None),
+    })
+    .await
 }
 
 fn latest(id: &str) -> Option<Ledger> {

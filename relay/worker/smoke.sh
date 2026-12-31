@@ -61,6 +61,7 @@ fi
 node "$here/smoke.mjs" "$base" limits
 export SMOKE_LOG="$work/wrangler.log" SMOKE_STATE="$work/state"
 node "$here/smoke.mjs" "$base" rows
+node "$here/smoke.mjs" "$base" late
 node "$here/smoke.mjs" "$base" budget
 crowd="$work/smoke-crowd.json"
 node "$here/smoke.mjs" "$base" crowd "$crowd"
