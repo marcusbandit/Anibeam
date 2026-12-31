@@ -2,7 +2,7 @@ mod common;
 use anibeam_core::*;
 use common::started;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -860,7 +860,8 @@ fn a_subtitle_put_beside_a_film_later_is_taken_in_by_the_watcher() {
 /// Each series that has files: its path below `lib`, its name, whether it is matched, its
 /// views, and its files.
 fn library_of(core: &Core, lib: &Path) -> Vec<String> {
-    let root = format!("{}/", lib.to_string_lossy());
+    let slashes = |path: &str| path.replace('\\', "/");
+    let root = slashes(&format!("{}/", lib.to_string_lossy()));
     core.store()
         .read(|c| {
             let mut stmt = c.prepare(
@@ -872,8 +873,16 @@ fn library_of(core: &Core, lib: &Path) -> Vec<String> {
             let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             Ok(rows.collect::<Result<_, _>>()?)
         })
-        .map(|rows: Vec<String>| rows.iter().map(|r| r.replace(&root, "")).collect())
+        .map(|rows: Vec<String>| {
+            let below = rows.iter().map(|r| slashes(r).replace(&root, ""));
+            below.collect()
+        })
         .unwrap()
+}
+
+/// A path in the library as the walk writes it, which has no `/` on Windows.
+fn at(lib: &Path, path: &str) -> PathBuf {
+    lib.join(path).components().collect()
 }
 
 /// A library with these videos, scanned.
@@ -881,7 +890,7 @@ fn core_with(videos: &[&str]) -> (common::Dir, Arc<Core>, Arc<events::Collector>
     let (dir, core, c) = common::open_core();
     let lib = dir.path().join("lib");
     for video in videos {
-        touch(&lib.join(video));
+        touch(&at(&lib, video));
     }
     core.call(Call::AddSource {
         path: lib.to_string_lossy().into_owned(),
@@ -897,7 +906,7 @@ fn core_with(videos: &[&str]) -> (common::Dir, Arc<Core>, Arc<events::Collector>
 /// does, with every file on disk in a series (#2143).
 #[test]
 fn a_folder_added_beside_a_show_is_the_same_by_a_paths_scan_as_by_a_full_one() {
-    let cases: [(&[&str], &str, &str, usize); 3] = [
+    let cases: [(&[&str], &str, &str, usize); 4] = [
         (
             &["Rain City/Season 1/01.mkv", "Rain City/Season 1/02.mkv"],
             "Rain City/Season 2",
@@ -916,12 +925,23 @@ fn a_folder_added_beside_a_show_is_the_same_by_a_paths_scan_as_by_a_full_one() {
             "Harbor - 01.mkv",
             3,
         ),
+        // Too deep to be read as a show until another season is beside it
+        (
+            &[
+                "Shows/Harbor/01.mkv",
+                "Shows/Tide/01.mkv",
+                "Shows/Rain City/Season 1/Disc 1/01.mkv",
+            ],
+            "Shows/Rain City/Season 2",
+            "01.mkv",
+            4,
+        ),
     ];
     for (before, folder, file, series) in cases {
         let after = [false, true].map(|full| {
             let (dir, core, c) = core_with(before);
             let lib = dir.path().join("lib");
-            let new = lib.join(folder);
+            let new = at(&lib, folder);
             touch(&new.join(file));
             let scope = if full {
                 library::scan::ScanScope::All
@@ -952,7 +972,7 @@ fn deleting_the_second_season_keeps_the_first_ones_match_and_history() {
         ]);
         let lib = dir.path().join("lib");
         let [first, second] = [1, 2].map(|n| {
-            let path = lib.join(format!("Rain City/Season {n}"));
+            let path = at(&lib, &format!("Rain City/Season {n}"));
             let path = path.to_string_lossy().into_owned();
             core.store()
                 .read(|c| {
@@ -974,7 +994,7 @@ fn deleting_the_second_season_keeps_the_first_ones_match_and_history() {
             })
             .unwrap();
 
-        let gone = lib.join("Rain City/Season 2");
+        let gone = at(&lib, "Rain City/Season 2");
         fs::remove_file(gone.join("01.mkv")).unwrap();
         let scope = if by_series {
             library::scan::ScanScope::Series(second)

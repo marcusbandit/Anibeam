@@ -471,28 +471,37 @@ fn has_one_of(tx: &Transaction, series: u64, files: &HashSet<&str>) -> Result<bo
 /// can change how the ones around it are read: a second season folder makes one
 /// show two, and the files of the first are then in another series (#2143). So
 /// each path stands for the highest series that holds it, on record or in the
-/// walk, with everything under it. A series the walk names anew was read by
-/// what is beside it too. A folder can also change the season of one beside it
-/// and not its name (`1st Season/Disc 1`), and that waits for a full scan: the
-/// season on record is not always the walk's, as a match or a quick fix sets it.
+/// walk, with everything under it. A series the walk names anew, or finds in
+/// files no series holds, was read by what is beside it too.
+///
+/// Two things wait for a full scan. A folder can change the season of one beside
+/// it and not its name (`1st Season/Disc 1`), and the season on record is not
+/// always the walk's, as a match or a quick fix sets it. And one that goes can
+/// leave a folder beside it too deep to be read as a show: its files are there,
+/// so its row stays until then.
 fn whole_shows(
+    tx: &Transaction,
     paths: &[String],
     scanned: &[ScannedSeries],
     existing: &HashMap<(String, String), Existing>,
-) -> Vec<String> {
-    let renamed = scanned.iter().filter(|s| {
-        existing
-            .get(&(s.kind.as_str().to_string(), s.path.clone()))
-            .is_some_and(|e| e.name != s.name)
-    });
+) -> Result<Vec<String>, CoreError> {
+    let mut named: Vec<&String> = paths.iter().collect();
+    for s in scanned {
+        let anew = match existing.get(&(s.kind.as_str().to_string(), s.path.clone())) {
+            Some(e) => e.name != s.name,
+            None => !renames::on_record(tx, s)?,
+        };
+        if anew {
+            named.push(&s.path);
+        }
+    }
     let known = existing.keys().map(|(_, path)| path);
     let series: Vec<&String> = known.chain(scanned.iter().map(|s| &s.path)).collect();
     let highest = |path: &String| {
         let above = series.iter().copied().filter(|s| under(path, s));
         above.min_by_key(|s| s.len()).unwrap_or(path).clone()
     };
-    let named = paths.iter().chain(renamed.map(|s| &s.path));
-    named.map(highest).collect()
+    Ok(named.into_iter().map(highest).collect())
 }
 
 /// Writes one source's walk into the tables. `only_under` limits the work to
@@ -534,7 +543,9 @@ pub fn reconcile_source(
             existing.insert(key, value);
         }
     }
-    let scope = only_under.map(|paths| whole_shows(paths, scanned, &existing));
+    let scope = only_under
+        .map(|paths| whole_shows(tx, paths, scanned, &existing))
+        .transpose()?;
     let in_scope = |p: &str| {
         let roots = scope.as_deref();
         roots.is_none_or(|roots| roots.iter().any(|root| under(p, root)))
