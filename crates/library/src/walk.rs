@@ -47,7 +47,7 @@ pub struct ScannedSeries {
 
 /// The folders Windows, Synology and QNAP keep deleted files in. The bins of
 /// Linux, a Mac and Samba start with a dot.
-const RECYCLE_BINS: [&str; 4] = ["$recycle.bin", "recycler", "#recycle", "@recycle"];
+const RECYCLE_BINS: [&str; 3] = ["$recycle.bin", "#recycle", "@recycle"];
 
 /// Dot entries, recycle bins and the names a downloader gives an unfinished file.
 pub fn is_ignored_name(name: &str) -> bool {
@@ -1408,7 +1408,7 @@ mod tests {
         assert!(is_ignored_name("ep01.mkv.part"));
         assert!(is_ignored_name("$RECYCLE.BIN"));
         assert!(is_ignored_name("#recycle"));
-        assert!(!is_ignored_name("Recycle"));
+        assert!(!is_ignored_name("Recycler"));
         // An episode titled like a special is never a side folder.
         assert!(is_side_folder("Specials"));
         assert!(is_side_folder("Season 2"));
