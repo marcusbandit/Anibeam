@@ -22,7 +22,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use anibeam_contract::*;
-use anibeam_foundation::paths::under;
+use anibeam_foundation::paths::{normalise, under};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::settings as kv;
 use anibeam_library::drives::{self, Drives};
@@ -208,7 +208,7 @@ fn library_folder(
     // waits for it. One that cannot be read takes no downloads either.
     let connected = rows.iter().find(|(path, _, held)| {
         std::fs::read_dir(path).is_ok()
-            && !drives.out(path)
+            && !drives.source_out(path)
             && (held.is_empty() || held.iter().any(|p| Path::new(p).exists()))
     });
     if let Some((path, ..)) = connected {
@@ -222,7 +222,7 @@ fn library_folder(
 
 /// Whether a library folder is not there, or only the mount point of its drive is.
 fn gone(source: &str, drives: &Drives) -> bool {
-    !Path::new(source).is_dir() || drives.out(source)
+    !Path::new(source).is_dir() || drives.source_out(source)
 }
 
 /// What says whether a folder's drive is connected.
@@ -246,17 +246,26 @@ impl Whereabouts {
 
     /// The library or picked folder that `folder` is in and whose drive is not connected, or
     /// `folder` itself on such a drive: nothing saves there now, and what is saved there cannot
-    /// be reached. A library folder's own scans know its drive better than an old pick does.
-    /// Paths are compared as written, so no other folder's share is asked.
+    /// be reached. Paths are compared as written, so no other folder's share is asked.
     fn away(&self, folder: &str) -> Option<String> {
-        if let Some(source) = self.sources.iter().find(|s| under(folder, s)) {
-            return gone(source, &self.drives).then(|| source.clone());
+        let source = self.sources.iter().find(|s| under(folder, s));
+        if let Some(source) = source
+            && gone(source, &self.drives)
+        {
+            return Some(source.clone());
         }
-        let mut picks = self.picks.iter().filter(|p| under(folder, &p.folder));
-        if let Some(pick) = picks.find(|p| p.out()) {
+        // The nearest pick speaks for the folder: one above it may be on a drive long retired.
+        // In a library folder that is there, whose scans know its drive better than an old
+        // pick does, only a drive mounted further in is news.
+        let picks = self.picks.iter().filter(|p| under(folder, &p.folder));
+        let pick = picks.max_by_key(|p| p.folder.len()).filter(|p| {
+            let mount = p.mount.as_deref().map(Path::new);
+            source.is_none_or(|s| mount.is_some_and(|m| drives::below(m, Path::new(s))))
+        });
+        if let Some(pick) = pick.filter(|p| p.out()) {
             return Some(pick.folder.clone());
         }
-        self.drives.out(folder).then(|| folder.to_string())
+        (source.is_none() && self.drives.out(folder)).then(|| folder.to_string())
     }
 }
 
@@ -271,8 +280,8 @@ pub(crate) fn drive_away(services: &Services, folder: &str) -> Result<Option<Str
 /// may share a user name. The films' folder may still be made inside a save folder that is
 /// here; any other missing one becomes `Movies` beside the shows, so films never land loose
 /// among them.
-fn on_this_machine(config: Chosen, drives: &Drives) -> Chosen {
-    let here = |p: &str| Path::new(p).is_dir() && !drives.out(p);
+fn on_this_machine(config: Chosen, known: &Whereabouts) -> Chosen {
+    let here = |p: &str| Path::new(p).is_dir() && known.away(p).is_none();
     let save_base = config.save_base.filter(|p| here(p));
     let films = config.movie_path.filter(|p| !p.trim().is_empty());
     let movie_path = films.map(|films| {
@@ -337,7 +346,7 @@ pub fn planned(
     };
     // Looked for on the disk only when it is needed: it may be on a share that hangs
     if managed && picked.is_none() && library.is_none() {
-        config = on_this_machine(config, &known.drives);
+        config = on_this_machine(config, &known);
     }
     let away = picked
         .as_ref()
@@ -412,7 +421,7 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
         ));
     }
     let picked = folder.map(|f| Pick {
-        folder: f.to_string(),
+        folder: normalise(f),
         mount: drives::mount_of(Path::new(f)).map(|m| m.to_string_lossy().into_owned()),
     });
     services.store.write(move |c| {
@@ -482,7 +491,7 @@ fn can_be_made(services: &Services, base: &str) -> Result<bool, CoreError> {
     let at = Path::new(base);
     let home = AnirssHome::of(&services.paths).dir();
     let there = at.is_dir() || home.is_some_and(|h| at.starts_with(h));
-    Ok(there && !services.store.read(Drives::load)?.out(base))
+    Ok(there && drive_away(services, base)?.is_none())
 }
 
 /// The folders removing a subscription with its files may trash under: where `saving`

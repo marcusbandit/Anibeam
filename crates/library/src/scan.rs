@@ -1655,11 +1655,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         .services
                         .store
                         .tx_async(move |tx| {
+                            let held = drives::on_record(tx, source_id)?;
                             let r =
                                 reconcile_source(tx, source_id, &scanned, only.as_deref(), now)?;
-                            if only.is_none() && source_row(tx, source_id)?.is_some() {
+                            // Not when it was removed or moved while it was read
+                            let still = source_row(tx, source_id)?.is_some_and(|(p, _)| p == root);
+                            if only.is_none() && still {
                                 let videos = scanned.iter().map(|s| s.files.len() as u64).sum();
-                                drives::remember(tx, &root, mount.as_deref(), videos)?;
+                                drives::remember(tx, &root, mount.as_deref(), videos, held)?;
                             }
                             Ok(r)
                         })

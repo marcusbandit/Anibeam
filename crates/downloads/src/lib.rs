@@ -1809,17 +1809,19 @@ fn show_folder(services: &Services, series: Option<u64>) -> Result<Option<String
     let (path, s) = services.store.read(move |c| {
         let path = c
             .query_row(
-                "SELECT path FROM series WHERE id = ?1 AND kind = 'show' AND missing_since IS NULL",
+                "SELECT path, missing_since IS NOT NULL FROM series WHERE id = ?1 AND kind = 'show'",
                 [id as i64],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
             )
             .ok();
         Ok((path, settings::load_stored(c, &home)?))
     })?;
-    match path.filter(|_| settings::files_here(&s)) {
-        Some(p) => Ok(reachable(services, Some(&p))?.map(str::to_string)),
-        None => Ok(None),
-    }
+    let Some((path, missing)) = path.filter(|_| settings::files_here(&s)) else {
+        return Ok(None);
+    };
+    // A show marked missing may be so because its drive is out
+    let there = reachable(services, Some(&path))?;
+    Ok(there.filter(|_| !missing).map(str::to_string))
 }
 
 /// `still_there`, refused while the folder is on a library drive that is out: another folder

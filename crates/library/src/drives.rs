@@ -46,24 +46,45 @@ pub fn left(folder: &Path, mount: &Path) -> bool {
     mount_of(folder).is_none_or(|now| !now.starts_with(mount))
 }
 
+/// Whether `mount` is below `folder`, links followed: a drive mounted inside it.
+pub fn below(mount: &Path, folder: &Path) -> bool {
+    let (real, _) = mounts::locate(folder, &mounts::asleep());
+    mount != real && mount.starts_with(real)
+}
+
+/// How many videos the library has on record for a source.
+pub(crate) fn on_record(conn: &Connection, source: u64) -> Result<u64, CoreError> {
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM files f JOIN series s ON s.id = f.series_id WHERE s.source_id = ?1",
+        [source as i64],
+        |r| r.get(0),
+    )?;
+    Ok(n as u64)
+}
+
 /// Remembers the drive a full scan of the library folder `source` read, `videos` files on
 /// `mount`. With the drive it was on before gone, a few files are a bare mount point's strays
-/// and change nothing; most of the videos are the library, moved to another disk.
+/// and change nothing; most of the videos are the library, moved to another disk. `held` is
+/// how many were on record before this scan: downloads came in since the last full one.
 pub(crate) fn remember(
     conn: &Connection,
     source: &str,
     mount: Option<&Path>,
     videos: u64,
+    held: u64,
 ) -> Result<(), CoreError> {
     let mut all: Remembered = kv::get_or_default(conn, kv::LIBRARY_DRIVES)?;
     let before = all.get(source).cloned();
     let gone = before
         .as_ref()
         .filter(|(was, _)| mount.is_none_or(|now| !now.starts_with(was)));
-    if gone.is_some_and(|(_, held)| videos * 2 <= *held) {
-        return Ok(());
-    }
-    let now = mount.map(|m| (m.to_string_lossy().into_owned(), videos));
+    let now = match gone {
+        // Kept, with the larger count: the scan of the strays may take the rest off record
+        Some((was, count)) if videos * 2 <= held.max(*count) => {
+            Some((was.clone(), held.max(*count)))
+        }
+        _ => mount.map(|m| (m.to_string_lossy().into_owned(), videos)),
+    };
     if before == now {
         return Ok(());
     }
@@ -83,26 +104,36 @@ pub(crate) fn forget(conn: &Connection, source: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The mount points the library's folders were on.
+/// The mount point each of the library's folders was on.
 #[derive(Clone, Debug, Default)]
-pub struct Drives(Vec<PathBuf>);
+pub struct Drives(BTreeMap<String, PathBuf>);
 
 impl Drives {
     pub fn load(conn: &Connection) -> Result<Drives, CoreError> {
         let all: Remembered = kv::get_or_default(conn, kv::LIBRARY_DRIVES)?;
+        let each = all.into_iter();
         Ok(Drives(
-            all.into_values().map(|(mount, _)| mount.into()).collect(),
+            each.map(|(source, (mount, _))| (source, mount.into()))
+                .collect(),
         ))
     }
 
-    /// Whether `folder` belongs on one of these drives and that drive is not connected.
+    /// Whether the drive the library folder `source` was on is not connected. Its own scans
+    /// decide: another folder that was on the same drive may be gone for good.
+    pub fn source_out(&self, source: &str) -> bool {
+        let mount = self.0.get(source);
+        mount.is_some_and(|mount| left(Path::new(source), mount))
+    }
+
+    /// Whether `folder`, in no library folder, belongs on one of these drives and that drive
+    /// is not connected.
     pub fn out(&self, folder: &str) -> bool {
         if self.0.is_empty() {
             return false;
         }
         let (real, _) = mounts::locate(Path::new(folder), &mounts::asleep());
         self.0
-            .iter()
+            .values()
             .filter(|mount| real.starts_with(mount))
             .max_by_key(|mount| mount.components().count())
             .is_some_and(|mount| left(&real, mount))
@@ -115,7 +146,7 @@ mod tests {
     use anibeam_foundation::store::testing::conn;
 
     fn mounts(conn: &Connection) -> Vec<PathBuf> {
-        Drives::load(conn).unwrap().0
+        Drives::load(conn).unwrap().0.into_values().collect()
     }
 
     /// `/dev/shm` is a file system of its own on every Linux machine.
@@ -139,29 +170,45 @@ mod tests {
         let bare = dir.path().join("drive");
         std::fs::create_dir(&bare).unwrap();
         assert!(left(&bare, &bare));
-        let drives = Drives(vec![shm.to_path_buf(), bare.clone()]);
+        let drives = Drives(BTreeMap::from([
+            ("shm".to_string(), shm.to_path_buf()),
+            (bare.to_string_lossy().into_owned(), bare.clone()),
+        ]));
         assert!(drives.out(&bare.join("Show").to_string_lossy()));
         assert!(!drives.out(&link.to_string_lossy()));
         assert!(!drives.out(&dir.path().to_string_lossy()));
+        // A library folder goes by its own record alone
+        assert!(drives.source_out(&bare.to_string_lossy()));
+        assert!(!drives.source_out(&bare.join("Show").to_string_lossy()));
+
+        assert!(below(shm, Path::new("/dev")));
+        assert!(!below(shm, shm));
+        assert!(!below(shm, on.path()));
     }
 
     #[test]
     fn a_few_files_on_the_bare_mount_point_do_not_replace_the_drive() {
         let c = &conn();
         let (drive, lib) = (Path::new("/mnt/drive"), "/mnt/drive/Anime");
-        remember(c, lib, Some(drive), 40).unwrap();
+        remember(c, lib, Some(drive), 40, 0).unwrap();
         for strays in [0, 3, 20] {
-            remember(c, lib, None, strays).unwrap();
+            remember(c, lib, None, strays, 40).unwrap();
             assert_eq!(mounts(c), [drive]);
         }
         // The library itself, now on the system disk
-        remember(c, lib, None, 30).unwrap();
+        remember(c, lib, None, 30, 40).unwrap();
         assert!(mounts(c).is_empty());
 
         // On a drive again, with everything deleted there
-        remember(c, lib, Some(drive), 40).unwrap();
-        remember(c, lib, Some(drive), 0).unwrap();
-        remember(c, lib, None, 0).unwrap();
+        remember(c, lib, Some(drive), 40, 40).unwrap();
+        remember(c, lib, Some(drive), 0, 40).unwrap();
+        remember(c, lib, None, 0, 0).unwrap();
+        assert_eq!(mounts(c), [drive]);
+
+        // Twelve came in since that scan. The one that reads a stray may take them off record,
+        // and the stray still is not the library the next time.
+        remember(c, lib, None, 1, 12).unwrap();
+        remember(c, lib, None, 1, 1).unwrap();
         assert_eq!(mounts(c), [drive]);
         forget(c, lib).unwrap();
         assert!(mounts(c).is_empty());

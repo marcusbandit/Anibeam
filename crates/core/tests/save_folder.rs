@@ -607,6 +607,16 @@ fn a_new_episode_waits_for_the_drive_its_show_is_on() {
     drive_gone_from(&r, &path, &path);
     assert_eq!(refused_over(&r, episode_of_show()), path);
 
+    // Marked missing by a scan of what is under the mount point
+    r.core
+        .store()
+        .write(|c| {
+            c.execute("UPDATE series SET missing_since = 1 WHERE id = 1", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(refused_over(&r, episode_of_show()), path);
+
     // A show of no library folder goes to the one that is there
     assert_eq!(download(&r, None), format!("{second}/Show"));
 }
@@ -657,13 +667,7 @@ fn a_picked_folder_waits_for_its_drive() {
     let other = folder(&r, "other");
     pick(&r, Some(&other));
     assert_eq!(download(&r, None), format!("{other}/Show"));
-    let drive_gone = || {
-        let picks = json!([{ "folder": other, "mount": other }]);
-        r.core
-            .store()
-            .write(move |c| kv::set(c, kv::SAVE_FOLDERS_PICKED, &picks))
-            .unwrap();
-    };
+    let drive_gone = || picked_on(&r, &[(&other, Some(&other))]);
     drive_gone();
     assert_eq!(refused_over(&r, new_show()), other);
     // Picked again, it is taken as it is
@@ -681,6 +685,64 @@ fn a_picked_folder_waits_for_its_drive() {
         })
         .unwrap();
     assert_eq!(download(&r, None), format!("{other}/Show"));
+}
+
+/// The folders picked so far, each with the mount point it was on, as Settings keeps them.
+fn picked_on(r: &Rig, picks: &[(&str, Option<&str>)]) {
+    let picks: Vec<_> = picks
+        .iter()
+        .map(|(folder, mount)| json!({ "folder": folder, "mount": mount }))
+        .collect();
+    r.core
+        .store()
+        .write(move |c| kv::set(c, kv::SAVE_FOLDERS_PICKED, &picks))
+        .unwrap();
+}
+
+#[test]
+fn an_older_pick_on_a_retired_drive_does_not_hold_back_one_below_it() {
+    let r = managed();
+    let data = folder(&r, "data");
+    let anime = folder(&r, "data/Anime");
+    picked_on(&r, &[(&data, Some(&data))]);
+    pick(&r, Some(&format!("{anime}/")));
+    assert_eq!(download(&r, None), format!("{anime}/Show"));
+}
+
+#[test]
+fn a_library_folder_goes_by_its_own_drive() {
+    let r = managed();
+    let drive = folder(&r, "drive");
+    let anime = add_library(&r, "drive/Anime");
+    // Films stayed behind on the drive, Anime was copied to this disk
+    drive_gone_from(&r, &format!("{drive}/Films"), &drive);
+    assert_eq!(download(&r, None), format!("{anime}/Show"));
+}
+
+#[test]
+fn a_pick_on_a_drive_mounted_inside_the_library_waits_for_it() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let usb = folder(&r, "lib/usb");
+    pick(&r, Some(&usb));
+    picked_on(&r, &[(&usb, Some(&usb))]);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, new_show()), usb);
+}
+
+#[test]
+fn a_pick_that_was_reset_is_no_fallback_while_its_drive_is_out() {
+    let r = managed();
+    let usb = folder(&r, "usb");
+    picked_on(&r, &[(&usb, Some(&usb))]);
+    let home = Path::new(&CorePaths::under(r.dir.path()).state_dir).join("home");
+    let own = home.join("Downloads/Anime").to_string_lossy().into_owned();
+    // As the client's own default, and as anirss's folder
+    r.http.push_for("app/defaultSavePath", 200, usb.clone());
+    assert_eq!(download(&r, None), format!("{own}/Show"));
+    anirss_config(&r, &format!("save_base = \"{usb}\""));
+    r.http.push_for("app/defaultSavePath", 200, usb);
+    assert_eq!(download(&r, None), format!("{own}/Show"));
 }
 
 #[test]
