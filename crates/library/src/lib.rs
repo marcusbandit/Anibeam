@@ -20,6 +20,7 @@ pub mod frames;
 pub mod franchises;
 pub mod history;
 pub mod hostview;
+mod inner_drives;
 pub mod labels;
 pub mod logo;
 mod mounts;

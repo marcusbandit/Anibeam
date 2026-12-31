@@ -3,6 +3,7 @@
 //! itself, a Movies context, and everything else. Carried from
 //! src/main/handlers/folderHandler.ts.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -344,8 +345,18 @@ fn drive_failed(e: &std::io::Error) -> bool {
         && e.raw_os_error() != Some(looped)
 }
 
-/// What is in a folder. What the drive did not give goes in `unread`.
-fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
+/// The paths a walk could not look behind. What is there is not known, which is
+/// not the same as gone.
+#[derive(Default)]
+struct Hidden {
+    /// Those the drive or the server failed to give.
+    unread: Vec<String>,
+    /// Folders that may not be read, and links that lead nowhere.
+    closed: Vec<String>,
+}
+
+/// What is in a folder. What it hides goes in `hidden`.
+fn list(dir: &Path, hidden: &mut Hidden) -> Listing {
     let mut out = Listing {
         dirs: Vec::new(),
         videos: Vec::new(),
@@ -358,8 +369,13 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
         }
         Ok(())
     });
-    if read.is_err_and(|e| drive_failed(&e)) {
-        unread.push(dir.to_string_lossy().into_owned());
+    if let Err(e) = read {
+        let at = dir.to_string_lossy().into_owned();
+        if drive_failed(&e) {
+            hidden.unread.push(at);
+        } else if e.kind() == std::io::ErrorKind::PermissionDenied {
+            hidden.closed.push(at);
+        }
     }
     entries.sort();
     for p in entries {
@@ -373,8 +389,11 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
         let meta = match fs::metadata(&p) {
             Ok(meta) => meta,
             Err(e) => {
+                let at = p.to_string_lossy().into_owned();
                 if drive_failed(&e) {
-                    unread.push(p.to_string_lossy().into_owned());
+                    hidden.unread.push(at);
+                } else if e.kind() == std::io::ErrorKind::PermissionDenied || p.is_symlink() {
+                    hidden.closed.push(at);
                 }
                 continue;
             }
@@ -407,8 +426,8 @@ fn canonical_path(p: &Path) -> PathBuf {
 /// parent for sidecars all land on the same entry: a directory is only ever
 /// read off disk once per walk.
 ///
-/// `visited` is every directory's canonical identity, recorded the moment it
-/// is accepted into some `Listing.dirs`. `list` drops a directory whose
+/// `visited` is every directory's canonical identity, and the path it was
+/// found at, recorded the moment it is accepted into some `Listing.dirs`. `list` drops a directory whose
 /// canonical form is already in the set from the `dirs` it returns, before
 /// anything classifies or recurses into it, so a `link -> ..` loop (ordinary
 /// on a media share) can never regrow itself into the tree: the loop's
@@ -418,21 +437,18 @@ fn canonical_path(p: &Path) -> PathBuf {
 /// sees a tree with no cycle to overflow the stack on.
 struct WalkState {
     listings: HashMap<PathBuf, Rc<Listing>>,
-    visited: HashSet<PathBuf>,
-    /// The paths below it that the drive did not give.
-    unread: Vec<String>,
+    visited: HashMap<PathBuf, PathBuf>,
+    hidden: Hidden,
     /// A video read as if it were there already ([`scan_with`]).
     planned: Option<PathBuf>,
 }
 
 impl WalkState {
     fn new(root: &Path) -> Self {
-        let mut visited = HashSet::new();
-        visited.insert(canonical_path(root));
         Self {
             listings: HashMap::new(),
-            visited,
-            unread: Vec::new(),
+            visited: HashMap::from([(canonical_path(root), root.to_path_buf())]),
+            hidden: Hidden::default(),
             planned: None,
         }
     }
@@ -441,7 +457,7 @@ impl WalkState {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
-        let mut raw = list(dir, &mut self.unread);
+        let mut raw = list(dir, &mut self.hidden);
         if let Some(rest) = self
             .planned
             .as_deref()
@@ -462,7 +478,13 @@ impl WalkState {
         let dirs: Vec<PathBuf> = raw
             .dirs
             .into_iter()
-            .filter(|d| self.visited.insert(canonical_path(d)))
+            .filter(|d| match self.visited.entry(canonical_path(d)) {
+                Entry::Occupied(_) => false,
+                Entry::Vacant(new) => {
+                    new.insert(d.clone());
+                    true
+                }
+            })
             .collect();
         let l = Rc::new(Listing {
             dirs,
@@ -860,10 +882,8 @@ fn collect(
 /// The walk of one source. Blocking; the scan job runs it on a blocking thread.
 ///
 /// The root's own listing is read here rather than left to `list`, which
-/// treats a directory it cannot read as a directory with nothing in it.
-/// That reading is right for a folder deep inside a library and wrong for
-/// the root: a mount point whose drive is gone is still a directory, and an
-/// empty answer from one would mark every series under it missing.
+/// goes on past a folder it cannot read and only notes it. Without the root
+/// there is nothing to go on with, so that is an error.
 pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
     scan_with(root, None)
 }
@@ -874,6 +894,11 @@ pub(crate) struct Walked {
     /// Folders and files the drive or the server failed to give. What is in
     /// them is not known, which is not the same as gone.
     pub unread: Vec<String>,
+    /// Folders that may not be read and links that lead nowhere, as when the drive
+    /// they lead to is out. The same goes for what is in them.
+    pub closed: Vec<String>,
+    /// Every folder that was looked in: where it really is, and its path here.
+    pub folders: HashMap<PathBuf, PathBuf>,
     /// Another folder was at the root by the end, as when a drive is unmounted
     /// under the walk: some of this is from one and some from the other.
     pub swapped: bool,
@@ -882,10 +907,12 @@ pub(crate) struct Walked {
 /// [`scan_source`], and how far to trust it.
 pub(crate) fn read_source(root: &Path) -> Result<Walked, CoreError> {
     let before = folder_id(root);
-    let (series, unread) = scan(root, None)?;
+    let (series, state) = scan(root, None)?;
     Ok(Walked {
         series,
-        unread,
+        unread: state.hidden.unread,
+        closed: state.hidden.closed,
+        folders: state.visited,
         swapped: folder_id(root) != before,
     })
 }
@@ -908,10 +935,7 @@ pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSerie
     scan(root, planned).map(|(series, _)| series)
 }
 
-fn scan(
-    root: &Path,
-    planned: Option<&Path>,
-) -> Result<(Vec<ScannedSeries>, Vec<String>), CoreError> {
+fn scan(root: &Path, planned: Option<&Path>) -> Result<(Vec<ScannedSeries>, WalkState), CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -924,7 +948,7 @@ fn scan(
     let mut state = WalkState::new(root);
     state.planned = planned.map(Path::to_path_buf);
     collect(&mut state, root, &mut results, true, false, None, None);
-    Ok((results, state.unread))
+    Ok((results, state))
 }
 
 /// The names in a folder, each with something behind it: a link to a drive that
@@ -938,6 +962,21 @@ pub(crate) fn names(dir: &Path) -> HashSet<std::ffi::OsString> {
         .filter(|e| !e.file_type().is_ok_and(|t| t.is_symlink()) || e.path().exists())
         .map(|e| e.file_name())
         .collect()
+}
+
+/// Whether nothing can be said of a file that was not found: a folder above it may
+/// not be read, or a link on the way leads nowhere.
+pub(crate) fn out_of_sight(file: &Path) -> bool {
+    let denied = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    for at in file.ancestors() {
+        match fs::symlink_metadata(at) {
+            Ok(m) if m.is_symlink() && fs::metadata(at).is_err() => return true,
+            Ok(_) => return at != file && fs::read_dir(at).is_err_and(|e| denied(&e)),
+            Err(e) if denied(&e) => return true,
+            Err(_) => {}
+        }
+    }
+    false
 }
 
 /// The path, and the size and modified time, of every video the walk would
@@ -958,7 +997,7 @@ pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
 /// recursed into forever.
 pub fn find_movie_folders(root: &Path) -> Vec<String> {
     fn walk(dir: &Path, found: &mut Vec<String>, visited: &mut HashSet<PathBuf>) {
-        for d in list(dir, &mut Vec::new()).dirs {
+        for d in list(dir, &mut Hidden::default()).dirs {
             if !visited.insert(canonical_path(&d)) {
                 continue;
             }
@@ -1026,6 +1065,11 @@ mod tests {
         let walked = read_source(tmp.path()).unwrap();
         assert_eq!(walked.series.len(), 1);
         assert_eq!(walked.unread, Vec::<String>::new());
+        let closed = ["dead", "loop"].map(|l| show.join(l).to_string_lossy().into_owned());
+        assert_eq!(walked.closed, closed);
+        assert!(out_of_sight(&show.join("dead/Show - 02.mkv")));
+        assert!(!out_of_sight(&show.join("Season 2/Show - 02.mkv")));
+        assert!(!out_of_sight(&show.join("Show - 01.mkv")));
         assert!(!walked.swapped);
         let names = names(&show);
         assert!(!names.contains(std::ffi::OsStr::new("dead")));

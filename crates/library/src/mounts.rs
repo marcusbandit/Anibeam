@@ -175,7 +175,7 @@ impl ShareWait {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, Moved, asleep, on_share};
+pub use table::{MountWatch, Moved, asleep, mounted, on_share};
 
 /// Whether `path` is on a mounted network share.
 #[cfg(not(target_os = "linux"))]
@@ -188,6 +188,12 @@ pub fn on_share(_path: &Path) -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn asleep() -> Vec<PathBuf> {
     Vec::new()
+}
+
+/// The mount points with something mounted on them, an automount that waits not being one.
+#[cfg(not(target_os = "linux"))]
+pub fn mounted() -> std::collections::HashSet<PathBuf> {
+    Default::default()
 }
 
 #[cfg(target_os = "linux")]
@@ -243,6 +249,12 @@ mod table {
         let used = |at: &Path| now.iter().any(|m| !m.auto && m.at.starts_with(at));
         let idle = |m: &&Mount| m.share.is_some() || m.auto && !used(&m.at);
         now.iter().filter(idle).map(|m| m.at.clone()).collect()
+    }
+
+    /// The mount points with something mounted on them, an automount that waits not being one.
+    pub fn mounted() -> HashSet<PathBuf> {
+        let real = read().into_iter().filter(|m| !m.auto);
+        real.map(|m| m.at).collect()
     }
 
     /// The nearest mount at or above `path`, a real one before the automount under it.
