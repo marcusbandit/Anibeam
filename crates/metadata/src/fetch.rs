@@ -49,7 +49,10 @@ fn holds(
 ) -> Result<Option<bool>, CoreError> {
     let series = as_i64(series);
     Ok(match claim {
-        Claim::Picked => Some(true),
+        Claim::Picked => {
+            made_for_what_is_there(tx, series)?;
+            Some(true)
+        }
         Claim::Found(name) => tx
             .query_row(
                 "SELECT 0 FROM series WHERE id = ?1 AND folder_name = ?2 AND provider IS NULL",
@@ -65,6 +68,17 @@ fn holds(
             )
             .optional()?,
     })
+}
+
+/// The match the user picks is of the files the show has now, so the next scan takes the
+/// folder they are in for the one the match was made with (#2238). A missing show has none
+/// and keeps the folder it had.
+pub(crate) fn made_for_what_is_there(tx: &Transaction, series: i64) -> Result<(), CoreError> {
+    tx.execute(
+        "UPDATE series SET files_folder = NULL WHERE id = ?1 AND missing_since IS NULL",
+        params![series],
+    )?;
+    Ok(())
 }
 
 /// The whole record behind `anilist_id`, written against `series`.
@@ -808,6 +822,41 @@ mod tests {
         // No AniList id before or after is no match kept.
         write(2, Provider::Mal, None, Some(200));
         assert_eq!(row(2), (None, None, 0));
+    }
+
+    /// #2238: a match picked by hand is of the files that are there, one that was found or is
+    /// refreshed of those the show had first. A missing show keeps the folder it had.
+    #[test]
+    fn a_picked_match_is_of_the_files_the_show_has_now() {
+        let mut c = testing::conn();
+        c.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at, missing_since, files_folder) VALUES
+                 (1, 1, 'show', '/tv/A', 'A', 0, NULL, '/tv/A/First'),
+                 (2, 1, 'show', '/tv/B', 'B', 0, 5, '/tv/B/First');",
+        )
+        .unwrap();
+        let tx = c.transaction().unwrap();
+        let folder = |series: i64| -> Option<String> {
+            tx.query_row(
+                "SELECT files_folder FROM series WHERE id = ?1",
+                [series],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        for claim in [Claim::Found("A".to_string()), Claim::Kept] {
+            holds(&tx, 1, &claim, "anilist_id", 10).unwrap();
+            assert_eq!(folder(1).as_deref(), Some("/tv/A/First"));
+        }
+        for series in [1, 2] {
+            assert_eq!(
+                holds(&tx, series, &Claim::Picked, "anilist_id", 10).unwrap(),
+                Some(true)
+            );
+        }
+        assert_eq!(folder(1), None);
+        assert_eq!(folder(2).as_deref(), Some("/tv/B/First"));
     }
 
     #[test]

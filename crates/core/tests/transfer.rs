@@ -914,6 +914,52 @@ fn an_imported_season_keeps_its_match_while_the_next_is_on_its_way() {
     );
 }
 
+/// #2238: a library scanned before the import has another show in the folder than the export
+/// was made of. The match and the history of the export's do not go with it at the split.
+#[test]
+fn an_imported_match_and_history_stay_off_another_shows_folder() {
+    for with_match in [true, false] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        let put = |show: &str| {
+            let folder = lib.join("Gundam").join(show);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("{show} - 01.mkv")), b"x").unwrap();
+        };
+        put("Seed");
+        core.call(Call::AddSource {
+            path: lib.to_string_lossy().into_owned(),
+        })
+        .unwrap();
+        scan_all(&core, &c);
+
+        let show = lib.join("Gundam").to_string_lossy().into_owned();
+        let mut doc: serde_json::Value = serde_json::from_str(&library_export(&lib)).unwrap();
+        doc["series"] = serde_json::json!([{
+            "kind": "series", "title": "Gundam", "hidden": false, "path": show,
+            "match": with_match.then(|| serde_json::json!({ "provider": "anilist", "anilistId": 101, "malId": null }))
+        }]);
+        doc["history"] = serde_json::json!({
+            "views": [{ "series": show, "lastEpisode": 1, "at": "2026-12-30T12:00:00Z" }]
+        });
+        let path = write_document(dir.path(), "export.json", &doc.to_string());
+        let job = started(&core, Call::Import { path });
+        common::wait_job(&c, job);
+        assert_eq!(views(&core), [(show.clone(), "1".to_string())]);
+
+        scan_all(&core, &c);
+        put("Zeta");
+        scan_all(&core, &c);
+        assert_eq!(views(&core), [(show.clone(), "1".to_string())]);
+        let matched = rows(
+            &core,
+            "SELECT path, CAST(anilist_id AS TEXT) FROM series WHERE anilist_id IS NOT NULL",
+        );
+        let expected = with_match.then(|| (show, "101".to_string()));
+        assert_eq!(matched, Vec::from_iter(expected));
+    }
+}
+
 /// #2238: an import into a library that lists the show already, on a drive that has not
 /// got it any more, waits for it as well.
 #[test]

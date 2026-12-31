@@ -19,6 +19,7 @@ use crate::walk::{self, ScannedSeries};
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
+use anibeam_foundation::names::title_key;
 use anibeam_foundation::paths::{normalise, under};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::sql::placeholders;
@@ -274,6 +275,14 @@ fn is_side(path: &str) -> bool {
         .is_some_and(|n| walk::is_side_folder(&n.to_string_lossy()))
 }
 
+/// A folder of the show that is not its first season: a side folder, unless its name says it
+/// has the first season too (`Show S01+OVA`) or the show's title has the word (`Special A`).
+fn is_beside(path: &str, show: &str) -> bool {
+    is_side(path)
+        && !(Path::new(path).parent() == Some(Path::new(show))
+            && part_in(path, show) == Some(walk::Part::Season(1)))
+}
+
 fn files_on_record(tx: &Transaction, id: u64) -> Result<HashSet<String>, CoreError> {
     let mut stmt = tx.prepare_cached("SELECT path FROM files WHERE series_id = ?1")?;
     let files = stmt.query_map(params![id as i64], |r| r.get(0))?;
@@ -321,13 +330,37 @@ fn part_of_file(f: &walk::ScannedFile, show: &str) -> Option<walk::Part> {
         .then(|| walk::Part::of_season(f.classified.season.unwrap_or(1)))
 }
 
-/// Whether a show has files of the part of it that a row's own folder is for: `Season 1`
-/// and `Show S01 1080p`.
-fn has_the_same_part(s: &ScannedSeries, row: &str) -> bool {
+/// The title a folder inside the show's own goes by, whichever release it is of:
+/// `[Group] Gundam Wing (1080p)` in `Gundam`.
+fn own_title(folder: &str, show: &str) -> Option<String> {
+    let name = child_of(Path::new(folder), show)?.file_name()?;
+    let title = walk::clean_movie_title(&walk::clean_folder_title(&name.to_string_lossy()));
+    Some(title_key(&title)).filter(|t| !t.is_empty())
+}
+
+fn is_same_title(a: &str, b: &str, show: &str) -> bool {
+    own_title(a, show).is_some_and(|title| own_title(b, show) == Some(title))
+}
+
+/// Whether a show has files of what a row's own folder is for, in a folder by another name:
+/// the same part of the show (`Season 1`, `Show S01 1080p`) or another release of one title.
+fn has_the_same(s: &ScannedSeries, row: &str) -> bool {
+    let part = part_in(row, &s.path);
+    s.files.iter().any(|f| {
+        (part.is_some() && part_of_file(f, &s.path) == part)
+            || Path::new(&f.path)
+                .parent()
+                .and_then(Path::to_str)
+                .is_some_and(|folder| is_same_title(folder, row, &s.path))
+    })
+}
+
+/// Whether all of a show's files are of other parts of it than a row's own folder is for.
+fn has_only_other_parts(s: &ScannedSeries, row: &str) -> bool {
     part_in(row, &s.path).is_some_and(|part| {
         s.files
             .iter()
-            .any(|f| part_of_file(f, &s.path) == Some(part))
+            .all(|f| part_of_file(f, &s.path).is_some_and(|p| p != part))
     })
 }
 
@@ -392,19 +425,20 @@ fn repoint(
 ///
 /// A missing row, or one that waits for its files (#2238), has none to share,
 /// so the show's files being in its own folder stand in for that. When no such
-/// row's folder has any of them, the folder may have come under another name, so
-/// then a folder for the same part of the show will do. Any other folder is
-/// another show's (`Gundam/Wing`, `Gundam/Seed`). A waiting row gives way to one
-/// that could take the path and whose files are known, and to a blank one that
-/// waits at the path itself, whose own files are still on their way.
+/// row's folder has any of them, the folder may have come under another name. A
+/// missing row then takes it unless it is for another part of the show, and one
+/// that waits only when it is for the same part or has the same title, since any
+/// other may be another show's (`Gundam/Wing`, `Gundam/Seed`). Both give way to
+/// one that could take the path and whose files are known, and a waiting row to
+/// a blank one that waits at the path itself, whose own files are on their way.
 ///
 /// The move down needs every file the row has on record to be in the show's
 /// folder, and the row's match and history to be of what is there: they were
-/// made with files of that folder, or of the same part of the show. Files that
-/// came to the row after another show's were deleted do not count (`Gundam/Wing`,
-/// then `Gundam/Seed`). A match nobody confirmed was made for the old name, so the show is
-/// matched again when it goes by another one there, but not when that folder is
-/// only named for a part of it.
+/// made with files of that folder, of the same part of the show or of another
+/// release of the same title. Files that came to the row after another show's
+/// were deleted do not count (`Gundam/Wing`, then `Gundam/Seed`). A match nobody
+/// confirmed was made for the old name, so the show is matched again when it goes
+/// by another one there, but not when that folder is only named for a part of it.
 fn repoint_moved_shows(
     tx: &Transaction,
     scanned: &[&ScannedSeries],
@@ -447,6 +481,7 @@ fn repoint_moved_shows(
                 && kind == show
                 && *path != s.path
                 && under(path, &s.path)
+                && !is_beside(path, &s.path)
                 && has_files_in(s, path)
         });
         let mut found: Vec<&Orphan> = Vec::new();
@@ -458,30 +493,33 @@ fn repoint_moved_shows(
             }
             let child = Path::new(&o.path).parent() == Some(Path::new(&s.path));
             let here = has_files_in(s, &o.path);
-            let renamed = || o.missing && child && other_name && has_the_same_part(s, &o.path);
+            let renamed = o.missing && child && other_name;
             let fits = if o.awaits_files {
                 if here {
                     read_here.push(o);
                 }
-                !above_waits && (here || renamed())
+                !above_waits && (here || (renamed && has_the_same(s, &o.path)))
             } else if o.missing {
-                (here && child) || renamed()
+                (here && child) || (renamed && !has_only_other_parts(s, &o.path))
             } else {
                 shares_a_file(&files_on_record(tx, o.id)?, s)
             };
             if fits {
-                known |= !o.missing && !o.awaits_files && !is_side(&o.path) && !is_blank(tx, o.id)?;
+                known |= !o.missing
+                    && !o.awaits_files
+                    && !is_beside(&o.path, &s.path)
+                    && !is_blank(tx, o.id)?;
                 found.push(o);
             }
         }
         if known {
-            found.retain(|o| !o.awaits_files);
+            found.retain(|o| !o.missing && !o.awaits_files);
         }
         // Several old rows fit when a wrapper used to split the show: the
         // one with a match or a history wins, if only one has, or else the
         // only one with anything else the user gave it.
         if found.len() > 1 {
-            found.retain(|o| !is_side(&o.path));
+            found.retain(|o| !is_beside(&o.path, &s.path));
             let (mut held, mut kept) = (Vec::new(), Vec::new());
             for o in found {
                 if has_match_or_history(tx, o.id)? {
@@ -493,7 +531,7 @@ fn repoint_moved_shows(
             found = if held.is_empty() { kept } else { held };
         }
         let took = match found[..] {
-            [o] if !is_side(&o.path) => {
+            [o] if !is_beside(&o.path, &s.path) => {
                 repoint(tx, (o.id, &o.path), s, existing, &mut deleted)?.then_some(o.id)
             }
             _ => None,
@@ -535,9 +573,11 @@ fn repoint_moved_shows(
             .unwrap_or_else(|| folder_with_all(files.iter().map(String::as_str), &o.path));
         let part = |folder: &str| part_in(folder, &o.path);
         if let [s] = parts[..]
-            && (!is_side(&s.path) || part(&s.path) == Some(walk::Part::Season(1)))
+            && !is_beside(&s.path, &o.path)
             && files.iter().all(|f| under(f, &s.path))
-            && (under(&folder, &s.path) || part(&s.path).is_some_and(|p| part(&folder) == Some(p)))
+            && (under(&folder, &s.path)
+                || part(&s.path).is_some_and(|p| part(&folder) == Some(p))
+                || is_same_title(&folder, &s.path, &o.path))
             && repoint(tx, (o.id, &o.path), s, existing, &mut deleted)?
         {
             if name.is_some_and(|name| name != s.name) && part_in(&s.path, &o.path).is_none() {
@@ -1433,6 +1473,15 @@ pub fn move_source(library: &Arc<Library>, source: u64, path: &str) -> Result<Re
         let moved = "?2 || substr(path, length(?1) + 1)";
         tx.execute(
             &format!("UPDATE series SET path = {moved} WHERE source_id = ?3 AND {below}"),
+            params![from, to, source as i64],
+        )?;
+        // Its own column, since a row not found yet has none
+        tx.execute(
+            &format!(
+                "UPDATE series SET files_folder = {} WHERE source_id = ?3 AND {}",
+                moved.replace("path", "files_folder"),
+                below.replace("path", "files_folder"),
+            ),
             params![from, to, source as i64],
         )?;
         tx.execute(
@@ -3225,27 +3274,27 @@ mod tests {
         store.close();
     }
 
-    /// #2238: a missing show takes no other show's folder. With one that waits beside it, the
-    /// one whose files are there is found.
+    /// #2238: a show that waits takes no other show's folder, and a missing one none that a row
+    /// beside it waits for.
     #[test]
     fn a_missing_show_does_not_take_the_folder_of_another() {
         const WING: &str = "/lib/Show/Wing/Wing - 01.mkv";
         const SEED: &str = "/lib/Show/Seed/Seed - 01.mkv";
         const ZETA: &str = "/lib/Show/Zeta/Zeta - 01.mkv";
-        for imported in [false, true] {
+        for beside in [false, true] {
             let (_dir, store) = store_with_source();
             let wing = old_row(&store, "/lib/Show/Wing", None, MATCHED);
             watched(&store, wing);
-            let seed = imported.then(|| {
+            if beside {
                 let seed = old_row(&store, "/lib/Show/Seed", None, MATCHED);
                 waits(&store, &[seed]);
-                seed
-            });
-            reconcile_parent(&store, &[SEED]);
-            assert_eq!(paths_of(&store)[0], (wing, "/lib/Show/Wing".to_string()));
-            if let Some(seed) = seed {
+                reconcile_parent(&store, &[SEED]);
                 assert_eq!(paths_of(&store)[1], (seed, "/lib/Show".to_string()));
+            } else {
+                waits(&store, &[wing]);
+                reconcile_parent(&store, &[SEED]);
             }
+            assert_eq!(paths_of(&store)[0], (wing, "/lib/Show/Wing".to_string()));
             reconcile_two(&store, [("Seed", SEED), ("Zeta", ZETA)]);
             reconcile_two(&store, [("Seed", SEED), ("Wing", WING)]);
             assert_eq!(
@@ -3261,42 +3310,82 @@ mod tests {
         }
     }
 
+    /// #2238: a gone season does not hold up the show beside it that was on disk until now.
+    #[test]
+    fn a_missing_show_gives_way_to_one_whose_files_are_known() {
+        const NEW: &str = "/lib/Show/[New] Show (1080p)";
+        const NEW1: &str = "/lib/Show/[New] Show (1080p)/Show - 01.mkv";
+        let (_dir, store) = store_with_source();
+        let gone = old_row(&store, S1, None, MATCHED);
+        let live = old_row(&store, NEW, Some(NEW1), MATCHED);
+        watched(&store, gone);
+        watched(&store, live);
+        reconcile_parent(&store, &[NEW1]);
+        assert_eq!(
+            paths_of(&store),
+            vec![(gone, S1.to_string()), (live, "/lib/Show".to_string())]
+        );
+        assert!(!shows(&store)[1].3);
+        store.close();
+    }
+
     /// #2238: a first season that is gone, imported or not, is found whichever way its episodes
-    /// come: loose, in a folder with the show's title alone, beside its OVA or one by one. A
-    /// film there, a later season's episode or another show's folder is not it.
+    /// come: loose, in a folder with the show's title alone, beside its OVA or one by one, with
+    /// or without another part of the show there. A later season's episode is not it. A film
+    /// there or a folder with a title of its own is not known to be it, which is enough for a
+    /// season that was here and not for one an import brought.
     #[test]
     fn a_first_season_is_found_in_another_layout() {
-        for (file, found) in [
-            ("/lib/Show/Show - 01.mkv", true),
-            ("/lib/Show/[Group] Show (1080p)/Show - 01.mkv", true),
-            ("/lib/Show/Show S01+OVA/Show - 01.mkv", true),
-            ("/lib/Show/Show.S01E11-GRP/Show.S01E11-GRP.mkv", true),
-            ("/lib/Show/Show - Movie.mkv", false),
-            ("/lib/Show/Show S02E01.mkv", false),
-            ("/lib/Show/Seed (1080p)/Seed - 01.mkv", false),
-        ] {
-            for imported in [false, true] {
+        const LOOSE: &str = "/lib/Show/Show - 01.mkv";
+        let cases: [(&'static [&'static str], [bool; 2]); 9] = [
+            (&[LOOSE], [true, true]),
+            (&[LOOSE, "/lib/Show/Specials/Show - SP1.mkv"], [true, true]),
+            (&[LOOSE, S2E1], [true, true]),
+            (
+                &["/lib/Show/[Group] Show (1080p)/Show - 01.mkv"],
+                [true, true],
+            ),
+            (&["/lib/Show/Show S01+OVA/Show - 01.mkv"], [true, true]),
+            (
+                &["/lib/Show/Show.S01E11-GRP/Show.S01E11-GRP.mkv"],
+                [true, true],
+            ),
+            (&["/lib/Show/Show S02E01.mkv"], [false, false]),
+            (&["/lib/Show/Show - Movie.mkv"], [true, false]),
+            (&["/lib/Show/Seed (1080p)/Seed - 01.mkv"], [true, false]),
+        ];
+        for (files, found) in cases {
+            for (imported, found) in [false, true].into_iter().zip(found) {
                 let (_dir, store) = store_with_source();
                 let first = old_row(&store, S1, None, MATCHED);
                 let second = old_row(&store, S2, None, MATCHED);
-                watched(&store, first);
-                watched(&store, second);
+                let specials = old_row(&store, "/lib/Show/Specials", None, MATCHED);
+                let all = [first, second, specials];
+                for id in all {
+                    watched(&store, id);
+                }
                 if imported {
-                    waits(&store, &[first, second]);
+                    waits(&store, &all);
                 }
                 store
                     .tx(move |tx| {
-                        let name = Path::new(file).file_name().unwrap().to_str().unwrap();
-                        let mut show = scanned(SeriesKind::Show, "/lib/Show", "Show", &[file]);
-                        show.files[0].classified = crate::classifier::classify(name);
+                        let mut show = scanned(SeriesKind::Show, "/lib/Show", "Show", files);
+                        for f in &mut show.files {
+                            let name = f.path.rsplit('/').next().unwrap();
+                            f.classified = crate::classifier::classify(name);
+                        }
                         reconcile_source(tx, 1, &[show], None, 20)
                     })
                     .unwrap();
                 let expected = if found { "/lib/Show" } else { S1 };
                 assert_eq!(
-                    paths_of(&store)[..2],
-                    [(first, expected.to_string()), (second, S2.to_string())],
-                    "{file}, imported: {imported}"
+                    paths_of(&store)[..3],
+                    [
+                        (first, expected.to_string()),
+                        (second, S2.to_string()),
+                        (specials, "/lib/Show/Specials".to_string())
+                    ],
+                    "{files:?}, imported: {imported}"
                 );
                 store.close();
             }
@@ -3357,9 +3446,22 @@ mod tests {
         const TITLE: &str = "Show/[Group] Show (1080p)/Show - 01.mkv";
         const WITH_OVA: &str = "Show/Show S01+OVA/Show - 01.mkv";
         const TAGGED: &str = "Show/Show S01 1080p/Show S01E01.mkv";
+        const SPECIAL: &str = "Show/Specials/Show - SP1.mkv";
+        const BATCH: &str = "Show/[Group] Show - 01-12 [1080p]/Show - 01.mkv";
+        const ONE_BY_ONE: [&str; 2] = [
+            "Show/[Group] Show - 01 [1080p]/Show - 01.mkv",
+            "Show/[Group] Show - 02 [1080p]/Show - 02.mkv",
+        ];
+        const NUMBERS: [&str; 2] = ["Show/S01E01/Show S01E01.mkv", "Show/S01E02/Show S01E02.mkv"];
+        const DATED: &str = "Show/Show.2019.S01.1080p.BluRay-GRP/Show.S01E01.mkv";
+        const SPECIAL_A: &str = "Special A/[Group] Special A (1080p)/Special A - 01.mkv";
+        const SPECIAL_A2: &str = "Special A/Season 2/Special A S02E01.mkv";
+        const WING_BD: &str = "Gundam/[B] Gundam Wing (BD 1080p)/Gundam Wing - 01.mkv";
         type Steps = &'static [&'static [&'static str]];
-        let cases: [(&str, Steps, &str); 9] = [
+        // Where it starts, the folders at each step, and where it ends
+        let cases: [(&str, Steps, &str); 18] = [
             ("Show/Season 1", &[&LOOSE], "Show"),
+            ("Show/Season 1", &[&[LOOSE[0], LOOSE[1], SPECIAL]], "Show"),
             ("Show/Season 1", &[&[TITLE]], "Show"),
             (
                 "Show/Season 1",
@@ -3374,10 +3476,36 @@ mod tests {
             ),
             (
                 "Show/Season 1",
+                &[&[WITH_OVA], &[WITH_OVA, S2], &[WITH_OVA]],
+                "Show",
+            ),
+            (
+                "Show/Season 1",
                 &[&[TAGGED], &[TAGGED, S2]],
                 "Show/Show S01 1080p",
             ),
-            ("Gundam/Wing", &[&[SEED], &[SEED, ZETA]], "Gundam/Wing"),
+            ("Show/Season 1", &[&[BATCH]], "Show"),
+            ("Show/Season 1", &[&ONE_BY_ONE], "Show"),
+            ("Show/Season 1", &[&NUMBERS], "Show"),
+            ("Show/Season 1", &[&[DATED]], "Show"),
+            (
+                "Special A/Season 1",
+                &[&[SPECIAL_A], &[SPECIAL_A, SPECIAL_A2], &[SPECIAL_A]],
+                "Special A",
+            ),
+            (
+                "Gundam/[A] Gundam Wing [720p]",
+                &[&[WING_BD], &[WING_BD, ZETA]],
+                "Gundam/[B] Gundam Wing (BD 1080p)",
+            ),
+            ("Gundam/[A] Gundam Wing [720p]", &[&[WING_BD]], "Gundam"),
+            // An imported row never takes another show's folder. One that was here does, as
+            // it may be the same show, and stays there when that one goes its own way.
+            (
+                "Gundam/Wing",
+                &[&[SEED], &[SEED, ZETA]],
+                "Gundam|Gundam/Wing",
+            ),
             (
                 "Gundam/Wing",
                 &[&[WING], &[], &[SEED], &[SEED, ZETA]],
@@ -3386,7 +3514,8 @@ mod tests {
             ("Gundam/Wing", &[&[WING], &[WING, ZETA]], "Gundam/Wing"),
         ];
         for (start, steps, end) in cases {
-            for imported in [false, true] {
+            let (gone, imported) = end.split_once('|').unwrap_or((end, end));
+            for (imported, end) in [(false, gone), (true, imported)] {
                 let (dir, store) = store_with_source();
                 let at = |rel: &str| {
                     let path = normalise(dir.path().join("lib").to_str().unwrap());

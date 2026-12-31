@@ -70,9 +70,24 @@ static OVA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:OVA|OAD|ONA
 static SPECIAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bSpecials?\b").unwrap());
 static ORDINAL_SEASON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b([0-9]+)(?:st|nd|rd|th)\s+Season\b").unwrap());
-/// A folder for one episode of a season (`Show.S01E11-GRP`): the title and the season.
-static EPISODE_OF_SEASON: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(.*?)\bS([0-9]{1,2})E[0-9]{1,4}\b").unwrap());
+/// A season at the start of a name, alone or with an episode of it (`S01E05`).
+static SEASON_AT_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:Season[\s._-]*([0-9]+)|S([0-9]{1,2})[\s._]?E[0-9]{1,4}|S([0-9]+)(?:\b|_)|([0-9]+)(?:st|nd|rd|th)[\s._]+Season(?:\b|_))",
+    )
+    .unwrap()
+});
+/// The episodes a folder has, right after its title: ` - 05`, ` - 01-12 (1080p)`.
+static EPISODES_AT_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^\W*?\s-\s+[0-9]{1,4}(?:v[0-9])?(?:\s*[~\x{2013}-]\s*[0-9]{1,4})?(?:\s|$|\[|\()",
+    )
+    .unwrap()
+});
+static START_YEAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\s._(-]*(?:19|20)[0-9]{2}(?:[\s._)-]|$)").unwrap());
+static END_YEAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\s._(-]+(?:19|20)[0-9]{2}\)?$").unwrap());
 static PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\(.*?\)\s*").unwrap());
 static DOT_YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.[0-9]{4}\.").unwrap());
 static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:19|20)[0-9]{2}$").unwrap());
@@ -166,33 +181,80 @@ pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
 }
 
 /// The part of the show in the folder above that a folder holds by its name, whatever the
-/// release says after it: `Season 1`, `Show S01 1080p`, `Show S01E05`. One with the show's
-/// title alone (`[Group] Show (1080p)`) holds the first season, and one with a season and the
-/// OVA beside it (`Show S01+OVA`) that season. None for some other title (`Other Show S01`).
+/// release says after it: `Season 1`, `Show (2019) S01 1080p`, `S01E05`. One with the show's
+/// title alone (`[Group] Show (1080p)`) or its episode numbers (`Show - 01-12`) holds the
+/// first season, and one with a season and the OVA beside it (`Show S01+OVA`) that season.
+/// None for some other title (`Other Show S01`).
 pub(crate) fn part_of_show(folder_name: &str, above: &str) -> Option<Part> {
-    let above = [clean_folder_title(above), clean_movie_title(above)].map(|t| title_key(&t));
-    let is_show = |title: &str| above.contains(&title_key(title));
+    let above = [clean_folder_title(above), clean_movie_title(above)];
+    let undated = above.iter().map(|t| END_YEAR.replace(t, "").into_owned());
+    let titles: Vec<String> = undated
+        .chain(above.iter().cloned())
+        .map(|t| title_key(&t))
+        .collect();
     let cleaned = clean_folder_title(folder_name);
-    if let Some(m) = EPISODE_OF_SEASON.captures(&cleaned) {
-        return is_show(&m[1]).then(|| m[2].parse().ok().map(Part::of_season))?;
-    }
-    let Some(part) = part_named(folder_name) else {
-        return is_show(&clean_movie_title(folder_name)).then_some(Part::Season(1));
+    // The show's own title first, since it can have a label's word in it (`Special A`).
+    let Some(rest) = after_title(&cleaned, &titles) else {
+        return label_at_start(&cleaned).and_then(|(part, rest)| {
+            let names_nothing_else = || {
+                before_tail(&PARENS.replace_all(rest, " "))
+                    .iter()
+                    .all(|w| !w.contains(char::is_alphabetic) || opens_release_tail(w))
+            };
+            // `Special A` is a title, `Specials 1080p` is not
+            (matches!(part, Part::Season(_)) || names_nothing_else()).then_some(part)
+        });
     };
-    let label = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
-        .into_iter()
-        .chain(SEASON_PATTERNS.iter())
-        .filter_map(|re| re.find(&cleaned))
-        .map(|m| m.start())
-        .min()?;
-    let title = &cleaned[..label];
-    if !title_key(title).is_empty() && !is_show(title) {
-        return None;
+    if !rest.contains(char::is_alphanumeric) {
+        return Some(Part::Season(1));
     }
-    Some(match (part, ova_season(&cleaned)) {
-        (Part::Ova, Some(n)) => Part::of_season(n),
-        _ => part,
-    })
+    let undated = START_YEAR.replace(rest, " ");
+    if let Some((part, _)) = label_at_start(&undated) {
+        return Some(part);
+    }
+    let first = EPISODES_AT_START.is_match(&undated)
+        || titles.contains(&title_key(&clean_movie_title(folder_name)));
+    first.then_some(Part::Season(1))
+}
+
+/// What a name says after one of these titles, given by their keys, at its start.
+fn after_title<'a>(name: &'a str, titles: &[String]) -> Option<&'a str> {
+    let mut key = String::new();
+    let mut rest = None;
+    for (i, c) in name.char_indices() {
+        key.extend(c.to_lowercase().filter(|c| c.is_alphanumeric()));
+        let after = &name[i + c.len_utf8()..];
+        if c.is_alphanumeric() && !after.starts_with(char::is_alphanumeric) && titles.contains(&key)
+        {
+            rest = Some(after);
+        }
+    }
+    rest
+}
+
+/// The part a name's first words are the label of, and what comes after them.
+fn label_at_start(name: &str) -> Option<(Part, &str)> {
+    let name = name.trim_start_matches(|c: char| !c.is_alphanumeric());
+    if let Some(m) = SEASON_AT_START.captures(name) {
+        let n = m.iter().skip(1).flatten().next()?.as_str().parse().ok()?;
+        let rest = &name[m[0].len()..];
+        // `S01 Specials`, but not `S01 + Specials`
+        let specials = SPECIAL
+            .find(rest)
+            .is_some_and(|m| rest[..m.start()].chars().all(|c| " ._-".contains(c)));
+        let part = if specials {
+            Part::Special
+        } else {
+            Part::of_season(n)
+        };
+        return Some((part, rest));
+    }
+    if let Some(m) = OVA.find(name).filter(|m| m.start() == 0) {
+        let part = ova_season(name).map_or(Part::Ova, Part::of_season);
+        return Some((part, &name[m.end()..]));
+    }
+    let m = SPECIAL.find(name).filter(|m| m.start() == 0)?;
+    Some((Part::Special, &name[m.end()..]))
 }
 
 /// Whether a folder is named for one episode, as a torrent of one brings it.
@@ -945,12 +1007,37 @@ mod tests {
             ("Show.S01E11-GRP", Some(Part::Season(1))),
             ("Show", Some(Part::Season(1))),
             ("[Group] Show (1080p)", Some(Part::Season(1))),
+            ("Show S01+Specials", Some(Part::Season(1))),
+            ("[Group] Show - 01-12 [1080p]", Some(Part::Season(1))),
+            ("[Group] Show - 01-12 (1080p)", Some(Part::Season(1))),
+            ("[Group] Show - 05 [1080p]", Some(Part::Season(1))),
+            ("S01E05", Some(Part::Season(1))),
+            ("Show.2019.S01.1080p.BluRay-GRP", Some(Part::Season(1))),
+            ("Show.2019.S01E05.1080p-GRP", Some(Part::Season(1))),
+            ("Show (2019) S01 [1080p]", Some(Part::Season(1))),
+            ("Show (2019) - 05 [1080p]", Some(Part::Season(1))),
+            ("Show.Season.2.1080p", Some(Part::Season(2))),
+            ("Specials [1080p]", Some(Part::Special)),
+            ("Special A", None),
             ("Show 2", None),
+            ("Show 2 S01", None),
+            ("Show 2019", None),
+            ("Showtime S01", None),
             ("Seed", None),
             ("Seed Season 1", None),
             ("Seed.S01E11-GRP", None),
         ] {
             assert_eq!(part_of_show(folder, "Show"), part, "{folder}");
+        }
+        for (folder, above, part) in [
+            ("[Group] Special A (1080p)", "Special A", Part::Season(1)),
+            ("Special A S01 1080p", "Special A", Part::Season(1)),
+            ("Special A Specials", "Special A", Part::Special),
+            ("Show S01", "Show (2019)", Part::Season(1)),
+            ("Show (2019) S01", "Show (2019)", Part::Season(1)),
+            ("Show S01", "Show 2019", Part::Season(1)),
+        ] {
+            assert_eq!(part_of_show(folder, above), Some(part), "{folder}");
         }
     }
 

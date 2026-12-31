@@ -717,6 +717,16 @@ fn move_source_keeps_its_series_at_the_new_folder() {
     common::wait_job(&c, first);
     let before = common::cards(&core, Tab::All, false);
     let show = before.iter().find(|s| s.title == "Show A").unwrap().id;
+    // Watched, so that no scan writes afresh the folder its history was made with (#2238)
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO views (series_id, episode_key, at) VALUES (?1, '1', 12)",
+                [show as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
 
     // The container moves: the files sit under a new root, the old one is gone.
     let new = dir.path().join("new").join("Anime");
@@ -758,6 +768,11 @@ fn move_source_keeps_its_series_at_the_new_folder() {
         (card.id, card.missing, card.episodes_on_disk),
         (show, false, 3)
     );
+    let folder: String = core
+        .store()
+        .read(|c| Ok(c.query_row("SELECT files_folder FROM series", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(Path::new(&folder), new.join("Show A"));
 
     // A path inside another source is refused, as AddSource refuses it.
     let other = dir.path().join("other");

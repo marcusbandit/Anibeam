@@ -12,7 +12,7 @@
 //! before it committed and fails the job with its own error, rather than
 //! rolling a whole library back over one bad entry.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -356,6 +356,7 @@ async fn import_series(
                 if let Some(m) = &entry.match_
                     && apply_match(tx, id, m, now)?
                 {
+                    made_for_its_own_folder(tx, id as i64)?;
                     matched += 1;
                 }
                 // After the match, which would otherwise clear a count set by hand
@@ -414,6 +415,17 @@ async fn import_series(
     summary.fixes_applied = applied;
     summary.fields_ignored.extend(ignored);
     Ok((touched, unscanned))
+}
+
+/// What a document says of a show was made with the files it had there, and those here can be
+/// another's (`Gundam/Wing`, `Gundam/Seed`). So the show keeps it at a split, unless the
+/// folder it goes to is its own first season (#2238).
+fn made_for_its_own_folder(tx: &Transaction, series: i64) -> Result<(), CoreError> {
+    tx.execute(
+        "UPDATE series SET files_folder = path WHERE id = ?1 AND kind = 'show'",
+        params![series],
+    )?;
+    Ok(())
 }
 
 /// The series' quick fixes, by the file's path in this library. The file
@@ -782,16 +794,33 @@ pub(crate) async fn merge_history(
                     params![id, key, at],
                 )?;
             }
+            // Those with a match or a history of their own go on by the files these were made with.
+            let mut nothing_of_its_own: HashSet<i64> = {
+                let mut stmt = tx.prepare(
+                    "SELECT id FROM series WHERE kind = 'show' AND confirmed = 0
+                        AND NOT EXISTS (SELECT 1 FROM views WHERE series_id = series.id)
+                        AND NOT EXISTS (SELECT 1 FROM completed WHERE series_id = series.id)
+                        AND NOT EXISTS (SELECT 1 FROM resume_points WHERE series_id = series.id)",
+                )?;
+                stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
+            };
+            let mut given = |id: u64, wrote: usize| -> Result<u64, CoreError> {
+                if wrote > 0 && nothing_of_its_own.remove(&(id as i64)) {
+                    made_for_its_own_folder(tx, id as i64)?;
+                }
+                Ok(wrote as u64)
+            };
             let mut views = 0u64;
             for view in &history.views {
                 let (Some(row), Some(at)) = (series.get(&normalise(&view.series)), format::parse_instant(&view.at)) else { continue };
                 let Some(key) = row.entry_key(view.last_episode, view.season, view.file.as_deref()) else { continue };
-                views += tx.execute(
+                let wrote = tx.execute(
                     "INSERT INTO views (series_id, episode_key, at) VALUES (?1, ?2, ?3)
                      ON CONFLICT(profile_id, series_id) DO UPDATE SET episode_key = excluded.episode_key, at = excluded.at
                      WHERE excluded.at > views.at",
                     params![row.id as i64, key, at],
-                )? as u64;
+                )?;
+                views += given(row.id, wrote)?;
             }
             let mut completed = 0u64;
             for entry in &history.completed {
@@ -807,11 +836,12 @@ pub(crate) async fn merge_history(
                 if taken_back {
                     continue;
                 }
-                completed += tx.execute(
+                let wrote = tx.execute(
                     "INSERT INTO completed (series_id, episode_key, at) VALUES (?1, ?2, ?3)
                      ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at WHERE excluded.at > completed.at",
                     params![row.id as i64, key, at],
-                )? as u64;
+                )?;
+                completed += given(row.id, wrote)?;
                 // The finish goes in the watch log once, however often the file comes in.
                 tx.execute(
                     "INSERT INTO watch_log (series_id, episode_key, at, how) SELECT ?1, ?2, ?3, ?4
@@ -823,7 +853,7 @@ pub(crate) async fn merge_history(
             let mut resume = 0u64;
             for entry in &history.resume_points {
                 let Some((id, key, position, duration, at)) = resume_target(&series, entry) else { continue };
-                resume += tx.execute(
+                let wrote = tx.execute(
                     // Finishing an episode takes its resume point away, so one
                     // from before the finish never comes back over it.
                     "INSERT INTO resume_points (series_id, episode_key, position, duration, at)
@@ -833,7 +863,8 @@ pub(crate) async fn merge_history(
                             at = excluded.at
                      WHERE excluded.at > resume_points.at",
                     params![id as i64, key, position, duration, at],
-                )? as u64;
+                )?;
+                resume += given(id, wrote)?;
             }
             Ok(HistoryMerged {
                 views,

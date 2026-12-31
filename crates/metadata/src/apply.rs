@@ -341,6 +341,7 @@ pub fn apply_match(
                             .store
                             .tx_async(move |tx| {
                                 crate::mal_score::settle(tx, id, &ask, now)?;
+                                fetch::made_for_what_is_there(tx, series as i64)?;
                                 fetch::write_match_only(
                                     tx,
                                     series,
@@ -392,6 +393,7 @@ pub fn apply_match(
                             ..Default::default()
                         },
                     )?;
+                    fetch::made_for_what_is_there(tx, series as i64)?;
                     fetch::write_match_only(
                         tx,
                         series,
