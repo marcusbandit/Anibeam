@@ -97,9 +97,14 @@ fn view(l: &Linked) -> CastLink {
         file.tracks
             .iter()
             .filter(|t| t.kind == kind)
-            .map(|t| CastTrack {
+            .zip(1..)
+            .map(|(t, place)| CastTrack {
                 id: t.id as u64,
-                label: tracks::label(t),
+                // A file beside the episode has no number of its own to be named by.
+                label: tracks::label(&Track {
+                    id: if t.id < BESIDE { t.id } else { place },
+                    ..t.clone()
+                }),
             })
             .collect()
     };
@@ -710,7 +715,7 @@ fn read_file(playback: &Playback, session: &PlaybackSession) -> Result<File, Cor
                 id,
                 kind: "sub".into(),
                 lang: side.language.clone(),
-                title: None,
+                title: side.title.clone(),
                 default: false,
                 forced: false,
                 external: true,

@@ -161,7 +161,7 @@ fn parse_time(s: &str) -> Option<u64> {
         0 => 0,
         1 => frac.parse::<u64>().ok()? * 100,
         2 => frac.parse::<u64>().ok()? * 10,
-        _ => frac[..3].parse::<u64>().ok()?,
+        _ => frac.get(..3)?.parse::<u64>().ok()?,
     };
     Some(((h * 60 + m) * 60 + sec) * 1000 + frac_ms)
 }
@@ -327,5 +327,8 @@ mod tests {
                 line(60250, 1, 61000, "Two\nlines")
             ]
         );
+        // A damaged time stamp costs its own line only.
+        let torn = format!("1\n00:00:00,00é --> 00:00:01,000\nTorn\n\n{srt}");
+        assert_eq!(parse_file(&torn).len(), 2);
     }
 }

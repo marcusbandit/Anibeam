@@ -194,7 +194,10 @@ fn a_linked_tv_is_watched_like_the_player() {
         std::fs::write(show.join(format!("Sample Show - {n:02}.mp4")), b"x").unwrap();
     }
     let line = "1\n00:00:01,000 --> 00:00:02,000\nHello there\n\n";
-    std::fs::write(show.join("Sample Show - 01.srt"), line).unwrap();
+    std::fs::write(show.join("Sample Show - 01.en.srt"), line).unwrap();
+    for other in ["en.forced.srt", "srt"] {
+        std::fs::write(show.join(format!("Sample Show - 01.{other}")), "").unwrap();
+    }
     // Not a Matroska file, whatever it is called.
     std::fs::write(show.join("Sample Show - 03.mkv"), b"x").unwrap();
     std::fs::write(show.join("Sample Show - 04.mkv"), matroska(&["jpn", "eng"])).unwrap();
@@ -260,9 +263,18 @@ fn a_linked_tv_is_watched_like_the_player() {
     assert_eq!(item.series_title, "Sample Show");
     assert!(!item.is_last_episode);
 
-    // The subtitles beside a file that goes as it is go along, and can be taken off.
-    assert_eq!(item.subtitles.len(), 1);
-    assert_eq!(item.subtitle_on, Some(item.subtitles[0].id));
+    // The subtitles beside a file that goes as it is go along, the dialogue before the signs,
+    // and can be taken off.
+    let labels: Vec<&str> = item.subtitles.iter().map(|t| t.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "forced · English (file)",
+            "English (file)",
+            "Track 3 (file)"
+        ]
+    );
+    assert_eq!(item.subtitle_on, Some(item.subtitles[1].id));
     assert_eq!(words(&rt, &tv).as_deref(), Some(line));
     let switch = |track| {
         let before = tv.lock().unwrap().given.len();
