@@ -12,6 +12,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, params, pa
 
 use crate::Library;
 use crate::cards;
+use crate::drives;
 use crate::history;
 use crate::readings;
 use crate::walk::{self, ScannedSeries};
@@ -1116,6 +1117,9 @@ pub fn move_source(library: &Arc<Library>, source: u64, path: &str) -> Result<Re
             "UPDATE sources SET path = ?2, available = ?3 WHERE id = ?1",
             params![source as i64, to, i64::from(available)],
         )?;
+        if from != to {
+            drives::forget(tx, &from)?;
+        }
         // The old root itself, or anything below it on either separator, takes
         // the new root in front of the rest of its path.
         let below = "(path = ?1 OR substr(path, 1, length(?1) + 1) IN (?1 || '/', ?1 || '\\'))";
@@ -1192,6 +1196,7 @@ pub fn remove_source(library: &Library, source: u64) -> Result<Reply, CoreError>
             .collect::<Result<Vec<_>, _>>()?
         };
         tx.execute("DELETE FROM sources WHERE id = ?1", params![source as i64])?;
+        drives::forget(tx, &path)?;
         Ok((path, ids))
     })?;
     library.state.forget_source(source);
@@ -1571,10 +1576,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // unavailable for this pass and every series it owns
                     // is left exactly as it was.
                     let root = path.clone();
-                    let walked =
-                        tokio::task::spawn_blocking(move || walk::scan_source(Path::new(&root)))
-                            .await
-                            .map_err(|e| CoreError::internal(e.to_string()))?;
+                    // The drive is asked for first: one pulled during the walk was read
+                    // from it all the same.
+                    let (mount, walked) = tokio::task::spawn_blocking(move || {
+                        let root = Path::new(&root);
+                        (drives::mount_of(root), walk::scan_source(root))
+                    })
+                    .await
+                    .map_err(|e| CoreError::internal(e.to_string()))?;
                     let scanned = match walked {
                         Ok(scanned) => scanned,
                         Err(e) => {
@@ -1638,6 +1647,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // A source that is back is read whole, whatever event said so.
                     let only = only_under.clone().filter(|_| !doubted);
                     let now = time::now_secs();
+                    let root = path.clone();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
                     // abandoning a library because one drive misbehaved.
@@ -1645,7 +1655,13 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         .services
                         .store
                         .tx_async(move |tx| {
-                            reconcile_source(tx, source_id, &scanned, only.as_deref(), now)
+                            let r =
+                                reconcile_source(tx, source_id, &scanned, only.as_deref(), now)?;
+                            if only.is_none() && source_row(tx, source_id)?.is_some() {
+                                let videos = scanned.iter().map(|s| s.files.len() as u64).sum();
+                                drives::remember(tx, &root, mount.as_deref(), videos)?;
+                            }
+                            Ok(r)
                         })
                         .await
                     {
