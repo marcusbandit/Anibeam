@@ -623,6 +623,70 @@ mod tests {
         );
     }
 
+    /// #1683: a TMDB match that carries an AniList id becomes the AniList match its page
+    /// draws, keeping its ids and what the person set on it, its schedule notes included.
+    /// Every other match stays as it was.
+    #[test]
+    fn a_tmdb_match_with_an_anilist_id_becomes_the_anilist_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        {
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            migrations::MIGRATIONS
+                .to_version(&mut c, migrations::TMDB_WITH_ANILIST - 1)
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                 INSERT INTO anilist_media (id, fetched_at, raw) VALUES (10, 0, '{}'), (11, 0, '{}');
+                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, anilist_id, mal_id,
+                                     tmdb_id, tmdb_kind, tvmaze_id, confirmed, matched_at, episodes_set) VALUES
+                   (1, 1, 'show', '/tv/A', 'A', 0, 'tmdb', 10, 100, 20, 'tv', NULL, 1, 5, 12),
+                   (2, 1, 'show', '/tv/B', 'B', 0, 'tmdb', NULL, NULL, 21, 'tv', NULL, 1, 5, NULL),
+                   (3, 1, 'show', '/tv/C', 'C', 0, 'anilist', 11, NULL, NULL, NULL, NULL, 0, 5, NULL),
+                   (4, 1, 'show', '/tv/D', 'D', 0, 'tvmaze', NULL, NULL, NULL, NULL, 30, 0, 5, NULL);
+                 INSERT INTO schedule_notes (series_id, season, first, last, at, set_at) VALUES
+                   (1, NULL, 3, 4, 900, 1), (2, 1, 3, 3, 900, 2), (3, NULL, 3, 3, 900, 3), (4, 2, 3, 3, 900, 4);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let read = |sql: &str| -> Vec<String> {
+            let sql = sql.to_string();
+            store
+                .read(move |c| {
+                    let mut stmt = c.prepare(&sql)?;
+                    let rows = stmt.query_map([], |r| r.get(0))?;
+                    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            read(
+                "SELECT concat_ws(' ', id, provider, 'al', anilist_id, 'mal', mal_id, 'tmdb', tmdb_id, tmdb_kind,
+                                  'tvmaze', tvmaze_id, 'set', confirmed, matched_at, episodes_set)
+                 FROM series ORDER BY id"
+            ),
+            [
+                "1 anilist al 10 mal 100 tmdb 20 tv tvmaze set 1 5 12",
+                "2 tmdb al mal tmdb 21 tv tvmaze set 1 5",
+                "3 anilist al 11 mal tmdb tvmaze set 0 5",
+                "4 tvmaze al mal tmdb tvmaze 30 set 0 5",
+            ]
+        );
+        assert_eq!(
+            read(
+                "SELECT concat_ws(' ', series_id, season, first, last, at, set_at)
+                 FROM schedule_notes ORDER BY series_id"
+            ),
+            [
+                "1 3 4 900 1",
+                "2 1 3 3 900 2",
+                "3 3 3 900 3",
+                "4 2 3 3 900 4"
+            ]
+        );
+    }
+
     /// #651: a database at the version before finishes taken back keeps all its
     /// history, and the new table starts empty. A finish taken back is cleared by
     /// a later finish of the same episode, never by an earlier one, and the series

@@ -686,6 +686,12 @@ fn current_match(tx: &Transaction, series: u64) -> Result<Option<Wanted>, CoreEr
     let Some(provider) = provider.as_deref().and_then(Provider::from_column) else {
         return Ok(None);
     };
+    // An old tracker match can carry a TMDB id beside its own (#1683), which no document
+    // names and no write of the same match clears.
+    let (tmdb_id, tmdb_kind) = match provider {
+        Provider::Tmdb => (tmdb_id, tmdb_kind),
+        _ => (None, None),
+    };
     Ok(Some(Wanted {
         provider,
         anilist_id: anilist_id.map(|v| v as u64),
@@ -1182,6 +1188,30 @@ mod tests {
         assert_eq!(owning_source(&sources(), "/lib/Show"), Some(1));
         assert_eq!(owning_source(&sources(), "/elsewhere/Show"), None);
         assert_eq!(owning_source(&sources(), "/lib2/Show"), None);
+    }
+
+    /// #1683: a tracker match that carries a TMDB id is the match a document names by its
+    /// tracker ids, so importing that document changes nothing.
+    #[test]
+    fn a_tracker_match_with_a_tmdb_id_is_the_one_its_document_names() {
+        let mut c = anibeam_foundation::store::testing::conn();
+        c.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+             INSERT INTO anilist_media (id, fetched_at, raw) VALUES (10, 0, '{}');
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, anilist_id, mal_id, tmdb_id, tmdb_kind, confirmed)
+                 VALUES (1, 1, 'show', '/tv/Quiet Harbour', 'Quiet Harbour', 0, 'anilist', 10, 100, 20, 'tv', 1),
+                        (2, 1, 'show', '/tv/Low Tide', 'Low Tide', 0, 'mal', 10, 100, 20, 'tv', 1);",
+        )
+        .unwrap();
+        let tx = c.transaction().unwrap();
+        let named = |provider, anilist_id| MatchEntry::Tracker {
+            provider,
+            anilist_id: Some(anilist_id),
+            mal_id: Some(100),
+        };
+        assert!(!apply_match(&tx, 1, &named(TrackerName::Anilist, 10), 5).unwrap());
+        assert!(!apply_match(&tx, 2, &named(TrackerName::Mal, 10), 5).unwrap());
+        assert!(apply_match(&tx, 1, &named(TrackerName::Anilist, 11), 5).unwrap());
     }
 
     /// Two extras of one name in two season folders of a show carry two

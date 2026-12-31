@@ -508,8 +508,9 @@ fn a_new_device_starts_with_three_and_no_old_file() {
 /// Schema past the last one-file version: a test build someone ran before this landed.
 #[test]
 fn an_old_file_from_a_later_build_moves_as_it_is() {
-    // 38 is this build's own number, and was a branch's before it.
-    for version in [SCHEMA_VERSION, 60] {
+    // 38 was a branch's own number before it was the split's, and every migration after the
+    // split runs on such a file while the tables that move out are still in it.
+    for version in [ONE_FILE + 1, SCHEMA_VERSION, 60] {
         later(version);
     }
 }
@@ -538,6 +539,11 @@ fn later(version: usize) {
             }
             let settings: i64 = c.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?;
             assert_eq!(settings, ROWS);
+            // Brought up to this build's version, or left at its own when it is past that.
+            assert_eq!(
+                migrations::user_version(c, "main")?,
+                version.max(SCHEMA_VERSION) as i64
+            );
             Ok(())
         })
         .unwrap();
