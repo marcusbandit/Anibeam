@@ -580,14 +580,51 @@ fn a_stranger_revealing_on_the_home_network_never_replaces_the_owners_request() 
     };
     assert_eq!(others(heard.events()), 0, "the shell heard of no other");
     // Once the owner's ends, the one waiting comes up.
-    core.call(Call::AnswerPairRequest {
-        id: owner,
-        trust: false,
-    })
-    .unwrap();
+    let answered = core
+        .call(Call::AnswerPairRequest {
+            id: owner,
+            trust: false,
+        })
+        .unwrap();
+    // The reply never carries the next one, so a second press of the same button has
+    // nothing under it: the next comes up as news of its own.
+    assert!(
+        matches!(answered, Reply::PairRequest { request: None }),
+        "{answered:?}"
+    );
     let next = on_screen().expect("the one waiting");
     assert_ne!(next, owner);
     common::wait_for(&heard, told(next), Duration::from_secs(5));
+}
+
+#[test]
+fn closing_a_request_brings_up_the_one_waiting_behind_it() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, heard) = host_heard();
+    let on_screen = || match core.call(Call::GetPairRequest).unwrap() {
+        Reply::PairRequest { request } => request.map(|r| r.id),
+        other => panic!("{other:?}"),
+    };
+    // A device on the Wi-Fi's code is on screen, and the owner's phone asks behind it.
+    let at = common::serve_host_sealed(&rt, &core, PHONE);
+    let stranger = sealed_phone(&rt, at, at, 9);
+    stranger.start(&rt, 1).expect("started");
+    stranger.reveal(&rt, 1);
+    let strangers = on_screen().expect("on screen");
+    let tailnet = common::serve_host(&rt, &core, TAILNET_PHONE, false);
+    let owners = tailnet_device(&rt, &tailnet, 7);
+    owners.start(&rt, 1).expect("started");
+    owners.reveal(&rt, 1);
+    assert_eq!(on_screen(), Some(strangers));
+    // The owner closes it with the x: their own comes up at once.
+    core.call(Call::HidePairRequest { id: strangers }).unwrap();
+    let owner = on_screen().expect("the owner's");
+    assert_ne!(owner, strangers);
+    common::wait_for(
+        &heard,
+        move |e: &Event| matches!(&e.body, EventBody::PairRequested { request } if request.id == owner),
+        Duration::from_secs(5),
+    );
 }
 
 #[test]

@@ -781,7 +781,22 @@ pub fn answer_pair_call(host: &Host, id: u64, trust: bool) -> Result<Reply, Core
             message: r.message(),
         })?;
     settle(host, step)?;
-    pair_request_call(host)
+    // Only the request answered: one that came up in its place arrives as its own
+    // `PairRequested`, so a second press never lands on it (#1811).
+    let (request, ran_out) = host.pairing.request(Instant::now());
+    for ended in ran_out {
+        pair_ended(host, ended, false);
+    }
+    Ok(Reply::PairRequest {
+        request: request.filter(|r| r.id == id),
+    })
+}
+
+/// `HidePairRequest`: the request with `id` is off screen, so the next may come up.
+pub fn hide_pair_call(host: &Host, id: u64) -> Result<Reply, CoreError> {
+    host.pairing.hide(id);
+    show_pair_request(host);
+    Ok(Reply::Ok)
 }
 
 /// Keeps what an answer settled: the device's key once both trusted, and

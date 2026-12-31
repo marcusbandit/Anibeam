@@ -1,8 +1,11 @@
 // A device asks to pair with this computer (#557). One island at the top centre, like a
 // Discord ask: the device's name, the six digits it shows too, and Trust or Refuse. After
 // Trust it waits for the device's own Trust; the core ends the pairing when either side
-// refuses or two minutes pass, which takes the island with it. The x only puts the island
-// away: unanswered is not a no, and the pairing still runs out on its own.
+// refuses or two minutes pass, which takes the island with it. The x puts the island away
+// and tells the core, so the next request can come up: unanswered is not a no, and the
+// pairing still runs out on its own. The next request always arrives as news of its own,
+// and its buttons take no press for a moment, so a click meant for the one before never
+// lands on it (#1811).
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -23,6 +26,17 @@ Frost {
     property bool covered: false
     // The request answered here last: its end arrives after the reply cleared it
     property var answered: null
+    // Whether the request on screen has been there long enough to answer
+    property bool settled: false
+    property var settledId: null
+    onRequestChanged: {
+        var id = request ? request.id : null
+        if (id === settledId) return
+        settledId = id
+        settled = false
+        settle.restart()
+    }
+    Timer { id: settle; interval: 1000; onTriggered: root.settled = true }
     readonly property string shownCode: request ? String(request.code).slice(0, 3) + " " + String(request.code).slice(3) : "" // i18n: none
 
     function load() {
@@ -35,7 +49,14 @@ Frost {
         var r = Door.call("AnswerPairRequest", { id: asked.id, trust: trust })
         if (r.error) { frame.fail(r.error); load(); return }
         answered = asked
-        request = r.reply.request || null
+        // Only the request answered changes here; a new one comes as its own event
+        if (request && request.id === asked.id) request = r.reply.request || null
+    }
+    function putAway() {
+        if (!request) return
+        var id = request.id
+        hidden = true
+        Door.call("HidePairRequest", { id: id })
     }
     Connections {
         target: Door
@@ -99,19 +120,21 @@ Frost {
                 msg: "pair-ask-trust"
                 icon: "shield-check"
                 primary: true
+                interactive: root.settled
                 onClicked: root.answer(true)
             }
             Button {
                 objectName: "pair-ask-refuse"
                 msg: "pair-ask-refuse"
                 flat: true
+                interactive: root.settled
                 onClicked: root.answer(false)
             }
             Button {
                 objectName: "pair-ask-later"
                 flat: true
                 icon: "x"
-                onClicked: root.hidden = true
+                onClicked: root.putAway()
                 Tooltip { msg: "action-close" }
             }
         }

@@ -217,6 +217,8 @@ struct Front {
     shown: Option<u64>,
     /// The last request the shell was told of.
     told: Option<u64>,
+    /// Requests put away on screen (`HidePairRequest`), which never come up again.
+    hidden: Vec<u64>,
 }
 
 impl Default for Pairings {
@@ -263,14 +265,54 @@ impl Pairings {
     }
 
     /// The request to show, with the pairings that ran out on the way. The one on screen
-    /// stays there until it ends, so a stranger's request never takes its place under the
-    /// owner's finger. With none on screen it is the tailnet's first, as the home
-    /// network's may be a stranger's, so a stranger who starts over and over holds the
-    /// screen for one pairing at most.
+    /// stays there until it ends or is put away, so a stranger's request never takes its
+    /// place under the owner's finger. With none on screen it is the tailnet's first, as
+    /// the home network's may be a stranger's, so a stranger who starts over and over
+    /// holds the screen for one pairing at most.
     pub fn request(&self, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
+        self.pick(&mut recover(&self.front), now)
+    }
+
+    /// [`Self::request`], and the request on screen once more when the shell was not told
+    /// of it yet.
+    pub fn to_tell(&self, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
+        let mut front = recover(&self.front);
+        let (shown, ran_out) = self.pick(&mut front, now);
+        let fresh = shown.filter(|r| front.told != Some(r.id));
+        if let Some(r) = &fresh {
+            front.told = Some(r.id);
+        }
+        (fresh, ran_out)
+    }
+
+    /// The request with `id` is off screen: the next one may come up in its place. It
+    /// still runs out on its own, as unanswered is not a no.
+    pub fn hide(&self, id: u64) {
+        let mut front = recover(&self.front);
+        if !front.hidden.contains(&id) {
+            front.hidden.push(id);
+        }
+        if front.shown == Some(id) {
+            front.shown = None;
+        }
+    }
+
+    /// [`Self::request`] with the front held, taken before either side so the two are
+    /// read as one: a request the other side brings up between them never slips in.
+    fn pick(&self, front: &mut Front, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
         let (tailnet, a) = self.tailnet.request(now);
         let (home, b) = self.home.request(now);
-        let mut front = recover(&self.front);
+        // Only what still waits can be hidden, so the list stays two long at most.
+        let live = |id: &u64| {
+            [&tailnet, &home]
+                .iter()
+                .any(|r| r.as_ref().is_some_and(|r| r.id == *id))
+        };
+        front.hidden.retain(live);
+        let (tailnet, home) = (
+            tailnet.filter(|r| !front.hidden.contains(&r.id)),
+            home.filter(|r| !front.hidden.contains(&r.id)),
+        );
         let on = |r: &Option<PairRequest>| r.as_ref().is_some_and(|r| Some(r.id) == front.shown);
         let shown = if on(&tailnet) {
             tailnet
@@ -281,18 +323,6 @@ impl Pairings {
         };
         front.shown = shown.as_ref().map(|r| r.id);
         (shown, a.into_iter().chain(b).collect())
-    }
-
-    /// [`Self::request`], and the request on screen once more when the shell was not told
-    /// of it yet.
-    pub fn to_tell(&self, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
-        let (shown, ran_out) = self.request(now);
-        let mut front = recover(&self.front);
-        let fresh = shown.filter(|r| front.told != Some(r.id));
-        if let Some(r) = &fresh {
-            front.told = Some(r.id);
-        }
-        (fresh, ran_out)
     }
 
     /// [`Pairing::expire`], for the pairing with `id` wherever it is.
@@ -1184,6 +1214,40 @@ mod tests {
             .unwrap();
         assert_eq!(shown(&later), Some(t));
         assert_eq!(later.to_tell(t0).0, None);
+    }
+
+    #[test]
+    fn a_request_put_away_lets_the_next_come_up_and_never_returns() {
+        let pairings = Pairings::default();
+        pairings.set_shown(true);
+        let host = DeviceKey::from_seed([9; 32]).public();
+        let stranger = DeviceKey::from_seed([3; 32]).public();
+        let phone = DeviceKey::from_seed([7; 32]).public();
+        let t0 = Instant::now();
+        let ask = |side, key: &str, seed: u8| {
+            let nonce = pair::nonce([seed; 32]);
+            let commit = pair::commit(key, &host, &nonce);
+            let (id, _, _) = pairings
+                .side(side)
+                .start(key, "Device", &commit, [seed; 32], t0, 0)
+                .outcome
+                .unwrap();
+            pairings.side(side).reveal(key, &host, &nonce, t0).unwrap();
+            id
+        };
+        let home = ask(Side::Home, &stranger, 1);
+        assert_eq!(pairings.to_tell(t0).0.map(|r| r.id), Some(home));
+        let tailnet = ask(Side::Tailnet, &phone, 2);
+        // The owner closes the stranger's: their own comes up at once, as news.
+        pairings.hide(home);
+        assert_eq!(pairings.to_tell(t0).0.map(|r| r.id), Some(tailnet));
+        // Once the owner's ends, the stranger's stays away though it still waits.
+        assert!(matches!(
+            pairings.answer_here(tailnet, false, t0),
+            Ok(Step::Ended { .. })
+        ));
+        assert_eq!(pairings.request(t0).0, None);
+        assert_eq!(pairings.side(Side::Home).waiting(), Some(home));
     }
 
     #[test]
