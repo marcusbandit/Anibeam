@@ -482,9 +482,9 @@ fn start_for(metadata: &Arc<Metadata>, work: Vec<Work>, walk: bool) -> u64 {
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshAiring, move |ctx| async move {
+        .start(JobKind::RefreshAiring, async move |ctx| {
             let _walking = walking;
-            let named = ask_all(&owner, &ctx, work, walk).await?;
+            let named = ask_all(&owner, ctx, work, walk).await?;
             Ok(Finished {
                 plain: None,
                 // One show after its match is no news for the log; the
@@ -504,7 +504,7 @@ fn start_for(metadata: &Arc<Metadata>, work: Vec<Work>, walk: bool) -> u64 {
 /// that came to be owed meanwhile.
 async fn ask_all(
     metadata: &Metadata,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     mut work: Vec<Work>,
     walk: bool,
 ) -> Result<u64, CoreError> {

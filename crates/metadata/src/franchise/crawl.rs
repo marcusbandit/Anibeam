@@ -49,8 +49,8 @@ pub fn start(metadata: &Arc<Metadata>, seeds: Vec<u64>) -> u64 {
         .services
         .jobs
         .clone()
-        .start(JobKind::Crawl, move |ctx| async move {
-            run(&owner, &ctx, seeds, true).await
+        .start(JobKind::Crawl, async move |ctx| {
+            run(&owner, ctx, seeds, true).await
         })
 }
 
@@ -63,9 +63,9 @@ pub fn start_gap_crawl(metadata: &Arc<Metadata>) -> u64 {
         .services
         .jobs
         .clone()
-        .start(JobKind::Crawl, move |ctx| async move {
+        .start(JobKind::Crawl, async move |ctx| {
             let seeds = owner.services.store.write_async(gap_seeds).await?;
-            run(&owner, &ctx, seeds, false).await
+            run(&owner, ctx, seeds, false).await
         })
 }
 
@@ -101,7 +101,7 @@ fn record_crawl(recent: &mut HashMap<u64, Instant>, root: u64, at: Instant) -> b
 /// a member the fetch turned up joins the same walk.
 async fn run(
     metadata: &Metadata,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     seeds: Vec<u64>,
     refetch_seeds: bool,
 ) -> Result<Finished, CoreError> {

@@ -343,9 +343,9 @@ pub fn start(metadata: &Arc<Metadata>) -> Option<u64> {
             .services
             .jobs
             .clone()
-            .start(JobKind::RefreshAiring, move |ctx| async move {
+            .start(JobKind::RefreshAiring, async move |ctx| {
                 let _walking = walking;
-                let (filled, fell_back) = walk(&owner, &ctx).await?;
+                let (filled, fell_back) = walk(&owner, ctx).await?;
                 Ok(Finished {
                     plain: None,
                     level: if filled + fell_back == 0 {
@@ -402,7 +402,7 @@ fn unasked(conn: &Connection) -> Result<Vec<(u64, Vec<u64>, String)>, CoreError>
 /// many ani.zip answered for, and how many more the franchise fallback
 /// filled where ani.zip did not. A show it cannot answer for right now, an
 /// outage, ends the walk with the rest still unasked.
-async fn walk(metadata: &Metadata, ctx: &Arc<JobCtx>) -> Result<(u64, u64), CoreError> {
+async fn walk(metadata: &Metadata, ctx: &JobCtx) -> Result<(u64, u64), CoreError> {
     let work = metadata.services.store.write_async(|c| unasked(c)).await?;
     let total = work.len() as u64;
     let mut filled = 0u64;
@@ -438,7 +438,7 @@ async fn walk(metadata: &Metadata, ctx: &Arc<JobCtx>) -> Result<(u64, u64), Core
             .await?;
         owed_any |= filled_mal;
         // What ani.zip left out, the franchise around it may have (#1461).
-        let fell_back = crate::fallback::run(metadata, anilist_id, now, Some(ctx.as_ref())).await?;
+        let fell_back = crate::fallback::run(metadata, anilist_id, now, Some(ctx)).await?;
         if !answered && !fell_back {
             continue;
         }

@@ -282,30 +282,26 @@ fn run(
         }
         Way::Job(kind) => {
             let owner = host.clone();
-            let job = host
-                .services
-                .jobs
-                .clone()
-                .start(kind, move |_ctx| async move {
-                    let done = libraries::post_path(&owner, index, &theirs, path, JOB_FOR).await;
-                    // Even a refusal may have changed something there.
-                    changed(&owner, index, series);
-                    let reply = done.map_err(|e| from_host(e, &device))?;
-                    // Past the host's wait the job goes on there, and how it ends is not
-                    // heard here: never reported as done.
-                    let message = match reply {
-                        Reply::Started { .. } => {
-                            format!("{} still under way on {device}", theirs.name())
-                        }
-                        _ => format!("{} carried out on {device}", theirs.name()),
-                    };
-                    Ok(Finished {
-                        level: Level::Info,
-                        plain: None,
-                        message,
-                        body: EventBody::Notice,
-                    })
-                });
+            let job = host.services.jobs.clone().start(kind, async move |_ctx| {
+                let done = libraries::post_path(&owner, index, &theirs, path, JOB_FOR).await;
+                // Even a refusal may have changed something there.
+                changed(&owner, index, series);
+                let reply = done.map_err(|e| from_host(e, &device))?;
+                // Past the host's wait the job goes on there, and how it ends is not
+                // heard here: never reported as done.
+                let message = match reply {
+                    Reply::Started { .. } => {
+                        format!("{} still under way on {device}", theirs.name())
+                    }
+                    _ => format!("{} carried out on {device}", theirs.name()),
+                };
+                Ok(Finished {
+                    level: Level::Info,
+                    plain: None,
+                    message,
+                    body: EventBody::Notice,
+                })
+            });
             Ok(Reply::Started { job })
         }
     }

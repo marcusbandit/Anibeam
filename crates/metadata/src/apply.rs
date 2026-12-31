@@ -100,7 +100,7 @@ pub fn search(
         .services
         .jobs
         .clone()
-        .start(JobKind::Search, move |_ctx| async move {
+        .start(JobKind::Search, async move |_ctx| {
             let results: Vec<SearchResult> = match provider {
                 // TVmaze has no page size; it answers with its best ten
                 // or so, and the limit is applied here instead.
@@ -179,7 +179,7 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
         .services
         .jobs
         .clone()
-        .start(JobKind::ResolveLink, move |_ctx| async move {
+        .start(JobKind::ResolveLink, async move |_ctx| {
             let target = match pasted {
                 Pasted::Anilist(id) => MatchTarget::Anilist { id, season: None },
                 Pasted::Mal(mal_id) => {
@@ -265,7 +265,7 @@ pub fn apply_match(
         .services
         .jobs
         .clone()
-        .start(JobKind::ApplyMatch, move |ctx| async move {
+        .start(JobKind::ApplyMatch, async move |ctx| {
             // A MAL target is resolved first, because whether there is an
             // AniList id behind it decides which of the two matches is
             // written. A MAL id AniList has never heard of is still a match
@@ -478,7 +478,7 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         .services
         .jobs
         .clone()
-        .start(JobKind::Refresh, move |ctx| async move {
+        .start(JobKind::Refresh, async move |ctx| {
             let folder = target.folder;
             let (refreshed, failed) = match fetch_id(&owner, series, id, target.confirmed).await {
                 Ok(()) => {
@@ -635,7 +635,7 @@ fn start_refresh_walk(
         .services
         .jobs
         .clone()
-        .start(kind, move |ctx| async move {
+        .start(kind, async move |ctx| {
             let tmdb = owner.net.tmdb.enabled();
             let work = owner
                 .services

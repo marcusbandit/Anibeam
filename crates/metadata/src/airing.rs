@@ -689,7 +689,7 @@ pub fn start_refresh(metadata: &Arc<Metadata>, series: u64) -> Result<u64, CoreE
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshAiring, move |ctx| async move {
+        .start(JobKind::RefreshAiring, async move |ctx| {
             let now = time::now_secs();
             let cand = owner
                 .services
@@ -707,7 +707,7 @@ pub fn start_refresh(metadata: &Arc<Metadata>, series: u64) -> Result<u64, CoreE
                     },
                 });
             };
-            let updated = refresh_reported(&owner, &ctx, &cand, now).await?;
+            let updated = refresh_reported(&owner, ctx, &cand, now).await?;
             // The refresh wrote the show, so every folder matched to it
             // changed, not only the one asked about.
             if updated {
@@ -742,7 +742,7 @@ pub fn start_refresh_library(metadata: &Arc<Metadata>) -> u64 {
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshAiring, move |ctx| async move {
+        .start(JobKind::RefreshAiring, async move |ctx| {
             let now = time::now_secs();
             let mut work = owner
                 .services
@@ -762,7 +762,7 @@ pub fn start_refresh_library(metadata: &Arc<Metadata>) -> u64 {
                 // Each series is stamped with the time its own turn came, not
                 // the time the sweep started: a long walk would otherwise
                 // stamp the last series hours before it was actually fetched.
-                if refresh_reported(&owner, &ctx, &cand, time::now_secs()).await? {
+                if refresh_reported(&owner, ctx, &cand, time::now_secs()).await? {
                     moved = true;
                     let cards = cards_for_all(&owner.services, cand.series).await?;
                     updated += cards.len() as u64;

@@ -153,7 +153,7 @@ pub fn start(services: &Arc<Services>, path: String, private: bool) -> u64 {
     services
         .jobs
         .clone()
-        .start(JobKind::Export, move |_ctx| async move {
+        .start(JobKind::Export, async move |_ctx| {
             let builder = owner.clone();
             let doc = owner
                 .handle
