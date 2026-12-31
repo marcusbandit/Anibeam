@@ -41,6 +41,9 @@ pub const EXCLUSIONS_OWED: &str = "exclusions_owed";
 /// folder each show's own goes under, the films' folder and the tags. Absent
 /// until something sets it.
 pub const DOWNLOAD_PATHS: &str = "download_paths";
+/// By source, the folders in it that were on another drive when it was last scanned,
+/// each with that drive's mount point (`library::inner_drives`, #2142). Per machine.
+pub const DRIVES_INSIDE: &str = "drives_inside";
 /// The save folders picked in Settings, the newest last, each with the mount point it was on
 /// (`downloads::paths`, #1690). Per machine.
 pub const SAVE_FOLDERS_PICKED: &str = "save_folders_picked";

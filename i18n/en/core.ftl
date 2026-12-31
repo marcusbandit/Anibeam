@@ -1106,14 +1106,15 @@ core-transfer-imported = Loaded your library from the file.
 core-library-no-such-file = no file { $id } in the library
 core-library-file-elsewhere-not-removed = file { $id } belongs to another series, so nothing was removed
 core-library-file-outside = { $path } is not a file inside a library folder, so nothing was removed
-# $place is deleted where the system has no trash, trash otherwise. $title is the show's
-# folder name.
+# $place is deleted where the system has no trash, trash otherwise, and library when the
+# files were on a drive that is not there. $title is the show's folder name.
 core-library-episodes-removed =
     { $count ->
         [one] { $count } episode
        *[other] { $count } episodes
     } of { $title } { $place ->
         [deleted] deleted
+        [library] removed from your library
        *[trash] moved to the trash
     }.
 core-library-finished-removed =

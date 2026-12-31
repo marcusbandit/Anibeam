@@ -957,10 +957,12 @@ core-library-episodes-removed =
     { $count ->
         [one] { $count } épisode de { $title } { $place ->
             [deleted] supprimé
+            [library] retiré de votre bibliothèque
            *[trash] mis à la corbeille
         }.
        *[other] { $count } épisodes de { $title } { $place ->
             [deleted] supprimés
+            [library] retirés de votre bibliothèque
            *[trash] mis à la corbeille
         }.
     }

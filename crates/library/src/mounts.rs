@@ -3,6 +3,7 @@
 //! kernel's own mount table says it. Elsewhere, and for a plain folder, a
 //! watch on the folders [`above`] a source does.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -175,7 +176,7 @@ impl ShareWait {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, Moved, asleep, automounts, on_share};
+pub use table::{MountWatch, Moved, Table, automounts, on_share};
 
 /// Whether `path` is on a mounted network share.
 #[cfg(not(target_os = "linux"))]
@@ -185,9 +186,39 @@ pub fn on_share(_path: &Path) -> bool {
 
 /// The mount points a missing source is not looked for on: an automount with nothing mounted
 /// on it, and a network share. A look there can wait for a drive or a server that is not there.
-#[cfg(not(target_os = "linux"))]
 pub fn asleep() -> Vec<PathBuf> {
-    Vec::new()
+    let now = Table::read().points();
+    [now.idle, now.shares].concat()
+}
+
+/// The mount points of one reading of the mount table.
+#[derive(Default)]
+pub struct Points {
+    /// Those with something mounted on them, an automount that waits not being one.
+    pub mounted: HashSet<PathBuf>,
+    /// The automounts with nothing mounted on them.
+    pub idle: Vec<PathBuf>,
+    /// The mounted network shares.
+    pub shares: Vec<PathBuf>,
+}
+
+/// One reading of the mount table, which only Linux has.
+#[cfg(not(target_os = "linux"))]
+pub struct Table;
+
+#[cfg(not(target_os = "linux"))]
+impl Table {
+    pub fn read() -> Table {
+        Table
+    }
+
+    pub fn points(&self) -> Points {
+        Points::default()
+    }
+
+    pub fn points_since(&self, _before: &Table) -> Points {
+        Points::default()
+    }
 }
 
 /// Where the automounts are: autofs says "not there" of what it could not mount.
@@ -200,7 +231,7 @@ pub fn automounts() -> Vec<PathBuf> {
 mod table {
     use super::*;
     use rustix::event::{PollFd, PollFlags, poll};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::ffi::{OsStr, OsString};
     use std::fs::File;
     use std::io::{self, Read, Seek};
@@ -279,12 +310,41 @@ mod table {
         all.map(|m| m.at).collect()
     }
 
-    /// The automounts with nothing mounted on them now, and the network shares.
-    pub fn asleep() -> Vec<PathBuf> {
-        let now = read();
-        let used = |at: &Path| now.iter().any(|m| !m.auto && m.at.starts_with(at));
-        let idle = |m: &&Mount| m.share.is_some() || m.auto && !used(&m.at);
-        now.iter().filter(idle).map(|m| m.at.clone()).collect()
+    /// One reading of the mount table.
+    pub struct Table(HashSet<Mount>);
+
+    impl Table {
+        pub fn read() -> Table {
+            Table(read())
+        }
+
+        #[cfg(test)]
+        pub fn of(text: &str) -> Table {
+            Table(parse(text.as_bytes()))
+        }
+
+        pub fn points(&self) -> Points {
+            let used = |at: &Path| self.0.iter().any(|m| !m.auto && m.at.starts_with(at));
+            let at = |which: &dyn Fn(&Mount) -> bool| -> Vec<PathBuf> {
+                let those = self.0.iter().filter(|m| which(m));
+                those.map(|m| m.at.clone()).collect()
+            };
+            Points {
+                mounted: at(&|m| !m.auto).into_iter().collect(),
+                idle: at(&|m| m.auto && !used(&m.at)),
+                shares: at(&|m| m.share.is_some()),
+            }
+        }
+
+        /// The same, with what was mounted in the reading `before` and has only been let
+        /// go for being idle since still counted as mounted.
+        pub fn points_since(&self, before: &Table) -> Points {
+            let mut points = self.points();
+            let gone = before.0.difference(&self.0).filter(|m| !m.auto);
+            let let_go = gone.filter(|m| idle(&before.0, &self.0, m));
+            points.mounted.extend(let_go.map(|m| m.at.clone()));
+            points
+        }
     }
 
     /// The nearest mount at or above `path`, a real one before the automount under it,
@@ -555,6 +615,31 @@ mod table {
             assert_eq!(points(ROOT, &idle), at("/mnt/drive", true));
             assert_eq!(points(&idle, &busy), at("/mnt/drive", true));
             assert!(points(&busy, &idle).is_empty());
+        }
+
+        /// Over a scan, one that was idle at its end was there, and one that was pulled was not.
+        #[test]
+        fn a_drive_let_go_idle_still_counts_as_mounted() {
+            let auto = format!("{ROOT}80 29 0:50 / /mnt/drive rw - autofs systemd-1 rw\n");
+            let busy = format!(
+                "{auto}90 80 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n\
+                 91 29 8:33 / /mnt/usb rw - ext4 /dev/sdc1 rw\n\
+                 92 29 0:60 / /mnt/nas rw - nfs4 nas:/anime rw\n"
+            );
+            let (busy, auto) = (Table::of(&busy), Table::of(&auto));
+            let paths = |of: &[&str]| of.iter().map(PathBuf::from).collect::<Vec<_>>();
+            let set = |of: &[&str]| paths(of).into_iter().collect::<HashSet<_>>();
+            let now = busy.points();
+            assert_eq!(
+                now.mounted,
+                set(&["/", "/mnt/drive", "/mnt/usb", "/mnt/nas"])
+            );
+            assert!(now.idle.is_empty());
+            assert_eq!(now.shares, paths(&["/mnt/nas"]));
+            assert_eq!(auto.points().mounted, set(&["/"]));
+            let since = auto.points_since(&busy);
+            assert_eq!(since.mounted, set(&["/", "/mnt/drive"]));
+            assert_eq!(since.idle, paths(&["/mnt/drive"]));
         }
 
         #[test]

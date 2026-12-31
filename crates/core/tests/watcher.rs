@@ -342,3 +342,330 @@ fn a_drive_inside_a_drive_keeps_its_shows_while_only_the_outer_one_is_back() {
     std::thread::sleep(Duration::from_secs(4));
     a.nothing_went_missing();
 }
+
+/// Drives that go while Anibeam is closed, in a source where each leaves something else
+/// behind (#2142): one an empty folder with a stray file, one no folder, and one that is
+/// linked to an empty folder. What takes their shows off the record is a drive that is there
+/// without them, a link that leads elsewhere, or a person.
+#[test]
+fn a_drive_inside_a_source_that_went_while_closed_keeps_its_shows() {
+    if !may_mount("a_drive_inside_a_source_that_went_while_closed_keeps_its_shows") {
+        return;
+    }
+    // Two shows on each, since one alone would be named for the folder it is mounted on.
+    let drive = |shows: &'static [&str]| {
+        move |d: &Path| shows.iter().for_each(|show| episode(&d.join(show), 1))
+    };
+    let a = running(|root| {
+        let lib = root.join("lib");
+        for at in ["bare", "removed", "Deleted"] {
+            fs::create_dir_all(lib.join(at)).unwrap();
+        }
+        episode(&lib.join("Show"), 1);
+        episode(&lib.join("Deleted"), 1);
+        for (drive, link) in [("usb", "linked"), ("old", "replaced")] {
+            fs::create_dir(root.join(drive)).unwrap();
+            std::os::unix::fs::symlink(root.join(drive), lib.join(link)).unwrap();
+        }
+        plug(&root.join("old"), drive(&["Blue Lantern", "Old Mill"]));
+        plug(&lib.join("bare"), drive(&["Moon Garden", "Night Train"]));
+        plug(
+            &lib.join("removed"),
+            drive(&["Rain City", "Silver Mask", "Slow River"]),
+        );
+        plug(
+            &root.join("usb"),
+            drive(&["Gone", "Quiet Harbor", "Tea House"]),
+        );
+        lib
+    });
+    let usb = a.lib.with_file_name("usb");
+    let paths = CorePaths::under(a.lib.parent().unwrap());
+    let titles = |core: &Core| -> Vec<(String, u64)> {
+        let cards = common::cards(core, Tab::All, true).into_iter();
+        let mut titles: Vec<_> = cards.map(|s| (s.title, s.episodes_on_disk)).collect();
+        titles.sort();
+        titles
+    };
+    let of = |names: &[&str]| -> Vec<(String, u64)> {
+        names.iter().map(|n| (n.to_string(), 1)).collect()
+    };
+    let all = [
+        "Blue Lantern",
+        "Deleted",
+        "Gone",
+        "Moon Garden",
+        "Night Train",
+        "Old Mill",
+        "Quiet Harbor",
+        "Rain City",
+        "Show",
+        "Silver Mask",
+        "Slow River",
+        "Tea House",
+    ];
+    assert_eq!(titles(&a.core), of(&all));
+    // Matched, and on a tracker list
+    let sql = "UPDATE series SET provider = 'mal', mal_id = 100 + id;
+               INSERT INTO tracker_entries (tracker, media_id, status, fetched_at)
+               SELECT 'mal', mal_id, 'watching', 1 FROM series";
+    let store = a.core.store();
+    store.tx(move |tx| Ok(tx.execute_batch(sql)?)).unwrap();
+    let open = || {
+        let secrets = trackers::Secrets::file_only(paths.secrets_path());
+        let http = anibeam_core::net::FakeHttp::new();
+        let core = Core::open_with_http_and_secrets(paths.clone(), http, secrets).unwrap();
+        core.use_own_qbittorrent(None);
+        core
+    };
+    let scanned = |core: &Arc<Core>, scan: &dyn Fn()| {
+        let events = Arc::new(Collector::default());
+        let _sub = core.subscribe(events.clone());
+        scan();
+        let done = |b: &EventBody| matches!(b, EventBody::ScanFinished { .. });
+        then(&events, 0, "no scan", done);
+        events.events()
+    };
+    // Deleted while its drive is there, a show goes.
+    fs::remove_dir_all(usb.join("Gone")).unwrap();
+    scanned(&a.core, &|| {
+        a.core.call(Call::Scan { source: None }).unwrap();
+    });
+    assert_eq!(titles(&a.core).len(), all.len() - 1);
+    a.core.shutdown();
+
+    let old = a.lib.with_file_name("old");
+    for at in [&a.lib.join("bare"), &a.lib.join("removed"), &usb, &old] {
+        unplug(at);
+    }
+    fs::remove_dir(a.lib.join("removed")).unwrap();
+    fs::write(a.lib.join("bare/.directory"), b"").unwrap();
+    fs::remove_dir_all(a.lib.join("Deleted")).unwrap();
+    let mut left = of(&all);
+    left.retain(|(title, _)| title != "Deleted" && title != "Gone");
+    // Twice, since what is known of the drives has to outlive a scan without them.
+    for _ in 0..2 {
+        let core = open();
+        scanned(&core, &|| core.start().unwrap());
+        assert_eq!(titles(&core), left, "after the launch scan");
+        scanned(&core, &|| {
+            core.call(Call::Scan { source: None }).unwrap();
+        });
+        assert_eq!(titles(&core), left, "after a scan by hand");
+        core.shutdown();
+    }
+
+    // Emptied with the drive there, a video in the place of another, and a link to a new one.
+    plug(&usb, |_| {});
+    episode(&a.lib.join("bare/Stray"), 1);
+    let new = a.lib.with_file_name("new");
+    episode(&new.join("Amber Road"), 1);
+    fs::remove_file(a.lib.join("replaced")).unwrap();
+    std::os::unix::fs::symlink(&new, a.lib.join("replaced")).unwrap();
+    let core = open();
+    let seen = scanned(&core, &|| core.start().unwrap());
+    let went = ["Quiet Harbor", "Tea House", "Blue Lantern", "Old Mill"];
+    left.retain(|(title, _)| !went.contains(&title.as_str()));
+    let mut now = titles(&core);
+    now.retain(|(title, _)| title != "replaced");
+    assert_eq!(now, left, "a stray is not the drive");
+    assert_eq!(titles(&core).len(), left.len() + 1, "the new link is read");
+    let reasons = seen.iter().filter_map(|e| e.plain.as_deref());
+    let reasons: Vec<&str> = reasons.filter(|p| p.contains("is there")).collect();
+    assert!(
+        reasons.len() == 1 && reasons[0].contains("bare"),
+        "{reasons:?}"
+    );
+
+    // A drive that never comes back: its shows go when a person deletes them.
+    let cards = common::cards(&core, Tab::All, true);
+    let series = cards.iter().find(|s| s.title == "Rain City").unwrap().id;
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("no show");
+    };
+    let files: Vec<u64> = detail.episodes.iter().map(|e| e.file).collect();
+    scanned(&core, &|| {
+        core.call(Call::DeleteEpisodes {
+            series,
+            files: files.clone(),
+            stop_following: false,
+            stop_downloading: Vec::new(),
+        })
+        .unwrap();
+    });
+    left.retain(|(title, _)| title != "Rain City");
+    now = titles(&core);
+    now.retain(|(title, _)| title != "replaced");
+    assert_eq!(now, left, "deleted by hand");
+    scanned(&core, &|| {
+        core.call(Call::Scan { source: None }).unwrap();
+    });
+    let taken = of(&["Show", "Silver Mask", "Slow River", "bare", "replaced"]);
+    assert_eq!(titles(&core), taken);
+    core.shutdown();
+}
+
+/// One whose folders all fail while it is still mounted, as links that lead nowhere do
+/// here, is out like any other once it is unplugged (#2142).
+#[test]
+fn a_drive_that_gave_nothing_before_it_was_unplugged_keeps_its_shows() {
+    if !may_mount("a_drive_that_gave_nothing_before_it_was_unplugged_keeps_its_shows") {
+        return;
+    }
+    let a = running(|root| {
+        let (lib, off) = (root.join("lib"), root.join("off"));
+        episode(&lib.join("Show"), 1);
+        fs::create_dir(lib.join("usb")).unwrap();
+        for show in ["Moon Garden", "Night Train"] {
+            episode(&off.join(show), 1);
+        }
+        plug(&lib.join("usb"), |d| {
+            for show in ["Moon Garden", "Night Train"] {
+                std::os::unix::fs::symlink(off.join(show), d.join(show)).unwrap();
+            }
+        });
+        lib
+    });
+    let paths = CorePaths::under(a.lib.parent().unwrap());
+    let count = |core: &Core| common::cards(core, Tab::All, true).len();
+    assert_eq!(count(&a.core), 3);
+    let from = a.now();
+    fs::remove_dir_all(a.lib.with_file_name("off")).unwrap();
+    a.core.call(Call::Scan { source: None }).unwrap();
+    let done = |b: &EventBody| matches!(b, EventBody::ScanFinished { .. });
+    a.then(from, "no scan", done);
+    assert_eq!(count(&a.core), 3, "still plugged in");
+    a.core.shutdown();
+
+    unplug(&a.lib.join("usb"));
+    let secrets = trackers::Secrets::file_only(paths.secrets_path());
+    let http = anibeam_core::net::FakeHttp::new();
+    let core = Core::open_with_http_and_secrets(paths, http, secrets).unwrap();
+    core.use_own_qbittorrent(None);
+    let events = Arc::new(Collector::default());
+    let _sub = core.subscribe(events.clone());
+    core.start().unwrap();
+    then(&events, 0, "no launch scan", done);
+    assert_eq!(count(&core), 3, "after the launch scan");
+    core.shutdown();
+}
+
+/// Nothing was scanned since the drive went, and the first delete lets go of the show. The one
+/// left beside it is the same show when the drive is back, though its folder reads as that
+/// one show meanwhile.
+#[test]
+fn a_show_of_a_drive_that_just_went_is_deleted_at_once() {
+    if !may_mount("a_show_of_a_drive_that_just_went_is_deleted_at_once") {
+        return;
+    }
+    let drive = |d: &Path| {
+        for show in ["Moon Garden", "Night Train"] {
+            episode(&d.join(show), 1);
+        }
+    };
+    let a = running(|root| {
+        let lib = root.join("lib");
+        episode(&lib.join("Show"), 1);
+        fs::create_dir(lib.join("usb")).unwrap();
+        plug(&lib.join("usb"), drive);
+        lib
+    });
+    let shows = || -> Vec<(String, u64)> {
+        let cards = common::cards(&a.core, Tab::All, true).into_iter();
+        let mut shows: Vec<_> = cards.map(|s| (s.title, s.id)).collect();
+        shows.sort();
+        shows
+    };
+    let done = |b: &EventBody| matches!(b, EventBody::ScanFinished { .. });
+    a.settle();
+    unplug(&a.lib.join("usb"));
+    a.settle();
+    let mut left = shows();
+    let (_, series) = left.remove(0);
+    let Reply::SeriesDetail { detail } = a.core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("no show");
+    };
+    let files = detail.episodes.iter().map(|e| e.file).collect();
+    let from = a.now();
+    let delete = Call::DeleteEpisodes {
+        series,
+        files,
+        stop_following: false,
+        stop_downloading: Vec::new(),
+    };
+    a.core.call(delete).unwrap();
+    a.then(from, "no scan", done);
+    assert_eq!(shows(), left);
+    let events = a.events.events().split_off(from);
+    let said: Vec<&str> = events.iter().filter_map(|e| e.plain.as_deref()).collect();
+    assert!(
+        said.iter()
+            .any(|p| p.contains("Moon Garden") && p.contains("library"))
+            && !said.iter().any(|p| p.contains("trash")),
+        "{said:?}"
+    );
+
+    // A person who asks gets no other reading either.
+    let from = a.now();
+    a.core.call(Call::Scan { source: None }).unwrap();
+    a.then(from, "no scan by hand", done);
+    assert_eq!(shows(), left);
+    a.settle();
+    let from = a.now();
+    plug(&a.lib.join("usb"), drive);
+    a.then(from, "never back", holds("Moon Garden", 1));
+    let back: Vec<_> = shows()
+        .into_iter()
+        .filter(|s| s.0 != "Moon Garden")
+        .collect();
+    assert_eq!(back, left);
+}
+
+/// The link died after the last scan, and nothing on record says it led to a drive. The first
+/// delete lets go of the show, and says so. One that leads round in a circle is no different.
+#[test]
+fn a_show_behind_a_link_that_just_died_is_deleted_at_once() {
+    let a = running(|root| {
+        let lib = root.join("lib");
+        episode(&lib.join("Show"), 1);
+        for show in ["Moon Garden", "Night Train"] {
+            episode(&root.join("off").join(show), 1);
+            std::os::unix::fs::symlink(root.join("off").join(show), lib.join(show)).unwrap();
+        }
+        lib
+    });
+    a.settle();
+    let shows = || common::cards(&a.core, Tab::All, true);
+    let link = a.lib.join("Night Train");
+    fs::remove_dir_all(a.lib.parent().unwrap().join("off")).unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("Night Train", &link).unwrap();
+    a.settle();
+    assert_eq!(shows().len(), 3, "kept by the scans");
+    for (left, title) in [(2, "Moon Garden"), (1, "Night Train")] {
+        let series = shows().iter().find(|s| s.title == title).unwrap().id;
+        let Reply::SeriesDetail { detail } = a.core.call(Call::GetSeries { series }).unwrap()
+        else {
+            panic!("no show");
+        };
+        let from = a.now();
+        let delete = Call::DeleteEpisodes {
+            series,
+            files: detail.episodes.iter().map(|e| e.file).collect(),
+            stop_following: false,
+            stop_downloading: Vec::new(),
+        };
+        a.core.call(delete).unwrap();
+        a.then(from, "no scan", |b| {
+            matches!(b, EventBody::ScanFinished { .. })
+        });
+        assert_eq!(shows().len(), left, "{title}");
+        let events = a.events.events().split_off(from);
+        let said: Vec<&str> = events.iter().filter_map(|e| e.plain.as_deref()).collect();
+        assert!(
+            said.iter()
+                .any(|p| p.contains(title) && p.contains("library"))
+        );
+        assert!(!said.iter().any(|p| p.contains("trash")), "{said:?}");
+    }
+}

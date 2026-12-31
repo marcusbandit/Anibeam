@@ -960,6 +960,7 @@ core-library-episodes-removed =
        *[other] { $count } afleveringen
     } van { $title } { $place ->
         [deleted] gewist
+        [library] uit je bibliotheek weggehaald
        *[trash] naar de prullenbak verplaatst
     }.
 core-library-finished-removed =

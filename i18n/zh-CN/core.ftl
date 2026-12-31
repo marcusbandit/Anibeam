@@ -841,6 +841,7 @@ core-library-file-outside = { $path } 不是媒体库文件夹中的文件，未
 core-library-episodes-removed =
     《{ $title }》的 { $count } 集{ $place ->
         [deleted] 已删除
+        [library] 已从媒体库移除
        *[trash] 已移到回收站
     }。
 core-library-finished-removed =

@@ -962,6 +962,10 @@ core-library-episodes-removed =
             [one] excluído
            *[other] excluídos
         }
+        [library] { $count ->
+            [one] removido da sua biblioteca
+           *[other] removidos da sua biblioteca
+        }
        *[trash] { $count ->
             [one] movido para a lixeira
            *[other] movidos para a lixeira
