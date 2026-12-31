@@ -446,10 +446,11 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
     let chosen = planned(services, &s, settings::files_here(&s))?;
     if chosen.from == SaveFolderFrom::Chosen
         && !chosen.away
-        && let Some(folder) = chosen.save_base.clone()
+        && let Some(folder) = &chosen.save_base
+        && let Some(now) = drives::pick_used(&services.store, folder)?
     {
-        let used = move |c: &mut Connection| drives::pick_used(c, &folder);
-        services.store.write_async(used).await?;
+        let take = move |c: &mut Connection| drives::take_picks(c, &[now]);
+        services.store.write_async(take).await?;
     }
     let managed = s.torrent_mode == TorrentMode::Managed;
     let save_base = match chosen.save_base {

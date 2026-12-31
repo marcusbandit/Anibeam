@@ -10,6 +10,7 @@ use rusqlite::Connection;
 
 use anibeam_contract::CoreError;
 use anibeam_foundation::paths::{normalise, under};
+use anibeam_foundation::store::Store;
 use anibeam_foundation::store::settings as kv;
 
 use crate::mounts;
@@ -150,38 +151,27 @@ pub fn set_picks(conn: &Connection, picks: Vec<Pick>) -> Result<(), CoreError> {
     kv::set(conn, kv::SAVE_FOLDERS_PICKED, &all)
 }
 
-/// Looks up the picks that `again` names once more, and keeps what `keep` takes of the answer.
-fn look_again(
-    conn: &Connection,
-    again: impl Fn(&Pick) -> bool,
-    keep: impl Fn(&Pick, &Pick) -> bool,
-) -> Result<(), CoreError> {
-    let mut all = picks(conn)?;
-    let mut changed = false;
-    for pick in all.iter_mut().filter(|p| again(p)) {
-        let now = Pick::of(&pick.folder);
-        if now != *pick && keep(pick, &now) {
-            *pick = now;
-            changed = true;
-        }
-    }
-    if changed {
-        set_picks(conn, all)
-    } else {
-        Ok(())
-    }
+/// A download goes to the picked `folder`: the pick as it is now, when a drive was mounted
+/// there since, for `take_picks`. Looked up with the store let go: a mount that hangs would
+/// hold it.
+pub fn pick_used(store: &Store, folder: &str) -> Result<Option<Pick>, CoreError> {
+    let folder = normalise(folder);
+    let kept = store.read(picks)?.into_iter().rfind(|p| p.folder == folder);
+    let now = Pick::of(&folder);
+    let on = |p: &Pick| PathBuf::from(p.mount.as_deref().unwrap_or(SYSTEM_DISK));
+    let deeper = kept.is_some_and(|was| on(&now) != on(&was) && on(&now).starts_with(on(&was)));
+    Ok(deeper.then_some(now))
 }
 
-/// A download goes to the picked `folder`: a drive mounted there since it was picked is the
-/// one it is on from now on.
-pub fn pick_used(conn: &Connection, folder: &str) -> Result<(), CoreError> {
-    let folder = normalise(folder);
-    let deeper = |was: &Pick, now: &Pick| {
-        let was = Path::new(was.mount.as_deref().unwrap_or(SYSTEM_DISK));
-        let now = Path::new(now.mount.as_deref().unwrap_or(SYSTEM_DISK));
-        now != was && now.starts_with(was)
-    };
-    look_again(conn, |p| p.folder == folder, deeper)
+/// Keeps each of `now` in place of what was kept of the same folder.
+pub fn take_picks(conn: &Connection, now: &[Pick]) -> Result<(), CoreError> {
+    let mut all = picks(conn)?;
+    for pick in &mut all {
+        if let Some(now) = now.iter().find(|n| n.folder == pick.folder) {
+            *pick = now.clone();
+        }
+    }
+    set_picks(conn, all)
 }
 
 /// A scan a person asked for found `videos` in a library folder: a pick with some of them in
@@ -190,8 +180,15 @@ pub(crate) fn picks_found<'a>(
     conn: &Connection,
     videos: impl Iterator<Item = &'a str> + Clone,
 ) -> Result<(), CoreError> {
+    // Only a pick the scan just read is looked up, so none of them is on a mount that hangs.
     let found = |p: &Pick| videos.clone().any(|v| under(v, &p.folder));
-    look_again(conn, |p| p.out() && found(p), |_, _| true)
+    let mut now = picks(conn)?;
+    now.retain(|p| found(p) && p.out());
+    if now.is_empty() {
+        return Ok(());
+    }
+    let now: Vec<_> = now.iter().map(|p| Pick::of(&p.folder)).collect();
+    take_picks(conn, &now)
 }
 
 /// The mount point each of the library's folders was on.
