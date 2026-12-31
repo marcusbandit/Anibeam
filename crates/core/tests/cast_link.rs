@@ -19,6 +19,8 @@ struct Tv {
     at: u32,
     /// The address of each episode it was given.
     given: Vec<String>,
+    /// What each came with: its title, its type and its subtitles.
+    about: Vec<String>,
     asked: Vec<String>,
     /// Takes no episode.
     refuses: bool,
@@ -42,6 +44,7 @@ async fn control(
         "SetAVTransportURI" => {
             let url = body.split("<CurrentURI>").nth(1).unwrap();
             tv.given.push(url.split('<').next().unwrap().to_string());
+            tv.about.push(body.clone());
             tv.state = "STOPPED".into();
             tv.at = 0;
         }
@@ -124,6 +127,15 @@ fn series(core: &Core) -> SeriesDetail {
     }
 }
 
+/// The subtitles the last episode came with, as the TV fetches them.
+fn words(rt: &tokio::runtime::Runtime, tv: &Shared) -> Option<String> {
+    let about = tv.lock().unwrap().about.last().unwrap().clone();
+    let (_, at) = about.split_once("CaptionInfoEx sec:type=&quot;srt&quot;&gt;")?;
+    let url = at.split("&lt;").next().unwrap().to_string();
+    let got = rt.block_on(async { reqwest::get(url).await?.error_for_status()?.text().await });
+    Some(got.unwrap())
+}
+
 /// A Matroska file with an audio track in each of these languages and nothing to play.
 fn matroska(languages: &[&str]) -> Vec<u8> {
     let el = |id: &[u8], body: &[u8]| {
@@ -181,6 +193,11 @@ fn a_linked_tv_is_watched_like_the_player() {
     for n in 1..=2 {
         std::fs::write(show.join(format!("Sample Show - {n:02}.mp4")), b"x").unwrap();
     }
+    let line = "1\n00:00:01,000 --> 00:00:02,000\nHello there\n\n";
+    std::fs::write(show.join("Sample Show - 01.en.srt"), line).unwrap();
+    for other in ["en.forced.srt", "srt"] {
+        std::fs::write(show.join(format!("Sample Show - 01.{other}")), "").unwrap();
+    }
     // Not a Matroska file, whatever it is called.
     std::fs::write(show.join("Sample Show - 03.mkv"), b"x").unwrap();
     std::fs::write(show.join("Sample Show - 04.mkv"), matroska(&["jpn", "eng"])).unwrap();
@@ -222,6 +239,16 @@ fn a_linked_tv_is_watched_like_the_player() {
     .unwrap();
     assert_eq!(link(&core).unwrap().item, None, "linked, with nothing on");
 
+    // Nothing reads the subtitles inside a file that is not Matroska, and it says so.
+    let inside = core.call(Call::CastStart {
+        device: device.id.clone(),
+        file: files[0],
+        start: 0.0,
+        audio_track: None,
+        subtitle: CastSubtitle::Track { number: 3 },
+    });
+    assert!(inside.unwrap_err().to_string().contains("Subtitles"));
+
     // The session is the core's, and the calls of a remote reach the TV.
     core.call(Call::CastEpisode {
         file: files[0],
@@ -235,6 +262,32 @@ fn a_linked_tv_is_watched_like_the_player() {
     assert_eq!((item.file, item.next), (files[0], Some(files[1])));
     assert_eq!(item.series_title, "Sample Show");
     assert!(!item.is_last_episode);
+
+    // The subtitles beside a file that goes as it is go along, the dialogue before the signs,
+    // and can be taken off.
+    let labels: Vec<&str> = item.subtitles.iter().map(|t| t.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "forced · English (file)",
+            "English (file)",
+            "Track 3 (file)"
+        ]
+    );
+    assert_eq!(item.subtitle_on, Some(item.subtitles[1].id));
+    assert_eq!(words(&rt, &tv).as_deref(), Some(line));
+    let switch = |track| {
+        let before = tv.lock().unwrap().given.len();
+        core.call(Call::CastSubtitles { track }).unwrap();
+        when(&core, "playing with the other subtitles", |l| {
+            l.state == CastPlayState::Playing
+                && l.item.as_ref().unwrap().subtitle_on == track
+                && tv.lock().unwrap().given.len() > before
+        });
+        words(&rt, &tv)
+    };
+    assert_eq!(switch(None), None);
+    assert_eq!(switch(item.subtitle_on).as_deref(), Some(line));
     core.call(Call::CastPause).unwrap();
     when(&core, "paused", |l| l.state == CastPlayState::Paused);
     core.call(Call::CastSeek { to: 1430.0 }).unwrap();
@@ -255,7 +308,7 @@ fn a_linked_tv_is_watched_like_the_player() {
     when(&core, "on the next one", |l| {
         l.item.as_ref().is_some_and(|i| i.file == files[1]) && l.state == CastPlayState::Playing
     });
-    assert_eq!(tv.lock().unwrap().given.len(), 2);
+    assert_eq!(tv.lock().unwrap().given.len(), 4);
 
     // One that does not open takes the last one off the TV, with its place kept, and is the
     // one asked for again.

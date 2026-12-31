@@ -375,6 +375,7 @@ core-cast-device-gone = That device is no longer on the network
 core-cast-not-a-playlist = not a playlist address
 core-cast-nothing = Nothing is casting
 core-cast-still-starting = The device is still starting
+core-cast-subtitles-inside = Subtitles stored inside this file cannot be sent to a TV. Use a separate subtitle file next to the episode, or cast with subtitles off.
 core-cast-no-route = this device has no route to the TV
 core-cast-no-control = the TV gave no control address
 core-cast-not-handed = the other computer could not send the episode: { $error }
