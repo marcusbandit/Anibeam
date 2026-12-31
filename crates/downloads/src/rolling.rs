@@ -898,6 +898,11 @@ pub fn finished(roll: &Roll, now: i64) -> bool {
     if !added.is_empty() && added.iter().all(|p| p.gone || never_showed(roll, p, now)) {
         return true;
     }
+    all_seen(roll) && (!roll.delete_watched || moves(roll).delete.is_empty())
+}
+
+/// Every episode was watched, or is gone.
+fn all_seen(roll: &Roll) -> bool {
     let keys = order(roll);
     let all_counted = roll.parts.iter().all(|p| p.counted);
     if !all_counted || keys.is_empty() {
@@ -907,7 +912,7 @@ pub fn finished(roll: &Roll, now: i64) -> bool {
         let unit = &roll.parts[p].units[u];
         unit.watched || unit.gone || roll.parts[p].gone
     };
-    keys.iter().all(done) && (!roll.delete_watched || moves(roll).delete.is_empty())
+    keys.iter().all(done)
 }
 
 // Watched ---------------------------------------------------------------------------
@@ -1304,6 +1309,9 @@ async fn step<C: RollClient>(
     // Watched episodes off the disk
     let mut recheck: HashSet<usize> = HashSet::new();
     let mut deleted = 0;
+    // The ones a drive that is out holds back, and whether one of those drives may come back
+    let mut held_back: HashSet<Key> = HashSet::new();
+    let mut waits = false;
     for &(p, u) in &m.delete {
         let part = &roll.parts[p];
         let Some(t) = torrents
@@ -1319,6 +1327,11 @@ async fn step<C: RollClient>(
                 Ok(None)
             )
         {
+            held_back.insert((p, u));
+            waits |= !matches!(
+                super::paths::given_up(&downloads.services, &t.save_path),
+                Ok(true)
+            );
             continue;
         }
         if part.single {
@@ -1423,7 +1436,16 @@ async fn step<C: RollClient>(
             EventBody::Notice,
         );
     }
-    if roll.released && m.add.is_empty() && all_set {
+    // Forgotten now, a delete held back would never be made
+    if waits {
+        return Step::Keep;
+    }
+    let all_in = roll.released && m.add.is_empty() && all_set;
+    // Only deletes on a drive given up are left, and those would keep it for good
+    let rest_given_up = !held_back.is_empty()
+        && all_seen(roll)
+        && moves(roll).delete.iter().all(|k| held_back.contains(k));
+    if all_in || rest_given_up {
         return Step::Drop;
     }
     Step::Keep

@@ -228,14 +228,17 @@ impl Drives {
         self.above(&real).is_some_and(|mount| left(&real, mount))
     }
 
-    /// Whether one of these drives was mounted between `outer` and `folder` inside it.
+    /// Whether `folder`, inside `outer`, belongs on one of these drives and `outer` does not:
+    /// the drive was mounted between them, or a link in `outer` leads to it.
     pub fn between(&self, outer: &str, folder: &str) -> bool {
         if self.0.is_empty() {
             return false;
         }
-        let (real, _) = mounts::locate(Path::new(folder), &mounts::asleep());
+        let asleep = mounts::asleep();
+        let (real, _) = mounts::locate(Path::new(folder), &asleep);
+        let (outer, _) = mounts::locate(Path::new(outer), &asleep);
         self.above(&real)
-            .is_some_and(|mount| below(mount, Path::new(outer)))
+            .is_some_and(|mount| !outer.starts_with(mount))
     }
 
     /// The nearest of these mount points that `real` is under.

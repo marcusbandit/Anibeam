@@ -11,6 +11,7 @@ use common::started;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anibeam_core::downloads::backend::DownloadsBackend;
 use anibeam_core::downloads::qbt_client;
@@ -844,57 +845,93 @@ fn held_episodes_follow_a_new_pick_and_wait_for_the_same_one() {
     assert_eq!(add_field(&r.http, "savepath"), there);
 }
 
+/// One pass over a rolling download of three episodes in `show`, all added, the first two
+/// `watched` or all three: how many deletes were asked for so far, and whether it goes on.
+fn pass(r: &Rig, show: &str) -> (usize, bool) {
+    let listed: Vec<_> = (1..=3)
+        .map(|n| {
+            json!({
+                "hash": format!("{n:040x}"), "name": "x", "state": "uploading", "progress": 1.0,
+                "save_path": show, "content_path": format!("{show}/{n}.mkv"),
+            })
+        })
+        .collect();
+    r.http.push_for("app/version", 200, "v5.0.0");
+    r.http
+        .push_for("torrents/info", 200, json!(listed).to_string());
+    r.http.push_for("torrents/delete", 200, "");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let qbt = qbt_client(r.core.downloads()).await.unwrap();
+        let torrents = qbt.torrents().await.unwrap();
+        rolling::tick(r.core.downloads(), &*qbt, &torrents).await;
+    });
+    let goes_on = !rolling::load(r.core.services()).unwrap().is_empty();
+    (deletes(r), goes_on)
+}
+
+fn deletes(r: &Rig) -> usize {
+    let asked = r.http.requests();
+    let deletes = asked.iter().filter(|q| q.url.contains("torrents/delete"));
+    deletes.count()
+}
+
+/// The rolling download `pass` reads, with the first `watched` of its episodes watched.
+fn rolls_watched(r: &Rig, show: &str, watched: u32, keep_watched: u32, released: bool) {
+    let parts: Vec<_> = (1..=3)
+        .map(|n| {
+            json!({
+                "release": episode(n), "hash": format!("{n:040x}"), "added": true,
+                "single": true, "counted": true, "seen": true,
+                "units": [{"file": null, "name": "x", "watched": n <= watched}],
+            })
+        })
+        .collect();
+    let mut roll = roll_in(show);
+    roll.keep_watched = keep_watched;
+    roll.released = released;
+    roll.parts = serde_json::from_value(json!(parts)).unwrap();
+    r.core
+        .store()
+        .write(move |c| kv::set(c, rolling::ROLLS, &[roll]))
+        .unwrap();
+}
+
 /// With the drive out its file would stay, and be back with the drive.
 #[test]
 fn a_watched_episode_is_deleted_once_its_drive_is_back() {
     let r = managed();
     let usb = folder(&r, "usb");
     let show = folder(&r, "usb/Show");
-    let hash = |n: u32| format!("{n:040x}");
-    let parts: Vec<_> = (1..=3)
-        .map(|n| {
-            json!({
-                "release": episode(n), "hash": hash(n), "added": true, "single": true,
-                "units": [{"file": null, "name": "x", "watched": n < 3}],
-                "counted": true, "seen": true,
-            })
-        })
-        .collect();
-    let mut roll = roll_in(&show);
-    roll.keep_watched = 0;
-    roll.parts = serde_json::from_value(json!(parts)).unwrap();
-    r.core
-        .store()
-        .write(move |c| kv::set(c, rolling::ROLLS, &[roll]))
-        .unwrap();
-    let listed: Vec<_> = (1..=3)
-        .map(|n| {
-            json!({
-                "hash": hash(n), "name": "x", "state": "uploading", "progress": 1.0,
-                "save_path": show, "content_path": format!("{show}/{n}.mkv"),
-            })
-        })
-        .collect();
-    let deletes_in_a_pass = || {
-        r.http.push_for("app/version", 200, "v5.0.0");
-        r.http
-            .push_for("torrents/info", 200, json!(listed).to_string());
-        r.http.push_for("torrents/delete", 200, "");
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            let qbt = qbt_client(r.core.downloads()).await.unwrap();
-            let torrents = qbt.torrents().await.unwrap();
-            rolling::tick(r.core.downloads(), &*qbt, &torrents).await;
-        });
-        let asked = r.http.requests();
-        let deletes = asked.iter().filter(|q| q.url.contains("torrents/delete"));
-        let gone = rolling::load(r.core.services()).unwrap()[0].parts[0].gone;
-        (deletes.count(), gone)
-    };
+    // Told to fetch every episode left, it ends once the delete is made and not before
+    for released in [false, true] {
+        let before = deletes(&r);
+        rolls_watched(&r, &show, 2, 0, released);
+        pick(&r, Some(&usb));
+        picked_on(&r, &[(&usb, Some(&usb))]);
+        assert_eq!(pass(&r, &show), (before, true));
+        picked_on(&r, &[(&usb, Some("/"))]);
+        assert_eq!(pass(&r, &show), (before + 1, !released));
+    }
+}
+
+/// Its watched episodes there would keep it for good.
+#[test]
+fn a_rolling_download_ends_when_its_old_drive_is_given_up() {
+    let r = managed();
+    let usb = folder(&r, "usb");
+    let new = folder(&r, "New");
+    let show = folder(&r, "usb/Show");
+    pick(&r, Some(&usb));
     picked_on(&r, &[(&usb, Some(&usb))]);
-    assert_eq!(deletes_in_a_pass(), (0, false));
-    picked_on(&r, &[(&usb, Some("/"))]);
-    assert_eq!(deletes_in_a_pass(), (1, true));
+    rolls_watched(&r, &show, 3, 0, false);
+    assert_eq!(pass(&r, &show), (0, true));
+    pick(&r, Some(&new));
+    // One is still to be watched
+    rolls_watched(&r, &show, 2, 0, false);
+    assert_eq!(pass(&r, &show), (0, true));
+    rolls_watched(&r, &show, 3, 0, false);
+    assert_eq!(pass(&r, &show), (0, false));
 }
 
 #[test]
@@ -1012,6 +1049,78 @@ fn a_library_drive_inside_a_picked_folder_is_still_waited_for() {
         "{done:?}"
     );
     assert!(deleted(&r));
+}
+
+/// The same drive, mounted elsewhere and linked into the pick.
+#[test]
+fn a_library_drive_linked_into_a_picked_folder_is_waited_for() {
+    let r = managed();
+    let data = folder(&r, "data");
+    let usb = folder(&r, "usb");
+    folder(&r, "usb/Shows");
+    std::os::unix::fs::symlink(&usb, Path::new(&data).join("usb")).unwrap();
+    drive_gone_from(&r, &format!("{usb}/Anime"), &usb);
+    pick(&r, Some(&data));
+    picked_on(&r, &[(&data, Some("/"))]);
+    let shows = format!("{data}/usb/Shows");
+    assert_eq!(
+        add_held(&r, &mut roll_in(&shows)),
+        Err(CoreError::Unavailable { path: shows })
+    );
+    // The rest of the pick is on the system disk
+    let there = folder(&r, "data/Show");
+    add_held(&r, &mut roll_in(&there)).unwrap();
+    assert_eq!(add_field(&r.http, "savepath"), there);
+}
+
+/// Delete all on a show whose picked episodes are all still downloading: no file goes to the
+/// trash, so nothing else says that the drive is out.
+#[test]
+fn downloads_of_a_deleted_show_stay_while_their_drive_is_out() {
+    let r = managed();
+    let show = common::library_show(r.dir.path(), &r.core, &r.c);
+    let path = r.dir.path().join("lib").to_string_lossy().into_owned();
+    drive_gone_from(&r, &path, &path);
+    let delete_all = || {
+        let name = "[Group] Show - 05 (1080p).mkv";
+        let torrents = json!([{
+            "hash": "cc", "name": name, "state": "downloading", "progress": 0.5,
+            "save_path": show, "content_path": format!("{show}/{name}"),
+        }]);
+        r.http.push_for("app/version", 200, "v5.0.0");
+        r.http.push_for("torrents/info", 200, torrents.to_string());
+        r.http.push_for("torrents/delete", 200, "");
+        r.core
+            .call(Call::DeleteEpisodes {
+                series: 1,
+                files: Vec::new(),
+                stop_following: false,
+                stop_downloading: vec![5],
+            })
+            .unwrap();
+    };
+    delete_all();
+    common::wait_for(
+        &r.c,
+        |e| {
+            matches!(&e.body, EventBody::DownloadsUnavailable {
+                error: CoreError::Unavailable { path: out }, ..
+            } if *out == path)
+        },
+        Duration::from_secs(10),
+    );
+    assert_eq!(deletes(&r), 0);
+
+    r.core
+        .store()
+        .write(|c| kv::set(c, kv::LIBRARY_DRIVES, &json!({})))
+        .unwrap();
+    delete_all();
+    let started = Instant::now();
+    while deletes(&r) == 0 {
+        assert!(started.elapsed() < Duration::from_secs(10), "not deleted");
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 /// The Downloads page's own removal, with everything.

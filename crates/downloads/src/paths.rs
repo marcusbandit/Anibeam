@@ -252,8 +252,8 @@ impl Whereabouts {
     /// The pick that says which drive `folder` is on: the nearest whose mount is known, since
     /// one above it, or a library folder that was beside it, may be on a drive long retired.
     /// None when the library knows better. In a library folder, whose scans know its drive,
-    /// only a drive mounted further in is news. Outside one, a library drive mounted inside
-    /// the pick is nearer.
+    /// only a drive mounted further in is news. Outside one, a library drive mounted or
+    /// linked inside the pick is nearer.
     fn pick(&self, folder: &str) -> Option<&Pick> {
         let picks = self.picks.iter().filter(|p| under(folder, &p.folder));
         let known = picks.filter_map(|p| Some((p, Path::new(p.mount.as_deref()?))));
