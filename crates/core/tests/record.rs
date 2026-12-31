@@ -464,6 +464,36 @@ fn a_refresh_promotes_a_deferred_stub_and_replaces_the_edges_it_used_to_have() {
         .unwrap();
 }
 
+/// Just past midnight in Japan is the evening before in UTC, so the day Jikan
+/// has for an episode that is out may still be to come.
+#[test]
+fn the_minute_stays_over_a_day_that_starts_later() {
+    let (_dir, store) = open();
+    let w = record::build(&canned_media(), Some(&canned_enrichment()));
+    let raw = record::raw_bundle(None, None, None, None);
+    let now = anibeam_core::time::now_secs();
+    let tomorrow = (now / 86_400 + 1) * 86_400;
+    let minute = tomorrow - 86_400 - 60;
+    for keep_titles in [true, false] {
+        let (w, raw) = (w.clone(), raw.clone());
+        let row = |aired_at| EpisodeRow {
+            number: 26,
+            title: None,
+            aired_at: Some(aired_at),
+        };
+        let stored = store
+            .tx(move |tx| {
+                record::write_media(tx, &w, &raw, NOW)?;
+                record::upsert_episodes(tx, 154_587, &[row(minute)], keep_titles)?;
+                record::upsert_episodes(tx, 154_587, &[row(tomorrow)], keep_titles)?;
+                let sql = "SELECT aired_at FROM anilist_episodes WHERE number = 26";
+                Ok(tx.query_row(sql, [], |r| r.get::<_, i64>(0))?)
+            })
+            .unwrap();
+        assert_eq!(stored, minute);
+    }
+}
+
 #[test]
 fn episodes_upsert_and_the_airing_refresh_keeps_the_titles_it_has() {
     let (_dir, store) = open();

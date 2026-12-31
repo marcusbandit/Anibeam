@@ -1402,13 +1402,12 @@ fn renumbered_files_mark_the_entry() {
             (&episode.into(), &status.into())
         );
     }
-    // Undo goes back to where the list stood, also past the count, where an
-    // older version left it: that is the whole of it
+    // Undo goes back to where the list stood, also past the count
     entry(&http, 0, "CURRENT", 0);
     saved(&http);
     let job = job_of(press(&core, series, 13, 1, Some(1.0)).unwrap());
     common::wait_job(&c, job);
-    assert_eq!(sent(&http), [1, 12, 12]);
+    assert_eq!(sent(&http), [1, 12, 13]);
     assert!(said_past(&c).is_empty());
 }
 
@@ -1930,7 +1929,8 @@ fn drop_a_kept_mark(mal: bool) {
     http.push_for("anilist", 502, "Bad Gateway");
     refresh(&core, &c);
     assert!(sent(&http).is_empty());
-    assert_eq!(kept(&core), [13], "the other entry's");
+    let said: Vec<String> = c.events().into_iter().map(|e| e.message).collect();
+    assert_eq!(kept(&core), [13], "the other entry's, mal {mal}: {said:#?}");
     assert!(mal_forms(&http).is_empty());
     assert_eq!(said_past(&c), ["13"], "once, for both lists or one");
 }

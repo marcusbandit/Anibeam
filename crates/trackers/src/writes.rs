@@ -718,12 +718,15 @@ pub fn set_progress_as(
         .store
         .read(|c| targets_for(c, series, profile))?;
     let pressed = episode.map(|e| e.floor() as u32);
-    let (past, entrys, counted) = trackers.services.store.read(|c| {
+    // Only the episode is judged: an Undo goes back to where the list stood,
+    // which is past the count where MyAnimeList has two of AniList's entries as
+    // one, or an older version left it there
+    let (past, entrys) = trackers.services.store.read(|c| {
         let past = past_the_count(c, &target, pressed.unwrap_or(progress))?;
         let entrys = past.is_none()
             && (pressed.is_some()
                 || season_past_the_count(c, &target, season.unwrap_or(1))?.is_none());
-        Ok((past, entrys, of_the_entry(c, &target, progress)?))
+        Ok((past, entrys))
     })?;
     // Nothing would be sent of what is not the entry's, so no search for its
     // MyAnimeList id is waited for either
@@ -763,7 +766,7 @@ pub fn set_progress_as(
             .store
             .read(|c| local::counts_the_entry(c, series, season.unwrap_or(1)))?;
         if whole && entrys {
-            owed::keep_for_sign_in(trackers, &target, counted, true);
+            owed::keep_for_sign_in(trackers, &target, progress, true);
         }
         return Ok(None);
     }
@@ -776,21 +779,14 @@ pub fn set_progress_as(
             reason: Refusal::Unmatched,
         });
     }
-    owed::keep_for_sign_in(trackers, &target, counted, true);
+    owed::keep_for_sign_in(trackers, &target, progress, true);
     start(
         trackers,
         JobKind::SetProgress,
         target,
-        Action::Progress { progress: counted },
+        Action::Progress { progress },
     )
     .map(Some)
-}
-
-/// What a count asked for is on the entry. An Undo goes back to where the list
-/// stood, which an older version may have left past its count: that is the
-/// whole of it.
-fn of_the_entry(conn: &Connection, target: &Targets, progress: u32) -> Result<u32, CoreError> {
-    Ok(past_the_count(conn, target, progress)?.unwrap_or(progress))
 }
 
 /// The local half of `set_progress`, within one season (a file naming none

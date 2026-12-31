@@ -738,16 +738,16 @@ pub fn stub_from_node(node: &RelatedNode) -> StubWrite {
 // Jikan dates an episode to the day, at midnight UTC, and is all there is for
 // one off AniList's single page of schedule. Once an episode is out, that never
 // replaces the minute AniList gave while it was the next one, which is also
-// what says that the episode is AniList's own (#2239). A day still to come, or
-// days away from that minute, is a new date for a postponed episode.
+// what says that the episode is AniList's own (#2239). The day may be the next
+// one: past midnight in Japan is the evening before in UTC. Further away, it is
+// a new date for a postponed episode.
 const EPISODE_UPSERT_KEEP: &str =
     "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(anilist_id, number) DO UPDATE SET
         title = coalesce(anilist_episodes.title, excluded.title),
         aired_at = CASE WHEN excluded.aired_at % 86400 = 0
                          AND anilist_episodes.aired_at % 86400 <> 0
-                         AND max(excluded.aired_at, anilist_episodes.aired_at)
-                             <= CAST(strftime('%s', 'now') AS INTEGER)
+                         AND anilist_episodes.aired_at <= CAST(strftime('%s', 'now') AS INTEGER)
                          AND abs(excluded.aired_at - anilist_episodes.aired_at) < 2 * 86400
                    THEN anilist_episodes.aired_at
                    ELSE coalesce(excluded.aired_at, anilist_episodes.aired_at) END";
@@ -758,8 +758,7 @@ const EPISODE_UPSERT_FRESH: &str =
         title = coalesce(excluded.title, anilist_episodes.title),
         aired_at = CASE WHEN excluded.aired_at % 86400 = 0
                          AND anilist_episodes.aired_at % 86400 <> 0
-                         AND max(excluded.aired_at, anilist_episodes.aired_at)
-                             <= CAST(strftime('%s', 'now') AS INTEGER)
+                         AND anilist_episodes.aired_at <= CAST(strftime('%s', 'now') AS INTEGER)
                          AND abs(excluded.aired_at - anilist_episodes.aired_at) < 2 * 86400
                    THEN anilist_episodes.aired_at
                    ELSE coalesce(excluded.aired_at, anilist_episodes.aired_at) END";
