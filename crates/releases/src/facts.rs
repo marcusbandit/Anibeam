@@ -210,10 +210,27 @@ pub(crate) fn season_word(title: &str) -> Option<u32> {
 /// listings.
 pub fn season_in_path(path: &str) -> Option<(u32, bool)> {
     path.rsplit(['/', '\\']).enumerate().find_map(|(up, part)| {
-        let season = read_name(part).season.or_else(|| season_word(part))?;
-        let is_listed = up > 0 && ONLY_SEASON.is_match(part);
-        Some((season, !is_listed && season_in_words(part)))
+        let (season, in_words) = season_stated(part)?;
+        Some((season, in_words && !(up > 0 && ONLY_SEASON.is_match(part))))
     })
+}
+
+/// The season a bare name states, as [`read`] takes it or else in words, and whether it is
+/// in words. A long batch has as many names, so this leaves out what else `read` looks for.
+fn season_stated(name: &str) -> Option<(u32, bool)> {
+    if let Some(c) = SEASON_EPISODE.captures(name) {
+        return Some((c[1].parse().ok()?, false));
+    }
+    match season_said(name) {
+        SeasonSaid::One { season, words } => Some((season, words)),
+        SeasonSaid::Span => None,
+        SeasonSaid::Nothing => {
+            let c = SEASON_PACK.captures(name)?;
+            let is_pack =
+                !BATCH_WORD.is_match(name) && !ranged(name) && !DASH_EPISODE.is_match(name);
+            is_pack.then(|| c[1].parse().ok())?.map(|s| (s, false))
+        }
+    }
 }
 
 /// Whether a title names a span or a pack of seasons (`Season 1-4`, `S01 - S04`, `S1+S2`)
@@ -475,6 +492,25 @@ mod tests {
             Some((2, true))
         );
         assert_eq!(season_in_path("Season 2"), Some((2, true)));
+    }
+
+    #[test]
+    fn a_season_alone_is_read_as_with_the_other_facts() {
+        for name in [
+            "Moon Garden",
+            "Moon Garden - 03",
+            "Moon Garden S02E03 [1080p].mkv",
+            "Moon Garden S2 - 03",
+            "Moon Garden S02_1080p",
+            "Moon Garden S02_1080p Batch",
+            "Moon Garden S01-S03",
+            "Moon Garden Season 2 (01-12)",
+            "Moon Garden 2nd Season - 03",
+        ] {
+            let season = read_name(name).season.or_else(|| season_word(name));
+            let all = season.map(|season| (season, season_in_words(name)));
+            assert_eq!(season_stated(name), all, "{name}");
+        }
     }
 
     #[test]

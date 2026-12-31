@@ -342,8 +342,31 @@ struct Seasons {
 /// Whole episodes by the season their files state.
 type BySeason = BTreeMap<Option<u32>, BTreeSet<u32>>;
 
+/// A torrent with the season its names state, and whether they do in words (`season_in_path`).
+#[derive(Clone)]
+struct Read<'a> {
+    torrent: &'a Torrent,
+    season: Option<(u32, bool)>,
+    /// Of each of its files, else of the torrent.
+    files: Vec<Option<(u32, bool)>>,
+}
+
+impl<'a> Read<'a> {
+    fn new(torrent: &'a Torrent) -> Self {
+        let season = facts::season_in_path(&torrent.name);
+        let files = torrent.files.iter();
+        Self {
+            torrent,
+            season,
+            files: files
+                .map(|f| facts::season_in_path(&f.name).or(season))
+                .collect(),
+        }
+    }
+}
+
 /// The whole episodes torrents bring, by the season they state.
-fn brought(torrents: &[&Torrent]) -> BySeason {
+fn brought(torrents: &[Read]) -> BySeason {
     let mut out = BySeason::new();
     let mut add = |season: Option<(u32, bool)>, episode: Option<f64>| {
         if let Some(n) = episode.filter(|n| *n >= 1.0 && n.fract() == 0.0) {
@@ -352,12 +375,13 @@ fn brought(torrents: &[&Torrent]) -> BySeason {
         }
     };
     for t in torrents {
-        let of_name = facts::season_in_path(&t.name);
-        if t.files.is_empty() {
-            add(of_name, t.episode);
+        if t.torrent.files.is_empty() {
+            add(t.season, t.torrent.episode);
         }
-        for f in t.files.iter().filter(|f| f.priority != 0) {
-            add(facts::season_in_path(&f.name).or(of_name), f.episode);
+        for (f, season) in t.torrent.files.iter().zip(&t.files) {
+            if f.priority != 0 {
+                add(*season, f.episode);
+            }
         }
     }
     out
@@ -378,7 +402,12 @@ impl Seasons {
         on_disk: BySeason,
         coming: BySeason,
     ) -> Self {
-        let own = grid::own_season(&show);
+        // Numbered within seasons, a numeral is part of the name: `World War II`.
+        let own = if seasoned {
+            grid::stated_season(&show).or(Some(1))
+        } else {
+            grid::own_season(&show)
+        };
         let mut out = Self {
             ours: own.filter(|own| *own > 1),
             told: BTreeMap::new(),
@@ -395,7 +424,7 @@ impl Seasons {
     /// Those of the show asked for, with what the host has of it, `theirs`, and the torrents
     /// that fill it. The host's own match names it, and this device's where the host has
     /// none.
-    fn asked(asked: &Self, theirs: Option<&wire::Series>, filling: &[&Torrent]) -> Self {
+    fn asked(asked: &Self, theirs: Option<&wire::Series>, filling: &[Read]) -> Self {
         let coming = brought(filling);
         let Some(s) = theirs else {
             return Self::new(
@@ -475,8 +504,9 @@ impl Seasons {
     /// one: without, a season has to count again what the files before it have, and one
     /// episode kept in two releases does not make it.
     ///
-    /// A season the host is only getting is told apart once a file or the show's names state
-    /// the show's own.
+    /// A season the host is only getting is told apart once a file states the show's own, or
+    /// its names state the first. A sequel's name does not do: its releases may number it as
+    /// the listings do, so `S03` may be its own.
     fn told(&self, own: Option<u32>) -> BTreeMap<u32, bool> {
         let stated = || self.on_disk.keys().flatten().copied();
         let ours = self.ours.filter(|ours| self.has(*ours));
@@ -562,7 +592,8 @@ impl Seasons {
     /// A torrent with only the files that count for the show it fills, None when nothing in
     /// it does. A season it states is another one by what the host has, or when the grid
     /// would say so of a release. Of a code, only where the host's episodes do not tell.
-    fn counted(&self, t: &Torrent) -> Option<Torrent> {
+    fn counted(&self, read: &Read) -> Option<Torrent> {
+        let t = read.torrent;
         let mut known = HashMap::new();
         let mut other = |said: (u32, bool)| {
             *known.entry(said).or_insert_with(|| {
@@ -574,16 +605,13 @@ impl Seasons {
                         && grid::another_season(&self.show, &t.name, season, in_words)
             })
         };
-        let of_name = facts::season_in_path(&t.name);
         if t.files.is_empty() {
-            return (!of_name.is_some_and(&mut other)).then(|| t.clone());
+            return (!read.season.is_some_and(&mut other)).then(|| t.clone());
         }
         let mut out = t.clone();
-        out.files.retain(|f| {
-            !facts::season_in_path(&f.name)
-                .or(of_name)
-                .is_some_and(&mut other)
-        });
+        let mut seasons = read.files.iter();
+        out.files
+            .retain(|_| !seasons.next().copied().flatten().is_some_and(&mut other));
         (!out.files.is_empty()).then_some(out)
     }
 }
@@ -597,7 +625,7 @@ fn filling<'a>(
     theirs: Option<&wire::Series>,
     asked: &Asked,
     folders: &[String],
-) -> Vec<&'a Torrent> {
+) -> Vec<Read<'a>> {
     let is_named = |name: &str| {
         let key = title_key(name);
         !key.is_empty() && folders.contains(&key)
@@ -622,7 +650,7 @@ fn filling<'a>(
         }
         (None, _) => folder(&t.save_path) || folder(&t.content_path),
     };
-    now.torrents.iter().filter(fills).collect()
+    now.torrents.iter().filter(fills).map(Read::new).collect()
 }
 
 /// The series a host files under an id of its own.
@@ -633,22 +661,24 @@ fn filed(library: &wire::Snapshot, id: u64) -> Option<&wire::Series> {
 /// The episodes the torrents that fill a show bring to it. Read by the rule the grid reads
 /// this device's own torrents by.
 fn downloading_of(
-    filling: &[&Torrent],
+    filling: &[Read],
     library: &wire::Snapshot,
     theirs: Option<&wire::Series>,
     asked: &Asked,
 ) -> Vec<EpisodeDownload> {
-    let mut shows: BTreeMap<Option<u64>, (Option<&wire::Series>, Vec<&Torrent>)> = BTreeMap::new();
+    let mut shows: BTreeMap<Option<u64>, (Option<&wire::Series>, Vec<Read>)> = BTreeMap::new();
     for t in filling {
-        let theirs = theirs.or_else(|| t.series_id.and_then(|id| filed(library, id)));
+        let theirs = theirs.or_else(|| t.torrent.series_id.and_then(|id| filed(library, id)));
         let show = shows.entry(theirs.map(|s| s.id));
-        show.or_insert_with(|| (theirs, Vec::new())).1.push(t);
+        show.or_insert_with(|| (theirs, Vec::new()))
+            .1
+            .push(t.clone());
     }
     let (moving, done): (Vec<Torrent>, Vec<Torrent>) = shows
         .into_values()
         .flat_map(|(theirs, torrents)| {
             let seasons = Seasons::asked(&asked.seasons, theirs, &torrents);
-            let counted = torrents.into_iter().filter_map(|t| seasons.counted(t));
+            let counted = torrents.iter().filter_map(|t| seasons.counted(t));
             counted.collect::<Vec<_>>()
         })
         .partition(|t| t.progress < 1.0);
@@ -773,9 +803,17 @@ fn is_scanned(t: &Torrent, library: &HostLibrary) -> bool {
     let has = |name: &str, number: f64| {
         let mut parts = name.rsplit(['/', '\\']);
         let of_file = parts.next().and_then(|n| classifier::classify(n).season);
-        let mut folders = parts.chain(t.save_path.rsplit(['/', '\\']));
-        let season = of_file.or_else(|| folders.find_map(walk::extract_season_number));
-        let same = |e: &wire::Episode| e.season.unwrap_or(1) == season.unwrap_or(1);
+        let folders = || parts.clone().chain(t.save_path.rsplit(['/', '\\']));
+        let season = of_file.or_else(|| folders().find_map(walk::extract_season_number));
+        // The library takes a `2nd Season` from a folder beside others alone.
+        let in_words = || {
+            folders().find_map(|f| match walk::part_named(f) {
+                Some(walk::Part::Season(n)) => Some(n),
+                _ => None,
+            })
+        };
+        let of = [season.or(Some(1)), season.map_or_else(in_words, Some)];
+        let same = |e: &wire::Episode| of.contains(&Some(e.season.unwrap_or(1)));
         theirs.is_some_and(|s| s.episodes.iter().any(|e| e.number == number && same(e)))
     };
     let files = t.files.iter().filter(|f| f.priority != 0);
@@ -1768,6 +1806,16 @@ mod tests {
         let (has, on_the_way) = of(&cut(landed), coming(2, 13..=13));
         assert_eq!(has, (1..=12).chain([14]).collect::<Vec<u32>>());
         assert_eq!(on_the_way, [13]);
+        // A numeral is part of the name of a show numbered within seasons.
+        let numeral = |episodes: Vec<(Option<u32>, u32)>| wire::Series {
+            tvmaze_id: Some(1),
+            ..series(5, "Moon Garden II", &episodes)
+        };
+        let both = numeral([had(1, 1..=3), had(2, 1..=6)].concat());
+        assert_eq!(of(&both, coming(2, 7..=7)), (vec![1, 2, 3], vec![]));
+        let first = numeral(had(1, 1..=3));
+        assert!(of(&first, coming(2, 5..=5)).1.is_empty());
+        assert_eq!(of(&first, coming(1, 4..=4)).1, [4]);
         // A sequel cut in two, beside another season that counts from one.
         let sequel = |episodes: Vec<(Option<u32>, u32)>| wire::Series {
             title: "Moon Garden 2nd Season".into(),
@@ -1881,6 +1929,8 @@ mod tests {
         };
         assert!(scanned(in_folder(1)));
         assert!(!scanned(in_folder(2)));
+        let in_words = batch("Moon Garden", &[("Moon Garden/2nd Season/02.mkv", 2)]);
+        assert!(!scanned(in_words.clone()));
         let saved_in = |folder: &str| Torrent {
             save_path: folder.into(),
             ..single("Moon Garden - 01", 1, 1.0)
@@ -1892,6 +1942,14 @@ mod tests {
             ..single("Moon Garden S00E01", 1, 1.0)
         };
         assert!(!is_scanned(&elsewhere, &library));
+        // Beside another folder the library takes a season in words as well.
+        let filed = Torrent {
+            series_id: Some(5),
+            ..in_words
+        };
+        let mut second = library.clone();
+        second.snapshot.series = vec![series(5, "Moon Garden", &[(Some(2), 2)])];
+        assert!(is_scanned(&filed, &second));
         // Nothing to look for in it: a film, or extras.
         assert!(scanned(torrent("Moon Garden", 1.0)));
         let mut extras = batch("Moon Garden Extras", &[("Moon Garden NCOP.mkv", 1)]);

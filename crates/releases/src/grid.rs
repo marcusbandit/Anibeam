@@ -164,7 +164,7 @@ fn names_a_part(names: &[&str]) -> bool {
 }
 
 /// The season one of the show's own names states: "2nd Season", "Season 4", "S2".
-fn stated_season(show: &Show) -> Option<u32> {
+pub fn stated_season(show: &Show) -> Option<u32> {
     own_names(show).into_iter().find_map(facts::season_word)
 }
 
