@@ -485,15 +485,14 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     let ours = detail.episodes.iter().map(|e| (e.season, e.number));
     let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
     let all = ours.chain(host_rows.map(|e| (e.season, e.number)));
-    let all: Vec<(u32, f64)> = all.map(|(season, n)| (season.unwrap_or(1), n)).collect();
-    let format = card.format.as_deref();
-    let total = card.total_episodes.filter(|_| !card.total_is_estimate);
-    let one = cards::is_the_one(total, format, all.iter().copied());
     let mut tracked = Tracked {
         progress: card.watched,
-        film: card.kind == SeriesKind::Movie || one,
-        total,
-        seasons: cards::counted_seasons(all.into_iter(), format),
+        film: card.kind == SeriesKind::Movie,
+        total: card.total_episodes.filter(|_| !card.total_is_estimate),
+        seasons: cards::counted_seasons(
+            all.map(|(season, n)| (season.unwrap_or(1), n)),
+            card.format.as_deref(),
+        ),
     };
     let mut unticked = false;
     for e in &mut detail.episodes {

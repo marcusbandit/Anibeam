@@ -101,6 +101,7 @@ pub async fn fetch_and_write(
     let write = record::build(&media, Some(&enrichment));
     let titles = record::streaming_titles(&enrichment.streaming_episodes);
     let episodes = record::merge_episodes(Some(&schedule), &titles, &jikan);
+    let count = schedule.episodes;
     let raw = record::raw_bundle(
         media_raw.as_ref(),
         Some(&enrichment_raw),
@@ -139,6 +140,7 @@ pub async fn fetch_and_write(
             )?;
             if whole {
                 record::write_episodes(tx, anilist_id, &episodes, false, now)?;
+                record::drop_past_count(tx, anilist_id, count, &episodes)?;
             } else {
                 record::upsert_episodes(tx, anilist_id, &episodes, false)?;
             }

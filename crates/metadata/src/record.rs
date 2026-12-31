@@ -801,6 +801,32 @@ pub fn write_episodes(
     Ok(())
 }
 
+/// The rows past AniList's own count that the whole reply it came with no
+/// longer has: an episode planned and taken away again, whose date went by
+/// before it was asked about. One that stayed would say the count is old, and
+/// the number past it would be sent as the entry's (#2239).
+pub fn drop_past_count(
+    tx: &Transaction,
+    anilist_id: u64,
+    count: Option<u32>,
+    rows: &[EpisodeRow],
+) -> Result<(), CoreError> {
+    let Some(count) = count.filter(|n| *n > 0) else {
+        return Ok(());
+    };
+    let past = rows.iter().map(|r| r.number).filter(|n| *n > count);
+    let kept: Vec<String> = past.map(|n| n.to_string()).collect();
+    tx.execute(
+        &format!(
+            "DELETE FROM anilist_episodes WHERE anilist_id = ?1 AND number > ?2 AND number NOT IN ({})",
+            // SQLite takes an empty list, and NOT IN () is every row
+            kept.join(", ")
+        ),
+        params![as_i64(anilist_id), i64::from(count)],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

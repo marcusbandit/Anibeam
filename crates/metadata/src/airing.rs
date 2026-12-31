@@ -386,6 +386,7 @@ async fn refresh_anilist(
             let details_changed = details_before != crate::anizip::fingerprint(tx, anilist_id)?;
             if whole {
                 record::write_episodes(tx, anilist_id, &rows, true, now)?;
+                record::drop_past_count(tx, anilist_id, count, &rows)?;
             } else {
                 record::upsert_episodes(tx, anilist_id, &rows, true)?;
             }

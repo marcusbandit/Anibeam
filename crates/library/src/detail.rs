@@ -833,6 +833,7 @@ impl Snapshot {
             return Ok(Vec::new());
         }
         let carried = !row.seasoned() && self.carried(conn, row)?;
+        let one = self.holds_the_one(row);
         // The list kept here is the whole folder's
         let season = self.tracker(row).map(|_| self.first_season(row.id));
         Ok(episodes
@@ -841,7 +842,7 @@ impl Snapshot {
             .filter(|f| total.is_none_or(|t| !self.past_the_end(row, f, t)))
             // A later season alone in its folder is the entry's, and still no
             // mark past the count lands to end its rewatch (#2239)
-            .filter(|f| !carried || total.is_none_or(|t| f.number <= f64::from(t)))
+            .filter(|f| !carried || one || total.is_none_or(|t| f.number <= f64::from(t)))
             .map(|f| f.id)
             .collect())
     }

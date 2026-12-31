@@ -283,8 +283,8 @@ pub(crate) fn past_the_count(
         return Ok(Some(total));
     }
     let held: i64 = conn.query_row(
-        "SELECT COUNT(DISTINCT CAST(number AS INTEGER)) FROM files
-         WHERE series_id = ?1 AND kind = 'episode' AND number >= 1",
+        "SELECT COUNT(*) FROM (SELECT DISTINCT COALESCE(season, 1), CAST(number AS INTEGER)
+             FROM files WHERE series_id = ?1 AND kind = 'episode')",
         params![target.series as i64],
         |r| r.get(0),
     )?;
@@ -797,6 +797,9 @@ pub fn set_progress_as(
         });
     }
     owed::keep_for_sign_in(trackers, &target, counted, true);
+    if let Some(pressed) = pressed.filter(|pressed| *pressed > 1) {
+        tick_the_one(&trackers.services, &target, pressed, counted > 0)?;
+    }
     start(
         trackers,
         JobKind::SetProgress,
@@ -825,6 +828,34 @@ fn of_the_entry(
         return Ok(total);
     }
     on_the_entry(conn, target, progress)
+}
+
+/// The box of the one file of an entry of one episode, numbered past it: the
+/// list says 1 of 1, which does not say which file that was, so the tick is
+/// kept here as well, or taken back.
+fn tick_the_one(
+    services: &Services,
+    target: &Targets,
+    pressed: u32,
+    watched: bool,
+) -> Result<(), CoreError> {
+    let season: Option<u32> = services.store.read(|c| {
+        if published(c, target.anilist)?.is_none_or(|(total, _)| total != 1) {
+            return Ok(None);
+        }
+        Ok(c.query_row(
+            "SELECT COALESCE(season, 1) FROM files
+             WHERE series_id = ?1 AND kind = 'episode' AND CAST(number AS INTEGER) = ?2",
+            params![target.series as i64, pressed],
+            |r| r.get(0),
+        )
+        .optional()?)
+    })?;
+    let Some(season) = season else {
+        return Ok(());
+    };
+    let progress = if watched { pressed } else { 0 };
+    mark_here(services, target.profile, target.series, progress, season)
 }
 
 /// The local half of `set_progress`, within one season (a file naming none
@@ -2136,10 +2167,12 @@ pub(crate) async fn attempt(
             // The count may have been raised since one sent late was made. A
             // rewatch finished what there was then, and the show is Completed
             let seen_again = rewatch || entry.status == Some(ListStatus::Repeating);
-            let completes = match now {
-                Some((total, _)) if !seen_again => progress >= total,
-                _ => target.completes(progress),
+            let now = now.map(|(total, _)| total);
+            let total = match seen_again {
+                true => target.total.or(now),
+                false => now.or(target.total),
             };
+            let completes = total.is_some_and(|total| progress >= total);
             let status = watched_status(&entry, completes);
             let mut extras = plan(&entry, status, true, rewatch, today);
             if let Some(k) = kept {

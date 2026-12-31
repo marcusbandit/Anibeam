@@ -918,19 +918,28 @@ fn a_kept_rewatch_is_counted_once() {
 /// The same for a list already on Rewatching at the last episode but one.
 #[test]
 fn a_kept_end_of_a_rewatch_goes_by_the_count_of_then() {
+    // Or by the one of now, where nobody published one yet
+    for (then, now) in [("12", "13"), ("NULL", "12")] {
+        end_a_rewatch_late(then, now);
+    }
+}
+
+fn end_a_rewatch_late(then: &str, now: &str) {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     let series = library(&core);
+    let count = |count: &str| {
+        let sql = format!("UPDATE anilist_media SET episodes = {count} WHERE id = 1");
+        core.store()
+            .write(move |c| Ok(c.execute(&sql, [])?))
+            .unwrap();
+    };
+    count(then);
     fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
     fixtures::insert_tracker_entry(&core, "anilist", 1, 11, "repeating", None);
     http.push_for("anilist", 502, "Bad Gateway");
     mark(&core, &c, series, 12.0);
-    core.store()
-        .write(|c| {
-            c.execute("UPDATE anilist_media SET episodes = 13 WHERE id = 1", [])?;
-            Ok(())
-        })
-        .unwrap();
+    count(now);
     whole_list(&http, 11, "REPEATING", 0);
     entry(&http, 11, "REPEATING", 0);
     saved(&http);
@@ -1532,6 +1541,14 @@ fn one_file_is_the_whole_of_an_entry_of_one_episode() {
     let job = job_of(press(&core, ova, 2, 1, Some(2.0)).unwrap());
     common::wait_job(&c, job);
     assert_eq!(sent(&http), [1, 1]);
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series: ova }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(
+        detail.unmatched_files,
+        [],
+        "listed as an episode, box and all"
+    );
     assert_eq!(ticked(&core, ova), [2.0]);
     // Taking it back asks for 1, which is none of it
     entry(&http, 1, "COMPLETED", 0);
@@ -1571,6 +1588,16 @@ fn one_file_is_the_whole_of_an_entry_of_one_episode() {
         core.call(Call::MarkEpisode { series, episode }),
         Err(UNMATCHED)
     );
+    // With the first one watched and gone, nothing says the second was
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 1, "completed", None);
+    core.store()
+        .write(move |c| {
+            let sql = "DELETE FROM files WHERE series_id = ?1 AND number = 1";
+            c.execute(sql, [series as i64])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(ticked(&core, both).is_empty());
 }
 
 /// No mark on a season numbered on could end a rewatch of it, so the player

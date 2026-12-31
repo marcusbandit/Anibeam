@@ -306,6 +306,12 @@ fn a_refresh_takes_the_count_anilist_gives_now() {
     let none = serde_json::Value::Null;
     assert_eq!(refresh(none), (updated(false), Some(13)));
 
+    // Episode 14 was planned and taken away again, and its date went by
+    fixtures::insert_episode(&core, 1, 13, None, Some(1));
+    fixtures::insert_episode(&core, 1, 14, None, Some(1));
+    assert_eq!(refresh(13.into()), (updated(true), Some(13)));
+    assert!(!episodes(&core, 1).iter().any(|(n, ..)| *n > 13));
+
     core.shutdown();
 }
 
