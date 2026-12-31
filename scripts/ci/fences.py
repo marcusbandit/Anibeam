@@ -97,10 +97,12 @@ def unpinned_actions() -> list[str]:
     misses = []
     for path in sorted((ROOT / ".github").rglob("*.y*ml")):
         for n, line in enumerate(path.read_text().split("\n"), 1):
-            used = re.match(r"""\s*(?:-\s+)?uses:\s*["']?([^\s"'#]+)""", line)
+            if line.lstrip().startswith("#"):
+                continue
+            used = re.search(r"""(?:^|[\s{,])["']?uses["']?\s*:\s*["']?([^\s"'#,}]+)""", line)
             if not used or used[1].startswith(("actions/", "github/", "./")):
                 continue
-            if not re.search(r"@(sha256:)?[0-9a-f]{40,64}$", used[1]):
+            if not re.search(r"@([0-9a-f]{40}|sha256:[0-9a-f]{64})$", used[1]):
                 misses.append(f"{path.relative_to(ROOT)}:{n}: {used[1]}")
     return misses
 

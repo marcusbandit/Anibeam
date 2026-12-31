@@ -298,6 +298,20 @@ jobs:
             dist/*.rpm
           if-no-files-found: ignore
 
+      # What `sign-rpm` starts from, under its own name, so that job can be run again on its own.
+      - name: Upload the .rpm to sign
+        if: inputs.version != '' && !contains(inputs.version, '-pr.')
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-linux-x86_64
+          overwrite: true # the failed jobs run again upload it again
+          retention-days: 1
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
       - name: Upload the smoke captures
         if: always()
         uses: actions/upload-artifact@v4
@@ -330,7 +344,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: anibeam-linux-x86_64
+          name: unsigned-linux-x86_64
           path: dist
 
       - name: rpmsign
