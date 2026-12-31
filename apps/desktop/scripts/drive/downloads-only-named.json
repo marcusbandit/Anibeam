@@ -49,6 +49,32 @@
   "expect": 1
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.askRemoveGroup(null, p.showGroups.filter(function(g) { return g.key === 's1' })[0]); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.torrents = p.torrents.map(function(t) { return t.hash === 'a2' ? Object.assign({}, t, { progress: 1, state: 'uploading' }) : t }); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.slice().sort().join(' '), q.choice.files] }))",
+  "expect": "[[\"a1 a2\",false]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running; p.openGroup(p.showGroups.filter(function(g) { return g.key === 's1' })[0]); var said = [p.detail.key, p.isRemoving('g:s1')]; p.running = p.queue[0]; p.queue = []; p.finishRunning(true); said.push(p.detail === null); p.running = had; p.removing = ({}); p.torrents = p.torrents.map(function(t) { return t.hash === 'a2' ? Object.assign({}, t, { progress: 0.4, state: 'downloading' }) : t }); JSON.stringify(said)",
+  "expect": "[\"s1\",true,true]"
+ },
+ {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function t(h, done) { return { hash: h, name: h, state: 'downloading', progress: done, size: 5, series_id: 0 } } p.askCancelTorrents(null, [t('m1', 0.1), t('m2', 0.2), t('m3', 1), Object.assign(t('m4', 0), { state: 'missingFiles' }), Object.assign(t('m5', 0.4), { state: 'checkingDL', completion_on: 1700000000 })]); 1"
  },
  {
@@ -345,6 +371,10 @@
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(typed, text) { p.clearSearch(); p.startList('Old', typed); input.text = text; p.runSearch(['one']); return p.listQuery } var said = [ask(true, 'New'), ask(false, 'New'), ask(false, '')]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
   "expect": "[\"New\",\"New\",\"Old\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); p.startList('Old', false); input.text = 'Old'; p.runSearch(); var said = [p.listQuery, p.listTyped]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"Old\",true]"
  },
  {
   "log": "7, 8: a magnet's exact name first, nothing picked for a person until it is known, and Film only for what names no episode"

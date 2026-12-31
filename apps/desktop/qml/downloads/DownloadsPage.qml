@@ -1142,7 +1142,7 @@ Item {
         var started = Object.keys(jobs).length > 0, same = q === page.listQuery
         if (started || same) {
             if (!same) { page.gridReturn = null; page.startList(q, true) }
-            else if (!only) page.showDismissed = false
+            else if (!only) { page.showDismissed = false; page.listTyped = true }
             page.dropSearches()
             page.searchJobs = jobs
             page.searchResults = results
@@ -1878,7 +1878,7 @@ Item {
         // Still downloading: it is a cancel, as in the show view
         if (page.groupState(g) === "downloading" && !g.torrents.every(page.finished)) {
             page.askCancel(anchor, g.torrents, {
-                title: t.title, heading: words.t("downloads-cancel-heading", { title: t.title }),
+                title: t.title, key: "g:" + g.key, heading: words.t("downloads-cancel-heading", { title: t.title }),
                 base: function(n) { return words.t("downloads-cancel-group-base", { count: n, client: page.clientName }) },
                 stays: !!g.rule, wrote: words.t("downloads-files-so-far-it"), confirmText: words.t("downloads-cancel-download")
             })
@@ -1924,8 +1924,16 @@ Item {
             filesText: page.filesText(ask.wrote, ""),
             confirmText: ask.confirmText, keepText: words.t("downloads-keep-downloading")
         }, function(choice) {
-            page.enqueue(page.targetsForTorrents(ask.title, part), choice)
-            page.enqueue(page.targetsForTorrents(ask.title, whole), Object.assign({}, choice, { torrents: true, files: false }))
+            // One can have finished while the question was open
+            var now = {}
+            page.torrents.forEach(function(t) { now[t.hash] = t })
+            var asked = list.map(function(t) { return now[t.hash] || t })
+            var stop = page.targetsForTorrents(ask.title, asked.filter(function(t) { return !page.finished(t) }))
+            var rest = page.targetsForTorrents(ask.title, asked.filter(page.finished))
+            // The show's own page is done with once the last of them is gone
+            if (ask.key) (rest[0] || stop[0]).tkeys.push(ask.key)
+            page.enqueue(stop, choice)
+            page.enqueue(rest, Object.assign({}, choice, { torrents: true, files: false }))
         })
     }
     // Whether a torrent had it all. One checked again, or missing a file, reads as less

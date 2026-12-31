@@ -34,7 +34,7 @@ pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate
         }
         blocking(move || in_folder(content, &files, unread)).await?
     } else {
-        let progress = if was_whole { 1.0 } else { t.progress };
+        let progress = fetched(&t.state, t.progress, was_whole);
         blocking(move || on_disk(content, progress, unread).into_iter().collect()).await?
     };
     Ok(paths
@@ -86,6 +86,18 @@ pub(crate) fn unread(state: &str, completed_on: i64) -> bool {
 /// Whether a torrent whose progress is unread had all it wants. `checkingUP` says so itself.
 fn was_whole(state: &str, completed_on: i64) -> bool {
     state == "checkingUP" || (state == "missingFiles" && completed_on > 0)
+}
+
+/// How much of a torrent of one file was fetched. While the client checks it, its `progress`
+/// is how far the check is, whatever lay there before.
+fn fetched(state: &str, progress: f64, was_whole: bool) -> f64 {
+    if was_whole {
+        1.0
+    } else if state.starts_with("checking") {
+        0.0
+    } else {
+        progress
+    }
 }
 
 /// What the client wrote of a file it calls `finished`, or None. A whole one has that name, so
@@ -287,6 +299,14 @@ mod tests {
         assert!(unread("missingFiles", -1));
         assert!(was_whole("missingFiles", 1700000000) && was_whole("checkingUP", -1));
         assert!(!was_whole("missingFiles", -1) && !was_whole("checkingDL", 1700000000));
+    }
+
+    #[test]
+    fn how_far_a_check_is_says_nothing_of_what_was_fetched() {
+        assert_eq!(fetched("checkingDL", 0.4, false), 0.0);
+        assert_eq!(fetched("checkingDL", 1.0, false), 0.0);
+        assert_eq!(fetched("checkingUP", 0.4, true), 1.0);
+        assert_eq!(fetched("downloading", 0.4, false), 0.4);
     }
 
     #[test]

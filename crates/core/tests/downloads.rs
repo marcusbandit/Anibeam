@@ -808,6 +808,52 @@ fn cancelling_an_unfinished_file_takes_what_there_is_of_it() {
     }
 }
 
+/// A download just added is checked against what its name already has on the disk, and tells how
+/// far the check is as its progress (#2252): cancelled then, it has fetched nothing to take.
+#[test]
+fn cancelling_a_download_still_being_checked_keeps_the_file_that_was_there() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let show = std::fs::canonicalize(dir.path())
+        .unwrap()
+        .join("lib/Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let there = show.join("Example Show - 05.mkv");
+    // Checked again after it had it all, the file is the download's own
+    for (completed, goes) in [(-1, 0), (1_700_000_000, 1)] {
+        std::fs::write(&there, b"x").unwrap();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": "aa", "name": "Example Show - 05", "state": "checkingDL",
+                    "progress": 0.4, "completion_on": completed,
+                    "save_path": show.to_string_lossy(),
+                    "content_path": there.to_string_lossy()}])
+            .to_string(),
+        );
+        http.push_for("torrents/delete", 200, "");
+        let job = started(
+            &core,
+            Call::RemoveShow {
+                title: "Example Show".to_string(),
+                rule: None,
+                hashes: vec!["aa".to_string()],
+                torrents: true,
+                files: true,
+                series: None,
+            },
+        );
+        let event = common::wait_job(&c, job);
+        let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+            panic!("{:?}", event.body)
+        };
+        assert_eq!(trashed.len(), goes, "{trashed:?}");
+        assert_eq!(there.exists(), goes == 0);
+    }
+}
+
 /// The words the endpoint can answer go back into the feed's search: the
 /// feed holds what was picked, not every release of the show. A word stays
 /// only when the feed still holds every picked release and gets smaller;
