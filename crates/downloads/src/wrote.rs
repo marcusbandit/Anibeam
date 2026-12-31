@@ -84,6 +84,12 @@ pub(crate) fn unread(state: &str, completed_on: i64) -> bool {
         || (state.starts_with("checking") && completed_on > 0)
 }
 
+/// Whether the client is still checking what lay by the names of a torrent that never finished.
+/// It may have been there before it, and a client deletes by name.
+pub(crate) fn first_check(state: &str, completed_on: i64) -> bool {
+    state.starts_with("checking") && !unread(state, completed_on)
+}
+
 /// Whether a torrent whose progress is unread had all it wants. `checkingUP` says so itself.
 fn was_whole(state: &str, completed_on: i64) -> bool {
     state == "checkingUP" || (state == "missingFiles" && completed_on > 0)
@@ -94,7 +100,7 @@ fn was_whole(state: &str, completed_on: i64) -> bool {
 fn fetched(progress: f64, state: &str, completed_on: i64) -> f64 {
     if was_whole(state, completed_on) {
         1.0
-    } else if state.starts_with("checking") && !unread(state, completed_on) {
+    } else if first_check(state, completed_on) {
         0.0
     } else {
         progress
@@ -307,6 +313,9 @@ mod tests {
         assert!(!unread("checkingResumeData", -1) && !unread("downloading", 1700000000));
         assert!(unread("checkingDL", 1700000000) && unread("checkingUP", -1));
         assert!(unread("missingFiles", -1));
+        assert!(first_check("checkingDL", -1) && first_check("checkingResumeData", 0));
+        assert!(!first_check("checkingDL", 1700000000) && !first_check("checkingUP", -1));
+        assert!(!first_check("missingFiles", -1) && !first_check("downloading", -1));
         assert!(was_whole("missingFiles", 1700000000) && was_whole("checkingUP", -1));
         assert!(!was_whole("missingFiles", -1) && !was_whole("checkingDL", 1700000000));
     }

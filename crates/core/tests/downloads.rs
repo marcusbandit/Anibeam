@@ -561,7 +561,8 @@ fn remove_show_unsubscribes_and_takes_the_torrents_keeping_the_files() {
 }
 
 /// A client on another machine: its files are its own, so the core trashes
-/// nothing here and has the client delete them with the torrents.
+/// nothing here and has the client delete them with the torrents. It deletes by name, so one it
+/// is still checking for the first time goes without them: they may be from before it.
 #[test]
 fn remove_show_leaves_a_remote_clients_files_to_the_client() {
     let http = FakeHttp::new();
@@ -574,6 +575,16 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
         },
         Some("pw"),
     );
+    http.push_for(
+        "torrents/info?hashes=aa|bb|cc",
+        200,
+        json!([{"hash": "aa", "state": "downloading", "progress": 0.5, "completion_on": -1},
+               {"hash": "bb", "state": "checkingDL", "progress": 0.5, "completion_on": -1},
+               {"hash": "cc", "state": "checkingDL", "progress": 0.5,
+                "completion_on": 1_700_000_000}])
+        .to_string(),
+    );
+    http.push_for("torrents/delete", 200, "");
     http.push_for("torrents/delete", 200, "");
 
     let job = started(
@@ -581,24 +592,34 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
         Call::RemoveShow {
             title: "Frieren".to_string(),
             rule: None,
-            hashes: vec!["aa".to_string()],
+            hashes: ["aa", "bb", "cc"].map(String::from).to_vec(),
             torrents: true,
             files: true,
             series: None,
         },
     );
     let event = common::wait_job(&c, job);
-    let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+    let EventBody::ShowRemoved {
+        hashes, trashed, ..
+    } = &event.body
+    else {
         panic!("{:?}", event.body)
     };
     assert!(trashed.is_empty());
-    let requests = http.requests();
-    assert!(!requests.iter().any(|r| r.url.contains("torrents/info")));
-    let delete = requests
+    assert_eq!(hashes.len(), 3, "all three are gone from the client");
+    let deletes: Vec<_> = http
+        .requests()
         .iter()
-        .find(|r| r.url.contains("torrents/delete"))
-        .expect("the torrents went");
-    assert_eq!(form_of(delete), "hashes=aa&deleteFiles=true");
+        .filter(|r| r.url.contains("torrents/delete"))
+        .map(form_of)
+        .collect();
+    assert_eq!(
+        deletes,
+        [
+            "hashes=aa|cc&deleteFiles=true",
+            "hashes=bb&deleteFiles=false"
+        ]
+    );
 }
 
 /// A file target that holds a library folder refuses the whole removal:

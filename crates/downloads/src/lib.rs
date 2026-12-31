@@ -2214,7 +2214,21 @@ pub fn remove_show(
             // A client on another machine wrote its files there: they are out
             // of the trash's reach, and its own delete takes them instead.
             let here = settings::files_here(&load_settings(&owner.services).await?);
-            let client_deletes_files = takes_files && takes_torrents && !here;
+            // Not of one it is only checking, though: those may have been there before it.
+            let deletes = takes_files && takes_torrents && !here;
+            let checked: Vec<String> = if deletes {
+                qbt_client(&owner)
+                    .await?
+                    .torrents_named(&hashes)
+                    .await?
+                    .iter()
+                    .filter(|t| wrote::first_check(&t.state, t.completion_on))
+                    .map(|t| t.hash.to_ascii_lowercase())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let client_deletes_files = deletes && checked.len() < hashes.len();
             // What goes to the trash: the series' folder, and what the torrents wrote outside
             // it, read before they go
             let mut candidates = Vec::new();
@@ -2281,10 +2295,18 @@ pub fn remove_show(
             if takes_torrents {
                 // Never the client's own delete-with-files on this machine:
                 // what goes, goes to the trash
-                qbt_client(&owner)
-                    .await?
-                    .delete(&hashes, client_deletes_files)
-                    .await?;
+                let client = qbt_client(&owner).await?;
+                let rest: Vec<String> = hashes
+                    .iter()
+                    .filter(|h| !checked.contains(&h.to_ascii_lowercase()))
+                    .cloned()
+                    .collect();
+                if !rest.is_empty() {
+                    client.delete(&rest, client_deletes_files).await?;
+                }
+                if !checked.is_empty() {
+                    client.delete(&checked, false).await?;
+                }
             }
             let targets = wrote::as_they_lie(targets).await?;
             if !targets.is_empty() {

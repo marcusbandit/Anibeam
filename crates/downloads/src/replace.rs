@@ -344,8 +344,10 @@ pub enum CancelPlan {
 /// How an unfinished torrent gives way to a replacement of `replace`. A
 /// finished torrent is a file to replace, not a download to stop, and so is
 /// a finished file inside an unfinished batch: the batch goes whole only
-/// when none of its files is done, a skipped one included, since a client on
-/// another machine deletes them all. A file whose episode cannot be read
+/// when none of its files is done, a skipped episode included, since a client
+/// on another machine deletes them all. An empty file reads as done from the
+/// start, and a small one it skips can fill from a piece it shares, so those
+/// do not count. A file whose episode cannot be read
 /// counts as one that is not being replaced. While the client has not read
 /// the progress again, a batch can hold finished files, so it only loses
 /// the replaced ones. A torrent of one file goes when that file is missing,
@@ -376,7 +378,9 @@ pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) 
     // goes to the trash once its replacement finishes, never before
     if !unread
         && !wanted.is_empty()
-        && files.iter().all(|f| f.progress < 1.0)
+        && files
+            .iter()
+            .all(|f| f.progress < 1.0 || f.size == 0 || (f.priority == 0 && !is_video(&f.name)))
         && wanted
             .iter()
             .all(|(_, e)| e.is_some_and(|e| replace.contains(&e)))
@@ -795,9 +799,7 @@ async fn cancel_whole(
         &t.name
     };
     if !crate::settings::files_here(&crate::settings::read(services)?) {
-        // One still being checked wrote nothing yet, and what it is checked against may have
-        // been there before it
-        let wrote = !t.state.starts_with("checking");
+        let wrote = !crate::wrote::first_check(&t.state, t.completion_on);
         client.delete(std::slice::from_ref(&t.hash), wrote).await?;
         if !wrote {
             return Ok(format!("Cancelled {name}"));
@@ -1418,6 +1420,17 @@ mod tests {
                 &[files[1].clone(), file("S/[G] Show - 03.mkv", 1.0, 0)]
             ),
             CancelPlan::Skip(vec![0])
+        );
+        // An empty file, and a small one filled from a shared piece, are nothing to keep
+        let mut empty = file("S/empty.mkv", 1.0, 0);
+        empty.size = 0;
+        assert_eq!(
+            cancel_plan(
+                &eps(&[2]),
+                &t,
+                &[files[1].clone(), empty, file("S/readme.txt", 1.0, 0)]
+            ),
+            CancelPlan::Whole
         );
         // With a file missing, a finished batch reads as nothing done
         let mut again = t.clone();

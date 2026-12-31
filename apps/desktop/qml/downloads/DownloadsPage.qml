@@ -31,7 +31,7 @@
 // The subscriptions are the frame's (it reads them for the rail's badge); this page asks
 // for a fresh read on open. The transfers are the one place in the app that polls: every
 // two seconds while something is downloading and the page is up, every fifteen while
-// nothing is, and not at all while the removal sheet is open.
+// nothing is.
 import QtQuick
 import QtCore
 import com.marcusrosado.Anibeam
@@ -518,16 +518,22 @@ Item {
         if (!page.magnetMode) return libHits.map(ofLib).concat(aniOnly.slice(0, 5).map(ofAni))
         var named = {}, near = {}
         aniHits.forEach(function(h) { (page.magnetScore(page.namesOfHit(h)) === 2 ? named : near)[h.id] = true })
-        var libs = [[], [], []], anis = [[], [], []]
+        var libs = [[], [], []], anis = [[], [], []], known = Object.keys(named).length > 0
+        // The exact ones: whom AniList says the name is, then by a name, then by the folder alone
+        var exact = [[], [], []]
         libCards.forEach(function(c) {
             var id = c.match_info ? c.match_info.anilist_id : 0
-            var score = id && named[id] ? 2 : page.magnetScore(page.namesOfCard(c).concat([(c.titles || {}).folder])), row = ofLib(c)
-            // AniList found it by the magnet's name, so it is offered, first of those that overlap
+            var byName = page.magnetScore(page.namesOfCard(c)), row = ofLib(c)
+            var score = id && named[id] ? 2 : Math.max(byName, page.magnetScore([(c.titles || {}).folder]))
+            // AniList found it by the magnet's name, so it is offered, first of those that overlap.
+            // It is another show when AniList has one of that very name, whatever its folder says
             row.near = !!(id && near[id])
-            if (score === 0 && row.near) score = 1
-            if (row.near) libs[score].unshift(row)
+            if (row.near && (score === 0 || known)) score = 1
+            if (score === 2) exact[id && named[id] ? 0 : byName === 2 ? 1 : 2].push(row)
+            else if (row.near) libs[score].unshift(row)
             else libs[score].push(row)
         })
+        libs[2] = exact[0].concat(exact[1], exact[2])
         aniOnly.forEach(function(h) { anis[named[h.id] ? 2 : 1].push(ofAni(h)) })
         libs[2].concat(anis[2]).forEach(function(r) { r.exact = true })
         return libs[2].concat(anis[2], libs[1].slice(0, 5), anis[1].slice(0, 5))
@@ -666,7 +672,7 @@ Item {
         if (s.key === "") return false
         if (s.key === page.getKey) {
             page.getLine = frame.downloadSends.said(s)
-            page.failGet(s.error, function() { page.getLine = ""; page.failGet(null); frame.downloadSends.again(s) })
+            page.failGet(s.error ? frame.downloadSends.half(s) : null, function() { page.getLine = ""; page.failGet(null); frame.downloadSends.again(s) })
             return true
         }
         if (s.key !== page.listUp) return false
@@ -1471,6 +1477,8 @@ Item {
         if (g.done === g.torrents.length) return "done"
         return "stopped"
     }
+    // Whether its button cancels. One whose torrents had it all is removed, checked again or not
+    function groupCancels(g) { return page.groupState(g) === "downloading" && !g.torrents.every(page.finished) }
     readonly property var downloading: showGroups.filter(function(g) { return page.groupState(g) === "downloading" })
     readonly property var dlSections: {
         // What needs a hand stands first, as Cannot follow does in Following
@@ -1879,7 +1887,7 @@ Item {
     function askRemoveGroup(anchor, g) {
         var t = page.targetForGroup(g)
         // Still downloading: it is a cancel, as in the show view
-        if (page.groupState(g) === "downloading" && !g.torrents.every(page.finished)) {
+        if (page.groupCancels(g)) {
             page.askCancel(anchor, g.torrents, {
                 title: t.title, key: "g:" + g.key, heading: words.t("downloads-cancel-heading", { title: t.title }),
                 base: function(n) { return words.t("downloads-cancel-group-base", { count: n, client: page.clientName }) },
@@ -3703,7 +3711,7 @@ Item {
                         progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
                         progressCode: "t"
                         cubes: gl.state !== "downloading" && modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                        actionText: page.groupState(modelData) === "downloading" ? words.t("action-cancel") : words.t("action-remove")
+                        actionText: page.groupCancels(modelData) ? words.t("action-cancel") : words.t("action-remove")
                         actionIcon: "x"
                         busy: page.groupBusy(modelData)
                         onOpened: page.openGroup(modelData)
@@ -3736,7 +3744,7 @@ Item {
                     progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
                     progressCode: "t"
                     cubes: gl.state !== "downloading" && modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                    actionText: page.groupState(modelData) === "downloading" ? words.t("action-cancel") : words.t("action-remove")
+                    actionText: page.groupCancels(modelData) ? words.t("action-cancel") : words.t("action-remove")
                     actionIcon: "x"
                     busy: page.groupBusy(modelData)
                     onOpened: page.openGroup(modelData)

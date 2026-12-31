@@ -101,6 +101,10 @@
   "expect": 1
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function g(t) { return p.groupCancels({ active: 1, torrents: [t] }) } JSON.stringify([g({ progress: 0.4, state: 'checkingUP' }), g({ progress: 0.4, state: 'downloading', completion_on: -1 })])",
+  "expect": "[false,true]"
+ },
+ {
   "log": "2: a film's page has that film's torrent, as its card does; a folder of its own names a show's"
  },
  {
@@ -302,6 +306,10 @@
   "expect": "[\"It did not answer.\",true,false]"
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90003, { title: 'Other Show', key: p.getKey, added: { count: 1, pending: false }, follow: {} }); Door.jobFailed(90003, 'Subscribe', no); p.getError === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' It did not answer.'",
+  "expect": true
+ },
+ {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeGet(); 1",
   "expect": 1
  },
@@ -439,6 +447,10 @@
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.libCards = [card(7, 'Example Film', 'Movie')]; input.text = mag('[Lumen] Example Film - 05 (1080p).mkv'); var alone = p.suggestIndex; p.aniJob = 11; Door.searchFinished(11, [hit(81, 'Example Film')]); JSON.stringify([p.suggestRows.map(function(r) { return r.key }), alone, p.suggestIndex])",
   "expect": "[[\"lib7\",\"ani81\"],0,2]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); function at(id, title, folder, ani) { var c = card(id, title); c.titles.folder = folder; c.match_info = { anilist_id: ani }; return c } function keys() { return [p.suggestRows.map(function(r) { return r.key }).join(), p.suggestIndex] } p.libCards = [at(9, 'Example Show 2nd Season', 'Example Show', 92), at(8, 'Example Show', 'Example Show S1', 91)]; input.text = mag('[Lumen] Example Show - 05 (1080p).mkv'); var said = [keys()]; p.aniJob = 12; Door.searchFinished(12, [hit(92, 'Example Show 2nd Season'), hit(91, 'Example Show')]); said.push(keys()); p.libCards = p.libCards.slice(0, 1); said.push(keys()); JSON.stringify(said)",
+  "expect": "[[\"lib8,lib9\",1],[\"lib8,lib9\",1],[\"ani91,lib9\",1]]"
  },
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); input.text = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; 1"

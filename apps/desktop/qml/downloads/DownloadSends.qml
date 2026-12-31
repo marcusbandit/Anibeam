@@ -57,8 +57,7 @@ Item {
     }
     function ask(d, to) {
         if (d.film) return Door.call("DownloadMovie", Object.assign({ link: d.film, provider: d.provider || "", to: to }, d.needsVideo ? { needs_video: true } : {}))
-        if (d.options || to.length) return Door.downloadReleasesWith(d.items, d.name, Object.assign({}, d.options || {}, { to: to }))
-        return Door.downloadReleases(d.items, d.name)
+        return Door.downloadReleasesWith(d.items, d.name, Object.assign({}, d.options || {}, { to: to }))
     }
     function take(job) {
         var s = sends.jobs[job]
