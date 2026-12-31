@@ -2033,6 +2033,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam n'a pas pu lire vos abonnements. Réessayez dans un instant.
 downloads-removing-to-go = Retrait, encore { $count }
+downloads-client-switched = Le client torrent a été changé.
+downloads-client-switched-no-subscription = Pas d'abonnement : le client torrent a été changé.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } autre n'a pas été retiré.

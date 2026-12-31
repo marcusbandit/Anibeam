@@ -2219,13 +2219,11 @@ pub fn remove_show(
             let checked: Vec<String> = if deletes {
                 qbt_client(&owner)
                     .await?
-                    // Not by their hashes, which a long show has too many of for an address
-                    .torrents()
+                    .torrents_named(&hashes)
                     .await?
                     .iter()
                     .filter(|t| wrote::first_check(&t.state, t.completion_on))
                     .map(|t| t.hash.to_ascii_lowercase())
-                    .filter(|h| hashes.iter().any(|x| x.eq_ignore_ascii_case(h)))
                     .collect()
             } else {
                 Vec::new()
@@ -2352,8 +2350,17 @@ pub fn remove_show(
             };
             Ok(Finished {
                 plain: Some(match &named {
+                    Some(name) if left > 0 => {
+                        anibeam_contract::words!(
+                            "core-downloads-removed-show-files-stay",
+                            title = name
+                        )
+                    }
                     Some(name) => {
                         anibeam_contract::words!("core-downloads-removed-show", title = name)
+                    }
+                    None if left > 0 => {
+                        anibeam_contract::words!("core-downloads-removed-the-show-files-stay")
                     }
                     None => anibeam_contract::words!("core-downloads-removed-the-show"),
                 }),

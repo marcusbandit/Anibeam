@@ -2035,6 +2035,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = O Anibeam não conseguiu ler as séries seguidas. Tente de novo em instantes.
 downloads-removing-to-go = Removendo, faltam { $count }
+downloads-client-switched = O cliente de torrent foi trocado.
+downloads-client-switched-no-subscription = Não está seguindo: o cliente de torrent foi trocado.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } outro não foi removido.

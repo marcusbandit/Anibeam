@@ -2033,6 +2033,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam konnte deine Abos nicht lesen. Versuch es gleich nochmal.
 downloads-removing-to-go = Entferne, noch { $count }
+downloads-client-switched = Der Torrent-Client wurde gewechselt.
+downloads-client-switched-no-subscription = Nicht abonniert: Der Torrent-Client wurde gewechselt.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } weiterer Eintrag wurde nicht entfernt.

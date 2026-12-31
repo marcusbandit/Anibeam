@@ -1187,6 +1187,9 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = rien à retirer
 core-downloads-removed-show = { $title } retirée de vos téléchargements.
 core-downloads-removed-the-show = Série retirée de vos téléchargements.
+# $title is the show's title
+core-downloads-removed-show-files-stay = { $title } retirée de vos téléchargements. Les fichiers peut-être plus anciens que le téléchargement restent.
+core-downloads-removed-the-show-files-stay = Série retirée de vos téléchargements. Les fichiers peut-être plus anciens que le téléchargement restent.
 core-downloads-kept-subscription = { $title } garde un seul abonnement.
 core-downloads-deleted-still-listed = Les fichiers supprimés restent listés dans l'appli de téléchargement.
 core-downloads-feed-url = l'URL du flux doit commencer par http:// ou https://

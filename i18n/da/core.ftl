@@ -1175,6 +1175,9 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = intet at fjerne
 core-downloads-removed-show = Fjernede { $title } fra dine downloads.
 core-downloads-removed-the-show = Fjernede serien fra dine downloads.
+# $title is the show's title
+core-downloads-removed-show-files-stay = Fjernede { $title } fra dine downloads. Filer, der kan være ældre end downloaden, bliver.
+core-downloads-removed-the-show-files-stay = Fjernede serien fra dine downloads. Filer, der kan være ældre end downloaden, bliver.
 core-downloads-kept-subscription = { $title } beholder ét abonnement.
 core-downloads-deleted-still-listed = Slettede filer står stadig i downloadprogrammet.
 core-downloads-feed-url = feedadressen skal starte med http:// eller https://

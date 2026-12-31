@@ -1358,6 +1358,9 @@ core-downloads-nothing-to-remove = nothing to remove
 # $title is the show's title
 core-downloads-removed-show = Removed { $title } from your downloads.
 core-downloads-removed-the-show = Removed the show from your downloads.
+# $title is the show's title
+core-downloads-removed-show-files-stay = Removed { $title } from your downloads. Files that may be older than the download stay.
+core-downloads-removed-the-show-files-stay = Removed the show from your downloads. Files that may be older than the download stay.
 core-downloads-kept-subscription = { $title } keeps one subscription.
 core-downloads-deleted-still-listed = Deleted files are still listed in the download app.
 core-downloads-feed-url = feed URL must start with http:// or https://

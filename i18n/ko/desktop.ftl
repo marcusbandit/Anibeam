@@ -1819,6 +1819,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam이 구독을 읽지 못했어요. 잠시 후 다시 시도하세요.
 downloads-removing-to-go = 제거 중, { $count }개 남음
+downloads-client-switched = 토렌트 클라이언트가 바뀌었어요.
+downloads-client-switched-no-subscription = 구독하지 못했어요. 토렌트 클라이언트가 바뀌었어요.
 downloads-removals-stopped = 나머지 { $count }개는 제거되지 않았어요.
 downloads-unsubscribe-all = { $count }개 모두 구독 해지
 downloads-unsubscribe = 구독 해지

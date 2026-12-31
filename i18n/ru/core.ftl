@@ -1394,6 +1394,9 @@ core-downloads-nothing-to-remove = убирать нечего
 # $title is the show's title
 core-downloads-removed-show = «{ $title }» убран из загрузок.
 core-downloads-removed-the-show = Сериал убран из загрузок.
+# $title is the show's title
+core-downloads-removed-show-files-stay = «{ $title }» убран из загрузок. Файлы, которые могли быть там до загрузки, остались.
+core-downloads-removed-the-show-files-stay = Сериал убран из загрузок. Файлы, которые могли быть там до загрузки, остались.
 core-downloads-kept-subscription = Для «{ $title }» оставлена одна подписка.
 core-downloads-deleted-still-listed = Удалённые файлы всё ещё числятся в торрент-клиенте.
 core-downloads-feed-url = адрес ленты должен начинаться с http:// или https://

@@ -2033,6 +2033,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam kunne ikke læse dine abonnementer. Prøv igen om lidt.
 downloads-removing-to-go = Fjerner, { $count } tilbage
+downloads-client-switched = Der blev skiftet torrentprogram.
+downloads-client-switched-no-subscription = Ikke abonneret: der blev skiftet torrentprogram.
 downloads-removals-stopped = { $count } mere blev ikke fjernet.
 downloads-unsubscribe-all = Afmeld alle { $count }
 downloads-unsubscribe = Afmeld

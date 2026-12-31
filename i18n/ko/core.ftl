@@ -1079,6 +1079,9 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = 제거할 항목이 없어요
 core-downloads-removed-show = 다운로드에서 { $title }을(를) 제거했어요.
 core-downloads-removed-the-show = 다운로드에서 작품을 제거했어요.
+# $title is the show's title
+core-downloads-removed-show-files-stay = 다운로드에서 { $title }을(를) 제거했어요. 다운로드 전부터 있었을 수 있는 파일은 남아 있어요.
+core-downloads-removed-the-show-files-stay = 다운로드에서 작품을 제거했어요. 다운로드 전부터 있었을 수 있는 파일은 남아 있어요.
 core-downloads-kept-subscription = { $title }의 구독을 하나만 남겼어요.
 core-downloads-deleted-still-listed = 삭제한 파일이 다운로드 앱 목록에 아직 남아 있어요.
 core-downloads-feed-url = 피드 URL은 http:// 또는 https://로 시작해야 해요

@@ -105,6 +105,18 @@
   "expect": "[false,true]"
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running, a = { title: 'Example Show', rule: '', hashes: ['a1', 'a2'], series: -1, rkey: '', tkeys: ['t:a1', 't:a2'], size: 0, folder: '' }; p.enqueue([a], { torrents: true, files: false }); var asked = p.queue[0].client === sends.clientOf(p.status) && p.queue[0].client !== sends.clientNow(); p.running = null; p.startNext(); var said = [asked, p.queue.length, p.running === null, Object.keys(p.removing).length, driver.item.findItem('toast-text').text === words.t('downloads-client-switched') + ' ' + words.t('downloads-removals-stopped', { count: 2 })]; p.running = had; JSON.stringify(said)",
+  "expect": "[true,0,true,0,true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running; p.removing = { 'g:s1': true, 't:a1': true }; p.running = { keys: ['g:s1', 't:a1'], target: { rule: '', hashes: ['a1'] }, choice: {} }; p.finishRunning(true); var said = Object.keys(p.removing).join(); p.running = had; p.removing = ({}); said",
+  "expect": "t:a1"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function at(path) { return p.showFromTorrent({ hash: 'z', name: '[Lumen] Other - 01.mkv', save_path: path, files: [], episode: 1 }).folderName } JSON.stringify([at('/media/anime'), at('/media/anime/Other')])",
+  "expect": "[\"\",\"Other\"]"
+ },
+ {
   "log": "2: a film's page has that film's torrent, as its card does; a folder of its own names a show's"
  },
  {
@@ -141,6 +153,10 @@
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); JSON.stringify([p.targetsForRule({ name: 'x', save_path: '/media/films', show: null })[0].hashes, p.targetsForRule({ name: 'x', save_path: '/media/anime', show: null })[0].hashes, p.ruleCount({ name: 'x', save_path: '/media/anime', show: null, torrent_count: 12 }), p.ruleCount(p.followed.filter(function(r) { return r.name === 'Example Show' })[0])])",
   "expect": "[[],[],0,2]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.torrents, r = p.followed.filter(function(r) { return r.name === 'Twice' })[0]; p.torrents = had.concat(['', ' 2', ' 2'].map(function(n, i) { return Object.assign({}, had[had.length - 1], { hash: 'w' + i, save_path: '/media/anime/Twice' + n }) })); var said = [p.ruleCount(r), p.hashCount(p.targetsForRule(r)), p.ruleFacts(r).indexOf(words.t('downloads-torrents', { count: 1 })) > 0]; p.torrents = had; JSON.stringify(said)",
+  "expect": "[3,3,true]"
  },
  {
   "log": "3: a client on another computer deletes for good, says so, and is never ticked on arrival"
@@ -369,6 +385,10 @@
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90003, { title: 'Other Show', key: p.getKey, added: { count: 1, pending: false }, follow: {} }); Door.jobFailed(90003, 'Subscribe', no); p.getError === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' It did not answer.'",
   "expect": true
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90004, { title: 'Other Show', key: p.getKey, client: 'another', follow: { query: 'x', endpoint: 'one', items: [], name: 'x', wire: '', series: -1 } }); Door.torrentsAdded(90004, { count: 1, pending: false }); JSON.stringify([p.getError === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' ' + words.t('downloads-client-switched-no-subscription'), p.getActing])",
+  "expect": "[true,false]"
  },
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeGet(); 1",

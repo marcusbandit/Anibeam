@@ -1182,6 +1182,9 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = niente da rimuovere
 core-downloads-removed-show = { $title } rimossa dai tuoi download.
 core-downloads-removed-the-show = Serie rimossa dai tuoi download.
+# $title is the show's title
+core-downloads-removed-show-files-stay = { $title } rimossa dai tuoi download. I file che possono essere precedenti al download restano.
+core-downloads-removed-the-show-files-stay = Serie rimossa dai tuoi download. I file che possono essere precedenti al download restano.
 core-downloads-kept-subscription = { $title } mantiene una sola iscrizione.
 core-downloads-deleted-still-listed = I file eliminati sono ancora elencati nell'app di download.
 core-downloads-feed-url = l'URL del feed deve iniziare con http:// o https://

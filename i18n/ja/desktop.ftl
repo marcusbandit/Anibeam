@@ -1574,6 +1574,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = 購読を読み込めませんでした。少し待ってからもう一度お試しください。
 downloads-removing-to-go = 削除中、残り{ $count }件
+downloads-client-switched = トレントクライアントが切り替えられました。
+downloads-client-switched-no-subscription = 購読していません。トレントクライアントが切り替えられました。
 downloads-removals-stopped = ほかの{ $count }件は削除されていません。
 downloads-unsubscribe-all = { $count }件すべての購読を解除
 downloads-unsubscribe = 購読解除

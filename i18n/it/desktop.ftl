@@ -2033,6 +2033,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam non è riuscito a leggere le tue iscrizioni. Riprova tra un attimo.
 downloads-removing-to-go = Rimozione, ne mancano { $count }
+downloads-client-switched = Il client torrent è stato cambiato.
+downloads-client-switched-no-subscription = Iscrizione non fatta: il client torrent è stato cambiato.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } altro non è stato rimosso.

@@ -2139,6 +2139,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam could not read your subscriptions. Try again in a moment.
 downloads-removing-to-go = Removing, { $count } to go
+downloads-client-switched = The torrent client was switched.
+downloads-client-switched-no-subscription = Not subscribed: the torrent client was switched.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } more was not removed.

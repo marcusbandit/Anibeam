@@ -2033,6 +2033,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam kon je abonnementen niet lezen. Probeer het zo opnieuw.
 downloads-removing-to-go = Weghalen, nog { $count }
+downloads-client-switched = Er is van torrentclient gewisseld.
+downloads-client-switched-no-subscription = Niet geabonneerd: er is van torrentclient gewisseld.
 downloads-removals-stopped =
     { $count ->
         [one] { $count } andere is niet weggehaald.

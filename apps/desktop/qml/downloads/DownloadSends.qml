@@ -12,6 +12,7 @@
 //   links     the releases of a list's download, unticked there once it is taken
 //   of        what a list's send is, so another try of it takes the last one's place
 //   magnet    the link of a pasted magnet, put back in its field when the core refuses it at once
+//   client    the torrent client in use when it was sent, set here; "" for a host's
 //   follow    { query, endpoint, items, name, wire, series }, or null: asked once the download
 //             is taken
 // At its end a send also carries `added` and `subscribed`, the core's results, and `error`,
@@ -33,15 +34,26 @@ Item {
     property var due: []
     property var untold: []
 
+    // The torrent client that `status` says is in use, "" while there is none to tell
+    function clientOf(status) {
+        var s = status ? status.settings : null
+        return !s ? "" : s.torrent_mode === "Managed" ? "Managed" : [s.torrent_mode, s.active_client, s.torrent_url].join(" ")
+    }
+    function clientNow() { var r = Door.call("GetDownloads", {}); return r.error ? "" : sends.clientOf(r.reply.status) }
+    // Whether another client took the place of `client` since: what was asked of that one is
+    // never done to this one
+    function switched(client) { var now = client ? sends.clientNow() : ""; return now !== "" && now !== client }
+
     function send(what) {
         var s = Object.assign({ added: null, subscribed: null, error: null, refused: false }, what)
         if (!s.download && !s.follow) return
+        if (!s.client) s.client = s.taker.to.length ? "" : sends.clientNow()
         sends.live = sends.live.concat([s])
         sends.due.push(s)
         dueTimer.restart()
     }
     // Again from where it failed: a subscription that failed after its download is asked alone
-    function again(s) { sends.send(Object.assign({}, s, { download: s.added ? null : s.download, added: null, error: null, refused: false })) }
+    function again(s) { sends.send(Object.assign({}, s, { download: s.added ? null : s.download, client: s.added ? s.client : "", added: null, error: null, refused: false })) }
     function sending(key) { return sends.live.some(function(s) { return s.key === key }) }
     // The call goes out a frame later, so the button has turned before anything waits on it
     Timer {
@@ -98,7 +110,8 @@ Item {
             if (!s) return
             s.added = result
             Door.call("ListTorrents", {})
-            if (s.follow) sends.go(s)
+            if (s.follow && sends.switched(s.client)) sends.end(s, { code: "stopped", message: "", plain: words.t("downloads-client-switched-no-subscription"), next: "", fix: "" })
+            else if (s.follow) sends.go(s)
             else sends.end(s, null)
         }
         function onSubscribed(job, result) {

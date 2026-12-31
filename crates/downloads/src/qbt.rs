@@ -25,6 +25,9 @@ use crate::seeding::{Share, is_stopped};
 /// How `CoreError::Service` names this service.
 pub const SERVICE: &str = "qBittorrent";
 
+/// How many info-hashes go in one address: 41 characters each, under 4 KB together.
+const NAMED_AT_ONCE: usize = 90;
+
 pub struct QbtClient {
     /// `http://host:port`, no trailing slash.
     base: String,
@@ -83,18 +86,18 @@ impl QbtClient {
             .unwrap_or_default())
     }
 
-    /// The torrents with these info-hashes, and no others.
+    /// The torrents with these info-hashes, and no others. Asked for in parts, since a proxy
+    /// before the client refuses an address that is too long.
     pub async fn torrents_named(&self, hashes: &[String]) -> Result<Vec<Torrent>, CoreError> {
-        if hashes.is_empty() {
-            return Ok(Vec::new());
+        let mut named = Vec::new();
+        for part in hashes.chunks(NAMED_AT_ONCE) {
+            let r = self
+                .call(&format!("torrents/info?hashes={}", part.join("|")), None)
+                .await?;
+            let v: Value = r.json()?;
+            named.extend(v.as_array().into_iter().flatten().map(torrent));
         }
-        let r = self
-            .call(&format!("torrents/info?hashes={}", hashes.join("|")), None)
-            .await?;
-        let v: Value = r.json()?;
-        Ok(v.as_array()
-            .map(|a| a.iter().map(torrent).collect())
-            .unwrap_or_default())
+        Ok(named)
     }
 
     /// The torrent's magnet link with every tracker it has (`magnet_uri`),
@@ -923,6 +926,33 @@ mod tests {
 
     fn client(http: &Arc<FakeHttp>) -> QbtClient {
         QbtClient::new("http://localhost:9090/", "me", "pw", http.clone())
+    }
+
+    #[tokio::test]
+    async fn many_torrents_are_asked_for_in_parts() {
+        let http = Arc::new(FakeHttp::new());
+        let hashes: Vec<String> = (0..NAMED_AT_ONCE + 1)
+            .map(|i| format!("{i:040x}"))
+            .collect();
+        let last = &hashes[NAMED_AT_ONCE];
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{ "hash": hashes[0] }]).to_string(),
+        );
+        http.push_for("torrents/info", 200, json!([{ "hash": last }]).to_string());
+        let named = client(&http).torrents_named(&hashes).await.unwrap();
+        assert_eq!(
+            named.iter().map(|t| &t.hash).collect::<Vec<_>>(),
+            [&hashes[0], last]
+        );
+        let sent = http.requests();
+        assert_eq!(sent.len(), 2);
+        assert!(sent.iter().all(|r| r.url.len() < 4096));
+        assert!(sent[1].url.ends_with(&format!("hashes={last}")));
+
+        assert!(client(&http).torrents_named(&[]).await.unwrap().is_empty());
+        assert_eq!(http.requests().len(), 2);
     }
 
     #[tokio::test]

@@ -2351,6 +2351,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam nie mógł odczytać subskrypcji. Spróbuj za chwilę.
 downloads-removing-to-go = Usuwanie, zostało { $count }
+downloads-client-switched = Zmieniono klienta torrentów.
+downloads-client-switched-no-subscription = Nie zasubskrybowano: zmieniono klienta torrentów.
 downloads-removals-stopped = Nie usunięto też kolejnych: { $count }.
 downloads-unsubscribe-all = Anuluj wszystkie ({ $count })
 downloads-unsubscribe = Anuluj subskrypcję

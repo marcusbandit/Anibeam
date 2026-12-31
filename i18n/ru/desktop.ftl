@@ -2304,6 +2304,8 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam не смог прочитать подписки. Попробуйте ещё раз через минуту.
 downloads-removing-to-go = Удаление, осталось { $count }
+downloads-client-switched = Торрент-клиент сменился.
+downloads-client-switched-no-subscription = Подписка не оформлена: торрент-клиент сменился.
 downloads-removals-stopped = Ещё не удалено: { $count }.
 downloads-unsubscribe-all = Отписаться от всех { $count }
 downloads-unsubscribe = Отписаться

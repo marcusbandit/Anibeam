@@ -744,7 +744,8 @@ Item {
         return n.replace(/\s+/g, " ").replace(/[\s-]+$/, "").trim()
     }
     function showFromTorrent(t) {
-        var folder = Fmt.baseName(t.save_path || "")
+        // A folder that several shows share says nothing of this one
+        var folder = page.sharedFolders[page.folderOf(t.save_path)] ? "" : Fmt.baseName(t.save_path || "")
         var title = page.showName(t.name)
         if (folder !== "" && keyOf(folder) !== "" && keyOf(t.name).indexOf(keyOf(folder)) >= 0) title = folder
         if (title === "") title = folder !== "" ? folder : String(t.name || "")
@@ -1022,7 +1023,8 @@ Item {
     }
     // What is being removed, by key: "r:" a rule name, "g:" a group key, "t:" a hash
     property var removing: ({})
-    // Removals waiting their turn ({ target, choice }), and the one running
+    // Removals waiting their turn ({ target, choice, keys, client }), and the one running.
+    // `client` is the torrent client the question was about
     property var queue: []
     property var running: null
     property real runningJob: -1
@@ -1553,9 +1555,9 @@ Item {
         ;["nofeed", "complete", "incomplete", "missing"].forEach(function(k) { by[k].items.sort(function(a, b) { return page.titleOf(a).localeCompare(page.titleOf(b)) }) })
         return defs.filter(function(d) { return d.items.length > 0 })
     }
-    // What the rule's page lists and Unsubscribe offers. Until the torrents are read, the core's
-    // count of what is in the rule's folder
-    function ruleCount(r) { return !page.torrents.length ? r.torrent_count || 0 : page.torrentsForRule(r).length }
+    // What Unsubscribe offers. Until the torrents are read, the core's count of what is in the
+    // rule's folder
+    function ruleCount(r) { return !page.torrents.length ? r.torrent_count || 0 : page.hashCount(page.targetsForRule(r)) }
     // What a rule's card and row say
     function ruleLedger(r) {
         var s = r.show
@@ -1807,7 +1809,7 @@ Item {
     function ruleFacts(r) {
         var f = [r.name, page.endpointFor(r.feed_url) || frame.feedHost(r.feed_url)]
         if (r.query) f.push(r.query)
-        f.push(words.t("downloads-torrents", { count: page.ruleCount(r) }))
+        f.push(words.t("downloads-torrents", { count: r.torrent_count || 0 }))
         if (r.followable === false) f.push(words.t("downloads-sub-nofeed"))
         else if (r.rule_enabled === false) f.push(words.t("status-paused"))
         return f.join(", ")
@@ -2021,10 +2023,10 @@ Item {
         page.removing = o
     }
     function enqueue(targets, choice) {
-        var q = page.queue.slice()
+        var q = page.queue.slice(), client = frame.downloadSends.clientOf(page.status)
         for (var i = 0; i < targets.length; i++) {
             var t = targets[i], keys = (t.rkey ? [t.rkey] : []).concat(choice.torrents || choice.files ? t.tkeys : [])
-            q.push({ target: t, choice: choice, keys: keys })
+            q.push({ target: t, choice: choice, keys: keys, client: client })
             page.mark(keys, true)
         }
         page.queue = q
@@ -2032,6 +2034,10 @@ Item {
     }
     function startNext() {
         if (page.running !== null || !page.queue.length) return
+        if (frame.downloadSends.switched(page.queue[0].client)) {
+            page.stopRemovals({ code: "stopped", message: "", plain: words.t("downloads-client-switched"), next: "", fix: "" })
+            return
+        }
         var q = page.queue.slice(), next = q.shift()
         page.queue = q
         var t = next.target, c = next.choice
@@ -2063,7 +2069,8 @@ Item {
         var done = page.running
         page.running = null
         page.runningJob = -1
-        if (done && !ok) page.mark(done.keys, false)
+        // A show that got another torrent meanwhile is there still, and its page with it
+        if (done) page.mark(ok ? done.keys.filter(function(k) { return k.indexOf("g:") === 0 }) : done.keys, false)
         if (done && ok && page.detail !== null && ((done.target.rule !== "" && page.detail.rule === done.target.rule) || done.keys.indexOf("g:" + page.detail.key) >= 0)) page.closeDetail()
         page.startNext()
     }
