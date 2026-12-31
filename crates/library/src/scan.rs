@@ -360,7 +360,9 @@ fn repoint_moved_shows(
 /// Writes one source's walk into the tables. `only_under` limits the work to
 /// series whose path equals or lies under one of the given paths: a series
 /// inside that scope the walk did not produce is marked missing exactly as
-/// a full scan would mark it, and only series outside it are left alone.
+/// a full scan would mark it, and only series outside it are left alone. A
+/// renamed series is the exception: it moves when either of its two paths is
+/// in the scope.
 /// The containment is tested both ways: a file path deep inside a series
 /// folder still reaches the series row, and a series-level path still
 /// reaches a loose film by its file path.
@@ -395,7 +397,7 @@ pub fn reconcile_source(
             existing.insert(key, value);
         }
     }
-    let renamed = renames::follow(tx, scanned, &in_scope, &mut existing)?;
+    let renamed = renames::follow(tx, source_id, scanned, &in_scope, &mut existing)?;
     // A series renamed out of the scope is written like one in it.
     let followed = |s: &ScannedSeries| {
         !renamed.moved.is_empty()

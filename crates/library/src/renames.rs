@@ -5,12 +5,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::path::Path;
 
 use rusqlite::{Transaction, params};
 
 use crate::scan::{Existing, is_blank};
-use crate::walk::ScannedSeries;
+use crate::walk::{ScannedSeries, is_ignored_name};
 use anibeam_contract::CoreError;
 
 /// A file's size and modified time.
@@ -36,10 +37,12 @@ pub(crate) struct Renamed {
 /// Moves each row that went to the walked series that has its files, with
 /// its file rows, quick fixes and file origins. Only when that is certain:
 /// one row and one series for the same files, none of the files still where
-/// it was, and no doubt which file is which. `scanned` is the whole source's
-/// walk, so a scan of the new path alone finds the row at the old one.
+/// it was or on a drive that may be off, and no doubt which file is which.
+/// `scanned` is the whole source's walk, so a scan of the new path alone finds
+/// the row at the old one.
 pub(crate) fn follow(
     tx: &Transaction,
+    source: u64,
     scanned: &[ScannedSeries],
     in_scope: &dyn Fn(&str) -> bool,
     existing: &mut HashMap<(String, String), Existing>,
@@ -78,6 +81,11 @@ pub(crate) fn follow(
     if gone.is_empty() {
         return Ok(out);
     }
+    let root: String = tx.query_row(
+        "SELECT path FROM sources WHERE id = ?1",
+        params![source as i64],
+        |r| r.get(0),
+    )?;
     let mut came: HashMap<Print, Vec<&ScannedSeries>> = HashMap::new();
     for s in scanned {
         let Some(stamps) = print(s.files.iter().map(|f| (f.size, f.mtime))) else {
@@ -98,7 +106,7 @@ pub(crate) fn follow(
         let Some(pairs) = pair(row, s) else {
             continue;
         };
-        if !pairs.iter().all(|(from, to)| left(from, to)) || on_record(tx, s)? {
+        if on_record(tx, s)? || !left(&root, &row.path, &pairs) {
             continue;
         }
         let key = (print.0.clone(), s.path.clone());
@@ -200,13 +208,46 @@ fn pair(row: &Gone, s: &ScannedSeries) -> Option<Vec<(String, String)>> {
     Some(pairs)
 }
 
-/// Whether nothing is at a file's old path any more. The walk passes over a
-/// folder it may not read, and a copy of it elsewhere is no rename. A name
-/// that only changed case is still found on a Mac and on Windows.
-fn left(from: &str, to: &str) -> bool {
-    from.to_lowercase() == to.to_lowercase()
-        || fs::symlink_metadata(from)
-            .is_err_and(|e| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+/// Whether the files of a row at `path` have left it. Where that is a link that
+/// leads nowhere, or the folder that is left of it is empty, they may be on a
+/// drive that is off, and nobody can tell.
+fn left(root: &str, path: &str, files: &[(String, String)]) -> bool {
+    let mut above = Path::new(path)
+        .ancestors()
+        .take_while(|p| p.starts_with(root) && *p != Path::new(root));
+    let there = loop {
+        let Some(at) = above.next() else {
+            return true;
+        };
+        match fs::symlink_metadata(at) {
+            Ok(_) => break at,
+            Err(e) if is_gone(&e) => {}
+            Err(_) => return false,
+        }
+    };
+    let Ok(meta) = fs::metadata(there) else {
+        return false;
+    };
+    if meta.is_dir() {
+        let Ok(entries) = fs::read_dir(there) else {
+            return false;
+        };
+        let kept = |e: fs::DirEntry| !is_ignored_name(&e.file_name().to_string_lossy());
+        if !entries.flatten().any(kept) {
+            return false;
+        }
+    }
+    // With the folder itself gone there is nothing in it to ask for. A name that
+    // only changed case is still found on a Mac and on Windows.
+    there != Path::new(path)
+        || files.iter().all(|(from, to)| {
+            from.to_lowercase() == to.to_lowercase()
+                || fs::symlink_metadata(from).is_err_and(|e| is_gone(&e))
+        })
+}
+
+fn is_gone(e: &io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 /// Whether another series holds one of the files a walked series has now.
@@ -442,17 +483,89 @@ mod tests {
     /// The walk passes over a folder it may not read. Its files elsewhere are a copy.
     #[test]
     fn a_folder_that_is_still_there_was_not_renamed() {
-        let dir = tempfile::tempdir().unwrap();
-        let old = dir.path().join("Rain [BD]");
-        fs::create_dir(&old).unwrap();
-        fs::write(old.join("Rain - 01.mkv"), b"x").unwrap();
-        let old = old.to_string_lossy().into_owned();
+        let (_dir, store, lib) = on_disk("Rain");
+        let (old, copy) = (lib.join("Rain"), lib.join("Copy"));
         let one = [("Rain - 01.mkv", 10)];
-        let (_dir, store) = store();
-        scan(&store, vec![walked(&old, &one)], None);
-        let r = scan(&store, vec![walked("/lib/Rain", &one)], None);
+        scan(&store, vec![walked(&old.to_string_lossy(), &one)], None);
+        let r = scan(&store, vec![walked(&copy.to_string_lossy(), &one)], None);
         assert_eq!((r.added.len(), r.changed.len()), (1, 0));
         store.close();
+    }
+
+    /// A library folder with one show in it, scanned as it is on disk.
+    fn on_disk(show: &str) -> (tempfile::TempDir, Arc<Store>, std::path::PathBuf) {
+        let (dir, store) = store();
+        let lib = dir.path().join("lib");
+        fs::create_dir_all(lib.join(show)).unwrap();
+        for (name, size) in [("Rain - 01.mkv", 10), ("Rain - 02.mkv", 20)] {
+            fs::write(lib.join(show).join(name), vec![0; size]).unwrap();
+        }
+        let root = lib.to_string_lossy().into_owned();
+        store
+            .tx(move |tx| Ok(tx.execute("UPDATE sources SET path = ?1", [root])?))
+            .unwrap();
+        (dir, store, lib)
+    }
+
+    fn walk(store: &Store, lib: &Path) -> Reconciled {
+        scan(store, crate::walk::scan_source(lib).unwrap(), None)
+    }
+
+    #[test]
+    fn a_show_in_a_recycle_bin_is_deleted_not_renamed() {
+        for bin in ["#recycle", "@Recycle", "$RECYCLE.BIN"] {
+            let (_dir, store, lib) = on_disk("Rain");
+            assert_eq!(walk(&store, &lib).added, [1]);
+            fs::create_dir(lib.join(bin)).unwrap();
+            fs::rename(lib.join("Rain"), lib.join(bin).join("Rain")).unwrap();
+            let r = walk(&store, &lib);
+            assert_eq!((r.forgotten, r.added.len()), (vec![1], 0), "{bin}");
+            store.close();
+        }
+    }
+
+    /// A drive that is off leaves an empty mount point or a dead link. A show copied
+    /// off it stays on the drive, and the copy is another one.
+    #[test]
+    #[cfg(unix)]
+    fn a_show_on_a_drive_that_may_be_off_keeps_its_row_from_a_copy() {
+        for linked in [false, true] {
+            let (dir, store, lib) = on_disk("drive/Rain");
+            let (at, drive) = (lib.join("drive"), dir.path().join("drive"));
+            if linked {
+                fs::rename(&at, &drive).unwrap();
+                std::os::unix::fs::symlink(&drive, &at).unwrap();
+            }
+            assert_eq!(walk(&store, &lib).added, [1]);
+            fs::rename(at.join("Rain"), lib.join("Copy")).unwrap();
+            if linked {
+                fs::remove_dir(&drive).unwrap();
+            }
+            let r = walk(&store, &lib);
+            assert_eq!((r.added.len(), r.changed.len()), (1, 0), "{linked} {r:?}");
+            store.close();
+        }
+    }
+
+    /// Moved to another folder, with something left beside it or in its own.
+    #[test]
+    fn a_show_moved_out_of_a_folder_that_holds_more_is_followed() {
+        for left in ["Shows/notes.txt", "Shows/Rain/cover.jpg"] {
+            let (_dir, store, lib) = on_disk("Shows/Rain");
+            fs::write(lib.join(left), b"x").unwrap();
+            assert_eq!(walk(&store, &lib).added, [1]);
+            fs::create_dir(lib.join("Rain")).unwrap();
+            for name in ["Rain - 01.mkv", "Rain - 02.mkv"] {
+                let old = lib.join("Shows/Rain").join(name);
+                fs::rename(old, lib.join("Rain").join(name)).unwrap();
+            }
+            if left.starts_with("Shows/notes") {
+                fs::remove_dir(lib.join("Shows/Rain")).unwrap();
+            }
+            let r = walk(&store, &lib);
+            assert_eq!((r.changed, r.added.len()), (vec![1], 0), "{left}");
+            store.close();
+        }
     }
 
     #[test]
