@@ -469,8 +469,9 @@ async fn trusted(
                 };
             }
             // By the tailnet the asker was just judged by: an episode is taken only
-            // from a device known to be the owner's (#1779), and never through the
-            // home network's listener, whatever address it shows there.
+            // from a device known to be the owner's (#1779), and the history given only
+            // to one (#561), and never through the home network's listener, whatever
+            // address it shows there.
             let receives = if home_listener {
                 trust::Receives::Outside
             } else {
@@ -497,7 +498,8 @@ async fn trusted(
     next.run(request).await
 }
 
-/// Whether an episode is taken from the asking device (#1779), set by [`trusted`].
+/// Whether the asking device is known to be the owner's, so an episode is taken from it
+/// (#1779) and the history given to it (#561). Set by [`trusted`].
 #[derive(Clone, Copy, Debug)]
 pub struct Receives(pub trust::Receives);
 
@@ -1020,10 +1022,10 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
     files.next().is_none().then_some(file)
 }
 
-/// What this host serves past the snapshot: the list of other Anibeams and
-/// this one's history always, since neither is streaming; downloads to the
-/// owner's devices, the only ones that may send them, and episodes sent here to
-/// those the tailnet says are the owner's ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
+/// What this host serves past the snapshot: the list of other Anibeams always, since it
+/// is not streaming; downloads to the owner's devices, the only ones that may send them;
+/// episodes sent here, and this one's history, to those the tailnet says are the owner's
+/// ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
 /// Downloads and trackers are left out off the tailnet (`away`), where the call
@@ -1032,7 +1034,6 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
-        wire::FEATURE_HISTORY.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
         wire::FEATURE_ONCE.to_string(),
     ];
@@ -1050,6 +1051,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     }
     if receives {
         out.push(wire::FEATURE_RECEIVE.to_string());
+        out.push(wire::FEATURE_HISTORY.to_string());
     }
     if keyed {
         out.push(wire::FEATURE_PROOF.to_string());
@@ -1365,13 +1367,21 @@ pub fn content_type(path: &FsPath, bytes: &[u8]) -> &'static str {
     }
 }
 
-/// This computer's series and history, for another Anibeam to merge
-/// (`history`). The asker is pulled from in turn, so two computers that
+/// What a device not known to be the owner's is told when it asks for the history.
+const HISTORY_OWNER_ONLY: &str =
+    "Only the devices of the person this computer belongs to can read its watch history.";
+
+/// This computer's series and history, for another Anibeam of the owner's to
+/// merge (`history`). The asker is pulled from in turn, so two computers that
 /// see each other both end up with everything.
 async fn history_document(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
+    receives: Option<axum::Extension<Receives>>,
 ) -> Response {
+    if receives.is_none_or(|r| r.0.0 != trust::Receives::Yes) {
+        return error(StatusCode::FORBIDDEN, HISTORY_OWNER_ONLY);
+    }
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
