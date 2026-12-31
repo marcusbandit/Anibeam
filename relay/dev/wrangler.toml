@@ -48,11 +48,17 @@ name = "POSTER_LIMIT"
 namespace_id = "8472"
 simple = { limit = 5, period = 60 }
 
-# Sends that reach an object from everybody together, usage logs and posters apart.
+# Sends that reach an object, usage logs and posters apart: from everybody together, and
+# from one address, which stays below that.
 [[ratelimits]]
 name = "ALL_LIMIT"
 namespace_id = "8473"
-simple = { limit = 20, period = 60 }
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "SENDER_LIMIT"
+namespace_id = "8474"
+simple = { limit = 2, period = 60 }
 
 # The owner's routes need the DEV_READ_TOKEN secret, set with
 # `wrangler secret put DEV_READ_TOKEN`; it is never in this file.

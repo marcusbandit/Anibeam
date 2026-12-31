@@ -588,7 +588,7 @@ async fn submit(req: &mut Request, env: &Env, origin: Option<&str>) -> Result<Re
         bytes: bytes.len() as i64,
         status: "new".to_string(),
     };
-    if !has_room(env, "posters").await {
+    if !has_room(env, "posters", req).await {
         return error(429, "rate");
     }
     let store = json!({ "poster": poster, "key": caller_key(req) }).to_string();
@@ -800,13 +800,6 @@ impl DurableObject for PosterObject {
                 }
                 let Store { poster: p, key } = req.json().await?;
                 let now = now_ms() as i64;
-                let senders = Senders::of(&self.state);
-                self.expire(now)?;
-                let key = senders.key(&key)?;
-                let window = vec![(now - WINDOW_MS).into()];
-                let recent = senders.count(&key, "at > ?", window)?;
-                let new = "item IN (SELECT id FROM posters WHERE status = 'new')";
-                let held = senders.count(&key, new, Vec::new())?;
                 let waiting = count(
                     &sql,
                     "SELECT COUNT(*) AS n FROM posters WHERE status = 'new'",
@@ -817,6 +810,17 @@ impl DurableObject for PosterObject {
                     "SELECT COUNT(*) AS n FROM posters WHERE at > ?",
                     vec![(now - DAY_MS).into()],
                 )?;
+                // Before anything is written: a submission nobody has room for costs no row
+                if let Some((status, why)) = no_room(0, 0, waiting, today) {
+                    return text(status, why);
+                }
+                let senders = Senders::of(&self.state);
+                self.expire(now)?;
+                let key = senders.key(&key)?;
+                let window = vec![(now - WINDOW_MS).into()];
+                let recent = senders.count(&key, "at > ?", window)?;
+                let new = "item IN (SELECT id FROM posters WHERE status = 'new')";
+                let held = senders.count(&key, new, Vec::new())?;
                 if let Some((status, why)) = no_room(recent, held, waiting, today) {
                     return text(status, why);
                 }

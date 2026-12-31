@@ -194,12 +194,12 @@ In `relay/dev/`:
    Paths with an id in them get a check in `known()`, as `posters::target` does. That is all it
    takes to put it behind the token. Never check the token in the module itself.
 3. Only if strangers must call it (as apps post `/usage`), widen `public()` for that one method
-   and path, give it a rate limiter in `wrangler.toml` (a new `namespace_id`; 8461 to 8467 are the
-   rooms Worker's, 8471 is usage, 8472 is posters, 8473 is everybody together, which `has_room`
-   counts), and check size and shape before touching storage. Answer `411` to a body with no
-   length before reading it (`declared_length`). A limiter's period is 10 or 60 seconds only;
-   count a longer window with `Senders` in `src/senders.rs`, which stores a hash that expires and
-   never the address.
+   and path, give it a rate limiter in `wrangler.toml` (a new `namespace_id`; 8461 to 8467 are
+   the rooms Worker's, 8471 is usage, 8472 is posters, 8473 and 8474 are what reaches an object
+   from everybody and from one address, which `has_room` counts), and check size and shape before
+   touching storage. Answer `411` to a body with no length before reading it (`declared_length`).
+   A limiter's period is 10 or 60 seconds only; count a longer window with `Senders` in
+   `src/senders.rs`, which stores a hash that expires and never the address.
 4. A new Durable Object class gets a binding and a new `[[migrations]]` tag in `wrangler.toml`.
    Never edit an old tag.
 5. Unit tests in the module for anything pure, a phase in `smoke.mjs`, and a subcommand in

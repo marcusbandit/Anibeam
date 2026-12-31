@@ -199,7 +199,7 @@ pub async fn receive(mut req: Request, env: &Env) -> Result<Response> {
         Ok(send) => send,
         Err((status, why)) => return text(status, why),
     };
-    if !has_room(env, "usage").await {
+    if !has_room(env, "usage", &req).await {
         return text(429, "too many sends, try again in a minute");
     }
     let row = json!({ "send_id": send_id, "usage": usage, "key": caller_key(&req) }).to_string();
@@ -295,6 +295,10 @@ impl DurableObject for UsageObject {
                 if known > 0 {
                     return text(200, "already stored");
                 }
+                // Before anything is written: a full store costs a send no row
+                if stored(&sql)? >= MAX_ROWS {
+                    return text(503, "the store is full");
+                }
                 let now = now_ms() as i64;
                 let senders = Senders::of(&self.state);
                 senders.expire("at <= ?", vec![(now - DAY_MS).into()])?;
@@ -303,9 +307,6 @@ impl DurableObject for UsageObject {
                     || senders.count_all()? >= DAY_ALL
                 {
                     return text(429, "too many sends, try again tomorrow");
-                }
-                if stored(&sql)? >= MAX_ROWS {
-                    return text(503, "the store is full");
                 }
                 sql.exec(
                     "INSERT INTO sends (at, send_id, body) VALUES (?, ?, ?)",

@@ -181,14 +181,32 @@ else
     echo "skip posters add: neither cwebp nor magick is installed"
 fi
 
-# The longer limits. Nine more sends for the address that sent one, and nineteen
-# more waiting posters, an hour old, for the address that sent one.
+# Every row the usage object keeps, as one hash. The secret behind the senders is
+# random, so making it again shows as well.
+rows() {
+    python3 - "$work/state" <<'PY'
+import hashlib, pathlib, sqlite3, sys
+for path in pathlib.Path(sys.argv[1]).rglob("*.sqlite"):
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'sends'").fetchone():
+        kept = [db.execute(f"SELECT rowid, * FROM {t} ORDER BY rowid").fetchall()
+                for t in ("sends", "senders", "sender_secret")]
+        print(hashlib.sha256(repr(kept).encode()).hexdigest())
+PY
+}
+
+# The longer limits. Nine more sends for the address that sent one, nineteen
+# copies of the largest log, and nineteen more waiting posters, an hour old, for
+# the address that sent one.
 node "$here/smoke.mjs" "$base" seed || fail=1
 stop
 storage sends '
 key = db.execute("SELECT key FROM senders ORDER BY at, rowid LIMIT 1 OFFSET ?",
-                 (db.execute("SELECT COUNT(*) FROM senders").fetchone()[0] - 21,)).fetchone()[0]
+                 (db.execute("SELECT COUNT(*) FROM senders").fetchone()[0] - 2,)).fetchone()[0]
 db.executemany("INSERT INTO senders (key, item, at) VALUES (?, ?, ?)", [(key, "", now)] * 9)
+db.executemany("INSERT INTO sends (at, send_id, body) "
+               "SELECT at, ?, body FROM sends ORDER BY length(body) DESC LIMIT 1",
+               [(f"{i + 1000000:032x}",) for i in range(19)])
 '
 storage posters '
 key, item = db.execute("SELECT key, item FROM senders JOIN posters ON id = item WHERE name = ?",
@@ -232,9 +250,13 @@ db.executemany("INSERT INTO sends (at, send_id, body) VALUES (?, ?, ?)",
                [(now, f"{i:032x}", "{}") for i in range(2000 - stored)])
 '
 start
+"$script" usage list >/dev/null 2>&1
+before="$(rows)"
 node "$here/smoke.mjs" "$base" full || fail=1
+check "a send the full store refuses writes no row" '[[ -n "$before" && "$(rows)" == "$before" ]]'
 check "usage list says the store is full" '[[ "$("$script" usage list 2>&1 >/dev/null)" == *"is full"* ]]'
 "$script" usage prune --before 2999-01-01 >/dev/null
+check "and a prune does" '[[ "$(rows)" != "$before" ]]'
 check "a prune makes room" '[[ -z "$("$script" usage list 2>&1)" ]]'
 
 if [[ "$fail" != 0 ]]; then

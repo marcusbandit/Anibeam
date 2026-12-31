@@ -136,13 +136,16 @@ async fn allowed(env: &Env, binding: &str, req: &Request) -> bool {
     counted(env, binding, caller_key(req)).await
 }
 
-/// Sends a minute from everybody together that reach an object, per Cloudflare location, set
-/// in `wrangler.toml`. Usage logs and posters count apart.
+/// Sends a minute that reach an object, per Cloudflare location, set in `wrangler.toml`: from
+/// everybody together, and fewer from one address. Usage logs and posters count apart.
 const ALL_LIMIT: &str = "ALL_LIMIT";
+const SENDER_LIMIT: &str = "SENDER_LIMIT";
 
-/// Counts one send that is about to reach the object of `endpoint`.
-async fn has_room(env: &Env, endpoint: &str) -> bool {
-    counted(env, ALL_LIMIT, endpoint.to_owned()).await
+/// Counts one send that is about to reach the object of `endpoint`. What its address may not
+/// send does not count for everybody.
+async fn has_room(env: &Env, endpoint: &str, req: &Request) -> bool {
+    counted(env, SENDER_LIMIT, format!("{endpoint} {}", caller_key(req))).await
+        && counted(env, ALL_LIMIT, endpoint.to_owned()).await
 }
 
 /// Counts one event of `key` against `binding`.

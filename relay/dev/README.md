@@ -8,7 +8,7 @@ never needs it.
 
 | Route | Who | Answer |
 |---|---|---|
-| `POST /usage` `{"send_id", "usage"}` | anyone | `201` stored, `200` that send id is already stored, `400` not a usage log, `411` no `Content-Length`, `413` over 256 KiB, `429` over 5 a minute or 10 a day per address, or 20 a minute or 300 a day from everybody, `503` the store is full |
+| `POST /usage` `{"send_id", "usage"}` | anyone | `201` stored, `200` that send id is already stored, `400` not a usage log, `411` no `Content-Length`, `413` over 256 KiB, `429` over 2 a minute or 10 a day per address, or 3 a minute or 300 a day from everybody (and 5 attempts a minute per address), `503` the store is full |
 | `GET /usage` `?since=<unix ms>&after=<id>` | owner | `200 {"sends": [{"id", "at", "send_id", "usage"}], "next", "stored", "max"}`, oldest first, 100 a page or about 2 MiB |
 | `DELETE /usage?before=<unix ms>` | owner | `200 {"deleted": n}`, `400` without `before` |
 | `POST /posters` multipart form | anyone | `201 {"id"}` stored, `400 {"error": code}`, `403 {"error": "origin"}`, `411 {"error": "length"}` no `Content-Length`, `413 {"error": "size"}`, `429 {"error": "rate"}`, `503 {"error": "unavailable"}` no bucket or `{"error": "full"}` |
@@ -81,8 +81,8 @@ before the body is read. Then `PosterObject` admits 3 stored submissions per
 address in 10 minutes (`429 rate`), and 20 that wait as `new` (`503 full`). The
 last two are counted in the object's storage by a hash, see above. The object also
 refuses new ones (`503 full`) while 500 are waiting in all, or once it stored 60
-in a day, and takes 20 a minute from everybody together (`429 rate`). None of
-these touch the owner's routes.
+in a day. It takes 2 a minute from one address and 3 from everybody together
+(`429 rate`). None of these touch the owner's routes.
 
 Review them with `scripts/dev-endpoint posters`, see
 [docs/agents/dev-endpoint.md](../../docs/agents/dev-endpoint.md).

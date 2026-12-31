@@ -167,13 +167,14 @@ let ipN = 0;
 const freshIp = () => `198.51.100.${++ipN}`;
 
 async function routes() {
-  // Sends: five a minute per address, so the order here keeps two good ones in.
+  // Sends: two a minute from one address and three from everybody reach the store
+  await nextMinute();
   const first = hexId();
   const second = hexId();
   check((await send({ send_id: first, usage: usageLog(2) })) === 201, "a usage log send is stored");
   check((await send({ send_id: first, usage: usageLog(2) })) === 200, "the same send id twice is one send");
   await wait(20);
-  check((await send({ send_id: second, usage: usageLog(4) })) === 201, "a second send is stored");
+  check((await send({ send_id: second, usage: usageLog(4) }, network(2))) === 201, "a send from another address is stored");
   check((await send("not json")) === 400, "a body that is not JSON is refused");
   {
     const stream = new Response(JSON.stringify({ send_id: hexId(), usage: usageLog(1) })).body;
@@ -223,7 +224,7 @@ async function routes() {
 
   const statuses = [];
   for (let i = 0; i < 6; i++) statuses.push(await send({ send_id: hexId(), usage: usageLog(1) }));
-  check(statuses.every((s) => s === 429), `sends past 5 a minute get 429 (${statuses.join(" ")})`);
+  check(statuses.every((s) => s === 429), `more sends in the same minute get 429 (${statuses.join(" ")})`);
 
   // Poster submissions
 
@@ -303,6 +304,7 @@ async function routes() {
   await wait(5);
   const jpegSent = await submit("203.0.113.7", poster(jpeg(1000, 1500), { ...good, name: "Rin Placeholder" }, { type: "image/jpeg", file: "c.jpg" }));
   check(noConsent.status === 400 && noConsent.json?.error === "consent", "a post with no Origin still gets every check");
+  await nextMinute();
   const webpSent = await submit("203.0.113.7", poster(webp(2000, 3000), { ...good, name: "Sam Sample" }, { type: "image/webp", file: "b.webp" }), { origin: null });
   check(jpegSent.status === 201 && webpSent.status === 201 && webpSent.cors === null, `WebP and JPEG posters are stored too (${jpegSent.status} ${webpSent.status})`);
   const tooMany = await submit("203.0.113.7", poster(png(640, 960)));
@@ -364,6 +366,7 @@ async function routes() {
   // A note typed with line breaks, as a browser sends it (CRLF), and a JPEG stored landscape
   // that its Exif orientation turns portrait. Removed again, so smoke.sh sees the three above.
   {
+    await nextMinute();
     const typed = `${"n".repeat(48)}\n`.repeat(10) + "n".repeat(5);
     const sentNote = typed.replaceAll("\n", "\r\n");
     const r = await submit("203.0.113.9", poster(jpegTurned(1500, 1000, 6), { ...good, name: "Kai Lines", note: sentNote }, { type: "image/jpeg", file: "turned.jpg" }));
@@ -399,40 +402,41 @@ const nextMinute = () => new Promise((r) => setTimeout(r, 60_500 - (Date.now() %
 async function seed() {
   await nextMinute();
   check((await send({ send_id: hexId(), usage: usageLog(1) }, network(10))) === 201, "a send to count from is stored");
-
   const usage = largestLog();
-  const size = JSON.stringify(usage).length;
-  const ids = [];
-  for (let i = 0; i < 20; i++) {
-    const send_id = hexId();
-    // Everybody together has 20 sends a minute
-    if (i === 10) await nextMinute();
-    if ((await send({ send_id, usage }, network(20 + (i % 5)))) === 201) ids.push(send_id);
+  check((await send({ send_id: hexId(), usage }, network(20))) === 201, `a log of ${JSON.stringify(usage).length} bytes is stored`);
+
+  check((await submit(network(30), smallPoster("Held Example"))).status === 201, "a poster to count from is stored");
+  const three = [];
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) await nextMinute();
+    three.push((await submit(network(31), smallPoster(`Window Example ${i}`))).status);
   }
-  check(ids.length === 20, `20 logs of ${size} bytes are stored (${ids.length})`);
+  check(three.every((s) => s === 201), `three posters from another address are stored (${three.join(" ")})`);
+}
+
+/** The largest log is stored twenty times by now, nineteen of them copied by smoke.sh. */
+async function pages() {
+  const size = JSON.stringify(largestLog()).length;
   const read = [];
   let after = 0;
   let largest = 0;
-  let pages = 0;
+  let count = 0;
   while (after !== null) {
     const page = await call("GET", `/usage?after=${after}`, { auth: token });
     if (page.status !== 200) break;
-    pages++;
+    count++;
     largest = Math.max(largest, page.text.length);
     read.push(...page.json.sends);
     after = page.json.next;
   }
-  const back = read.filter((s) => ids.includes(s.send_id) && JSON.stringify(s.usage).length === size);
+  const back = read.filter((s) => JSON.stringify(s.usage).length === size);
   check(back.length === 20 && read.length === 21, `and read back whole, once each (${back.length} of ${read.length})`);
-  check(pages > 1 && largest < 2.5 * 1024 * 1024, `over ${pages} pages of at most ${largest} bytes`);
-
-  check((await submit(network(30), smallPoster("Held Example"))).status === 201, "a poster to count from is stored");
-  const three = [];
-  for (let i = 0; i < 3; i++) three.push((await submit(network(31), smallPoster(`Window Example ${i}`))).status);
-  check(three.every((s) => s === 201), `three posters from another address are stored (${three.join(" ")})`);
+  check(count > 1 && largest < 2.5 * 1024 * 1024, `over ${count} pages of at most ${largest} bytes`);
 }
 
 async function counted() {
+  await pages();
+  await nextMinute();
   const day = await call("POST", "/usage", { body: { send_id: hexId(), usage: usageLog(1) }, ip: network(10) });
   check(day.status === 429 && day.text.includes("tomorrow"), `an 11th send in a day from one address is 429 (${day.status} ${day.text})`);
   check((await send({ send_id: hexId(), usage: usageLog(1) }, network(11))) === 201, "another address may still send");
@@ -446,6 +450,7 @@ async function counted() {
   const waiting = await call("GET", "/posters?status=new", { auth: token });
   const one = waiting.json.posters.find((p) => p.name === "Held Example");
   await call("PATCH", `/posters/${one.id}`, { auth: token, body: { status: "rejected" } });
+  await nextMinute();
   const again = await submit(network(30), smallPoster("Held Example"));
   check(again.status === 201, `rejecting one makes room for that address (${again.status})`);
 }
@@ -459,9 +464,15 @@ async function everybody() {
   // Addresses of their own, so only the count of everybody can refuse
   await nextMinute();
   const statuses = [];
-  for (let i = 0; i < 25; i++) statuses.push((await call("POST", "/usage", { body: { send_id: hexId(), usage: usageLog(1) }, ip: network(100 + i) })).text);
-  const soon = statuses.filter((s) => s.includes("minute")).length;
-  check(soon === 5, `of 25 sends in a minute from 25 addresses, 20 reach the store (${25 - soon})`);
+  const from = async (n) => (await call("POST", "/usage", { body: { send_id: hexId(), usage: usageLog(1) }, ip: network(n) })).text;
+  for (let i = 0; i < 6; i++) statuses.push(await from(100 + i));
+  const soon = (all) => all.filter((s) => s.includes("minute")).length;
+  check(soon(statuses) === 3, `of 6 sends in a minute from 6 addresses, 3 reach the store (${6 - soon(statuses)})`);
+  await nextMinute();
+  const one = [];
+  for (let i = 0; i < 4; i++) one.push(await from(110));
+  const other = await from(111);
+  check(soon(one) === 2 && soon([other]) === 0, `one address reaches it ${4 - soon(one)} times, and leaves a place for another (${other})`);
   const read = await call("GET", "/usage", { auth: token });
   const list = await call("GET", "/posters", { auth: token });
   check(read.status === 200 && list.status === 200, `the owner still reads both (${read.status} ${list.status})`);
@@ -471,8 +482,10 @@ async function full() {
   await nextMinute();
   const before = await call("GET", "/usage", { auth: token });
   check(before.json.stored === before.json.max, `the store holds ${before.json.stored} of ${before.json.max}`);
-  const refused = await call("POST", "/usage", { body: { send_id: hexId(), usage: usageLog(1) }, ip: network(12) });
-  check(refused.status === 503, `a send to a full store is refused (${refused.status} ${refused.text})`);
+  for (const n of [12, 13]) {
+    const refused = await call("POST", "/usage", { body: { send_id: hexId(), usage: usageLog(1) }, ip: network(n) });
+    check(refused.status === 503, `a send to a full store is refused (${refused.status} ${refused.text})`);
+  }
   const after = await call("GET", "/usage", { auth: token });
   check(after.json.stored === before.json.stored && after.json.sends[0].id === before.json.sends[0].id, "and the oldest send is still there");
 }
