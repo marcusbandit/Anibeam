@@ -152,8 +152,8 @@ pub fn set_picks(conn: &Connection, picks: Vec<Pick>) -> Result<(), CoreError> {
 }
 
 /// A download goes to the picked `folder`: the pick as it is now, for `take_picks`, when its
-/// mount was not known or a drive was mounted there since. Looked up with the store let go: a mount that hangs would
-/// hold it.
+/// mount was not known or a drive was mounted there since. Looked up with the store let go: a
+/// mount that hangs would hold it.
 pub fn pick_used(store: &Store, folder: &str) -> Result<Option<Pick>, CoreError> {
     let folder = normalise(folder);
     let kept = store.read(picks)?.into_iter().rfind(|p| p.folder == folder);

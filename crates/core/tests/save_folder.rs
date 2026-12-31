@@ -784,34 +784,109 @@ fn a_library_started_again_on_this_disk_is_taken_by_a_scan_asked_for() {
     assert_eq!(download(&r, None), format!("{path}/Show"));
 }
 
+/// Adds a held episode of `roll`, the way a pass over the rolling downloads does.
+fn add_held(r: &Rig, roll: &mut rolling::Roll) -> Result<String, CoreError> {
+    r.http.push_for("app/version", 200, "v5.0.0");
+    r.http.push_for("torrents/add", 200, "Ok.");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let qbt = qbt_client(r.core.downloads()).await.unwrap();
+        let held = [episode(9)];
+        let mut added = RollClient::add(&*qbt, r.core.downloads(), &held, roll).await;
+        added.remove(0)
+    })
+}
+
+fn roll_in(home: &str) -> rolling::Roll {
+    serde_json::from_value(json!({
+        "id": 1, "created_at": 0, "title": "Show", "ahead": 3, "delete_watched": true,
+        "home": home, "parts": [],
+    }))
+    .unwrap()
+}
+
 /// The held episodes of a rolling download, once the drive it began on is given up.
 #[test]
 fn held_episodes_follow_a_new_pick_and_wait_for_the_same_one() {
     let r = managed();
     let usb = folder(&r, "usb");
     let new = folder(&r, "New");
-    let roll: rolling::Roll = serde_json::from_value(json!({
-        "id": 1, "created_at": 0, "title": "Show", "ahead": 3, "delete_watched": false,
-        "home": folder(&r, "usb/Show"), "parts": [],
-    }))
-    .unwrap();
-    let add = || {
+    let mut roll = roll_in(&folder(&r, "usb/The Show"));
+    let out = Err(CoreError::Unavailable { path: usb.clone() });
+    pick(&r, Some(&usb));
+    picked_on(&r, &[(&usb, Some(&usb))]);
+    assert_eq!(add_held(&r, &mut roll), out);
+
+    // The library is on that drive too, and still waits for it
+    pick(&r, Some(&new));
+    drive_gone_from(&r, &format!("{usb}/Anime"), &usb);
+    assert_eq!(add_held(&r, &mut roll), out);
+    r.core
+        .store()
+        .write(|c| kv::set(c, kv::LIBRARY_DRIVES, &json!({})))
+        .unwrap();
+
+    // Under the name the show has, not the release's
+    let there = folder(&r, "New/The Show");
+    add_held(&r, &mut roll).unwrap();
+    assert_eq!(add_field(&r.http, "savepath"), there);
+    // The rest stays with it once the old drive is back
+    picked_on(&r, &[(&usb, Some("/")), (&new, Some("/"))]);
+    add_held(&r, &mut roll).unwrap();
+    assert_eq!(add_field(&r.http, "savepath"), there);
+}
+
+/// With the drive out its file would stay, and be back with the drive.
+#[test]
+fn a_watched_episode_is_deleted_once_its_drive_is_back() {
+    let r = managed();
+    let usb = folder(&r, "usb");
+    let show = folder(&r, "usb/Show");
+    let hash = |n: u32| format!("{n:040x}");
+    let parts: Vec<_> = (1..=3)
+        .map(|n| {
+            json!({
+                "release": episode(n), "hash": hash(n), "added": true, "single": true,
+                "units": [{"file": null, "name": "x", "watched": n < 3}],
+                "counted": true, "seen": true,
+            })
+        })
+        .collect();
+    let mut roll = roll_in(&show);
+    roll.keep_watched = 0;
+    roll.parts = serde_json::from_value(json!(parts)).unwrap();
+    r.core
+        .store()
+        .write(move |c| kv::set(c, rolling::ROLLS, &[roll]))
+        .unwrap();
+    let listed: Vec<_> = (1..=3)
+        .map(|n| {
+            json!({
+                "hash": hash(n), "name": "x", "state": "uploading", "progress": 1.0,
+                "save_path": show, "content_path": format!("{show}/{n}.mkv"),
+            })
+        })
+        .collect();
+    let deletes_in_a_pass = || {
         r.http.push_for("app/version", 200, "v5.0.0");
-        r.http.push_for("torrents/add", 200, "Ok.");
+        r.http
+            .push_for("torrents/info", 200, json!(listed).to_string());
+        r.http.push_for("torrents/delete", 200, "");
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let qbt = qbt_client(r.core.downloads()).await.unwrap();
-            let held = [episode(9)];
-            let mut added = RollClient::add(&*qbt, r.core.downloads(), &held, &roll).await;
-            added.remove(0)
-        })
+            let torrents = qbt.torrents().await.unwrap();
+            rolling::tick(r.core.downloads(), &*qbt, &torrents).await;
+        });
+        let asked = r.http.requests();
+        let deletes = asked.iter().filter(|q| q.url.contains("torrents/delete"));
+        let gone = rolling::load(r.core.services()).unwrap()[0].parts[0].gone;
+        (deletes.count(), gone)
     };
-    pick(&r, Some(&usb));
     picked_on(&r, &[(&usb, Some(&usb))]);
-    assert_eq!(add(), Err(CoreError::Unavailable { path: usb.clone() }));
-    pick(&r, Some(&new));
-    add().unwrap();
-    assert_eq!(add_field(&r.http, "savepath"), format!("{new}/Show"));
+    assert_eq!(deletes_in_a_pass(), (0, false));
+    picked_on(&r, &[(&usb, Some("/"))]);
+    assert_eq!(deletes_in_a_pass(), (1, true));
 }
 
 #[test]
@@ -824,6 +899,8 @@ fn a_scan_asked_for_and_cancelled_says_nothing_of_a_later_one() {
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let (busy, held) = std::sync::mpsc::channel();
     std::thread::scope(|s| {
+        // Dropped with a check that fails here, or the scope waits for the store forever
+        let go = go;
         let store = r.core.store();
         s.spawn(move || {
             store

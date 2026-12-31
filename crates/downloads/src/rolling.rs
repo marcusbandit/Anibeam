@@ -108,12 +108,13 @@ pub trait RollClient: Sync {
     fn files_here(&self, services: &Services) -> bool;
     /// Adds held singles the window reached, one answer per release, in
     /// order: the hash it went in under (empty when not known), or why it did
-    /// not go in. One that fails leaves the others to go in on their own.
+    /// not go in. One that fails leaves the others to go in on their own. When they could not
+    /// go to the roll's home, the folder they went to is its home from then on.
     fn add(
         &self,
         downloads: &Arc<Downloads>,
         items: &[Release],
-        roll: &Roll,
+        roll: &mut Roll,
     ) -> impl Future<Output = Vec<Result<String, CoreError>>> + Send;
 }
 
@@ -158,16 +159,18 @@ impl RollClient for QbtClient {
         &self,
         downloads: &Arc<Downloads>,
         items: &[Release],
-        roll: &Roll,
+        roll: &mut Roll,
     ) -> Vec<Result<String, CoreError>> {
         let backend = match super::backend::DownloadsBackend::open(downloads).await {
             Ok(b) => b,
             Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
         };
-        // The folder the whole lot is named for, also when they go in one by one
-        let name = roll
-            .name
-            .clone()
+        // The folder the whole lot is named for, also when they go in one by one: the one the
+        // show already has, if it has to go on somewhere else
+        let has = roll.home.as_deref().and_then(|h| Path::new(h).file_name());
+        let name = has
+            .and_then(|n| super::paths::validate_name(n.to_str()?).ok())
+            .or_else(|| roll.name.clone())
             .filter(|n| !n.trim().is_empty())
             .or_else(|| {
                 items
@@ -183,15 +186,24 @@ impl RollClient for QbtClient {
                 Some(home) if super::paths::given_up(services, home)? => None,
                 home => home,
             };
-            Ok((home, super::reachable(services, home)?))
+            Ok((super::reachable(services, home)?).map(str::to_string))
         };
-        let (home, save_path) = match find() {
+        let home = match find() {
             Ok(found) => found,
             Err::<_, CoreError>(e) => return items.iter().map(|_| Err(e.clone())).collect(),
         };
-        let e = match backend.download(items, name, save_path).await {
+        let home = home.as_deref();
+        // Kept, or the show goes on in the old folder once its drive is back
+        let here = RollClient::files_here(self, services);
+        let mut went_to = |added: &AddedTorrents| {
+            if home.is_none() && here {
+                roll.home = Some(added.save_path.clone());
+            }
+        };
+        let e = match backend.download(items, name, home).await {
             Ok(added) => {
                 super::move_home(downloads, items, &added, home);
+                went_to(&added);
                 let hash = |i: usize| {
                     if added.hashes.len() == items.len() {
                         added.hashes[i].clone()
@@ -213,8 +225,9 @@ impl RollClient for QbtClient {
                 continue;
             }
             let one = std::slice::from_ref(item);
-            let answer = backend.download(one, name, save_path).await.map(|added| {
+            let answer = backend.download(one, name, home).await.map(|added| {
                 super::move_home(downloads, one, &added, home);
+                went_to(&added);
                 added.hashes.into_iter().next().unwrap_or_default()
             });
             if let Err(e) = &answer
@@ -1261,6 +1274,15 @@ async fn step<C: RollClient>(
         else {
             continue;
         };
+        // With its drive out the file would stay, and be back with it
+        if here
+            && !matches!(
+                super::paths::drive_away(&downloads.services, &t.save_path),
+                Ok(None)
+            )
+        {
+            continue;
+        }
         if part.single {
             match client.delete(std::slice::from_ref(&t.hash), true).await {
                 Ok(()) => {
@@ -2012,7 +2034,7 @@ mod tests {
             &self,
             _: &Arc<Downloads>,
             items: &[Release],
-            _: &Roll,
+            _: &mut Roll,
         ) -> Vec<Result<String, CoreError>> {
             items
                 .iter()

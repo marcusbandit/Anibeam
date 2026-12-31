@@ -772,7 +772,7 @@ impl crate::rolling::RollClient for PhoneRolls<'_> {
         &self,
         _: &std::sync::Arc<Downloads>,
         items: &[Release],
-        roll: &crate::rolling::Roll,
+        roll: &mut crate::rolling::Roll,
     ) -> Vec<Result<String, CoreError>> {
         let folder = match name_for(roll.name.as_deref(), items, "Downloads") {
             Ok(f) => f,

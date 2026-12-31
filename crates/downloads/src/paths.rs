@@ -272,7 +272,8 @@ pub(crate) fn drive_away(services: &Services, folder: &str) -> Result<Option<Str
 }
 
 /// Whether `folder` waits only for the drive of a folder picked before, which is not the save
-/// folder any more. That drive may be gone for good, and nothing else would say so.
+/// folder any more. That drive may be gone for good, and nothing else would say so. One the
+/// library is on too comes back, or its library folder is removed.
 pub(crate) fn given_up(services: &Services, folder: &str) -> Result<bool, CoreError> {
     let (known, stored) = services.store.read(|c| {
         let stored: Chosen = kv::get_or_default(c, KEY)?;
@@ -284,7 +285,8 @@ pub(crate) fn given_up(services: &Services, folder: &str) -> Result<bool, CoreEr
         .map(|p| normalise(&expand_under(&p, dir.as_deref())));
     let waits = |p: &Pick| p.out() && now.as_ref() != Some(&p.folder);
     let library = known.source(folder);
-    Ok(!library.is_some_and(|s| gone(s, &known.drives)) && known.pick(folder).is_some_and(waits))
+    let library = library.is_some_and(|s| gone(s, &known.drives)) || known.drives.out(folder);
+    Ok(!library && known.pick(folder).is_some_and(waits))
 }
 
 /// What anirss's config says for a client that writes to this machine's disk: a folder that
