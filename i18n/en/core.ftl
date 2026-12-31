@@ -523,6 +523,8 @@ core-host-pair-first = Pair this device with that computer first.
 core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-no-owner = That computer does not know who it belongs to, so from this device you can only look through its library. Set "This computer belongs to" in Settings on that computer.
 core-host-owner-unread = That computer cannot read its Tailscale status right now, so it cannot tell whose device this is. Until it can, from this device you can only look through its library.
+core-host-unplaced = That computer cannot tell which device this is on the tailnet, so it does not answer.
+core-host-unknown-person = That computer cannot tell whose device this is on the tailnet, so it does not answer.
 core-host-through-proxy = That computer does not answer through a proxy. Connect directly to its Tailscale address.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.

@@ -500,6 +500,8 @@ core-host-pair-first = 先にこのデバイスとそのパソコンをペアリ
 core-host-ticket-refused = エピソードへのリンクが使えなくなりました。エピソードをもう一度開いてください。
 core-host-no-owner = そのパソコンは誰のものか分からないため、このデバイスからはライブラリを見ることしかできません。そのパソコンの設定で「このパソコンの持ち主」を選んでください。
 core-host-owner-unread = そのパソコンは今Tailscaleの状態を読み取れないため、このデバイスが誰のものか分かりません。読み取れるようになるまで、このデバイスからはライブラリを見ることしかできません。
+core-host-unplaced = そのパソコンは、このデバイスがtailnet上のどのデバイスか分からないため、応答しません。
+core-host-unknown-person = そのパソコンは、このデバイスがtailnet上で誰のものか分からないため、応答しません。
 core-host-through-proxy = そのパソコンはプロキシ経由では応答しません。Tailscaleアドレスに直接接続してください。
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.

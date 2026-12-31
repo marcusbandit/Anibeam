@@ -376,10 +376,9 @@ def owner(bed):
         ask = "(control.running || driver.item).findItem('owner-ask')"
         w.run([{"page": "home", "timeout": 20000}])
         # The folder just added is summed up in a sheet, which the question waits behind
-        summed = "(control.running || driver.item).findItem('scan-summary-later')"
-        w.until(f"!!{summed} && {summed}.visible", 60)
-        w.run([{"click": "scan-summary-later"}])
-        w.until(f"!{summed} || !{summed}.visible", 15)
+        w.until("!!(frame.item.scanSummaryPanel && frame.item.scanSummaryPanel.visible)", 90)
+        w.eval("(function(){ frame.item.scanSummaryPanel.close(); return true })()")
+        w.until("!frame.item.scanSummaryPanel.visible", 15)
         expect(not w.eval(f"!!{ask} && {ask}.visible"), "a computer with an owner asks whose it is")
 
         status["Self"].pop("UserID")

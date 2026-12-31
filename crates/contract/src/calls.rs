@@ -1521,8 +1521,8 @@ pub enum Reply {
         #[serde(default)]
         tagged: bool,
         /// The people the tailnet names who could own it, for the pick: every
-        /// Tailscale user with a device that is not tagged, or Tailscale's own user for
-        /// tagged devices where there is no other, and the one picked.
+        /// Tailscale user with another device, Tailscale's own for the tagged ones
+        /// included, and the one picked.
         #[serde(default)]
         users: Vec<TailnetPerson>,
     },

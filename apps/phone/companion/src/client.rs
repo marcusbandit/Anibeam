@@ -484,13 +484,17 @@ impl HostClient {
     /// this phone is by its address (#1830) is asked the same way: by its key it may.
     pub fn hello(&self) -> Result<Hello, HostError> {
         let want = pinned().get(&self.address.base_url()).cloned();
-        let mut hello = match (self.hello_unpinned(), &want) {
-            (Err(HostError::Bad(why)), Some(want)) if self.key.is_some() => {
-                // By the clock it last showed, or this phone's own.
-                let ahead = hosts().get(&self.address.base_url()).map_or(0, |h| h.1);
-                self.hello_ways(Some((want, ahead)))
-                    .map_err(|_| HostError::Bad(why))?
-            }
+        // The key and the clock it last showed here. Before that, the key it paired with,
+        // by this phone's own clock.
+        let shown = hosts().get(&self.address.base_url()).cloned();
+        let signer = match &want {
+            Some(want) => Some((want.clone(), shown.map_or(0, |(_, ahead)| ahead))),
+            None => shown,
+        };
+        let mut hello = match (self.hello_unpinned(), &signer) {
+            (Err(HostError::Bad(why)), Some((key, ahead))) if self.key.is_some() => self
+                .hello_ways(Some((key, *ahead)))
+                .map_err(|_| HostError::Bad(why))?,
             (answer, _) => answer?,
         };
         // Without a pin too: a pin belongs to the one address this phone paired at.
@@ -1156,7 +1160,15 @@ mod proof_tests {
         let proven = proof::check(&header, &host_key, "GET", api::HELLO, now).unwrap();
         assert_eq!(proven.key, phone.public());
 
-        // Refused again, it is the computer's own word. With no pin there is no key to sign to.
+        // At an address it did not pair at, it signs to the key that computer last showed there.
+        let (address, seen) = host_answering(vec![full.clone(), no.clone(), full.clone()]);
+        let client = HostClient::new(agent(), address).with_key(phone.clone());
+        assert!(client.hello().is_ok() && client.hello().is_ok());
+        let signed: Vec<bool> = seen.iter().take(3).map(|(_, p)| p.is_some()).collect();
+        assert_eq!(signed, [false, false, true]);
+
+        // Refused again, it is the computer's own word. A computer never heard has no key to
+        // sign to.
         let refused = |pin: bool| {
             let (address, seen) = host_answering(vec![no.clone(), no.clone()]);
             if pin {

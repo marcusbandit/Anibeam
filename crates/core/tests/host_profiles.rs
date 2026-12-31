@@ -518,7 +518,8 @@ fn settings_lists_each_profile_with_its_devices() {
 }
 
 /// On a tagged computer Settings offers the people who could own it, Tailscale's
-/// tagged-devices user left out, and a fresh read says so too.
+/// tagged-devices user left out where no other device is tagged, and a fresh read says so
+/// too.
 #[test]
 fn a_tagged_computer_offers_the_people_who_could_own_it() {
     let (_dir, core, c) = common::open_core();

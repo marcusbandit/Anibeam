@@ -364,7 +364,7 @@ async fn trusted(
                 match team.paired_as(key) {
                     Some(PairedAs::SwitchedOff) => {
                         let off = trust::Verdict::SwitchedOff(String::new());
-                        let why = trust::refusal(&off).unwrap_or_default().to_string();
+                        let why = trust::refusal(&off).unwrap_or_default();
                         return Ok((proof, whose, Judged::Refused(why)));
                     }
                     Some(PairedAs::Asker(who, me)) => asker = Some((who, me)),
@@ -420,7 +420,7 @@ async fn trusted(
             match team.paired_placed(key) {
                 Some(PairedAs::SwitchedOff) => {
                     let off = trust::Verdict::SwitchedOff(String::new());
-                    let why = trust::refusal(&off).unwrap_or_default().to_string();
+                    let why = trust::refusal(&off).unwrap_or_default();
                     return Ok((proof, whose, Judged::Refused(why)));
                 }
                 Some(PairedAs::Asker(who, me)) if who != Asker::Unknown => {
@@ -449,7 +449,7 @@ async fn trusted(
                 };
                 return Ok((proof, whose, judged));
             }
-            _ => trust::refusal(&verdict).map(str::to_string),
+            _ => trust::refusal(&verdict),
         };
         if let Some(why) = refused {
             tracing::debug!("host refused {from}: {verdict:?}, {proof:?}");
@@ -513,11 +513,7 @@ async fn trusted(
         Err(_) => (
             keys::Proof::None,
             None,
-            Judged::Refused(
-                trust::refusal(&trust::Verdict::Unknown)
-                    .unwrap_or_default()
-                    .to_string(),
-            ),
+            Judged::Refused(trust::refusal(&trust::Verdict::Unknown).unwrap_or_default()),
         ),
     };
     let mut request = request;
@@ -529,9 +525,9 @@ async fn trusted(
             // Not while this computer cannot tell its own owner either: a device paired
             // while nobody was picked is somebody's once one is (#1830).
             if host.owner_id().is_none() {
-                return wait_for_owner(trust::UNKNOWN_PERSON.to_string());
+                return wait_for_owner(trust::unknown_person());
             }
-            return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
+            return error(StatusCode::FORBIDDEN, &trust::unknown_person());
         }
         Judged::Limited => {
             request.extensions_mut().insert(Limited);
@@ -808,7 +804,7 @@ pub struct Unplaced;
 
 /// The verdict for a request from `from`, which arrived on a home network
 /// address when `home_listener`.
-fn verdict_for(team: &Host, from: std::net::IpAddr, home_listener: bool) -> trust::Verdict {
+fn verdict_for(team: &Arc<Host>, from: std::net::IpAddr, home_listener: bool) -> trust::Verdict {
     if home_listener {
         trust::Verdict::Outside
     } else {

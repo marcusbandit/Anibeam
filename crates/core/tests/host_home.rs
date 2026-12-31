@@ -803,7 +803,7 @@ fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
     // Under the code that has a phone keep what it sent until somebody is picked.
     assert_eq!(body["core"]["Service"]["code"], wire::UNDECIDED, "{body}");
     // It is not promised the library, which it does not get either.
-    assert_eq!(error(&body), anibeam_core::host::trust::UNKNOWN_PERSON);
+    assert_eq!(error(&body), anibeam_core::host::trust::unknown_person());
     core.call(Call::SetTailnetOwner { user: "100".into() })
         .unwrap();
     let hello = home.hello(&rt);

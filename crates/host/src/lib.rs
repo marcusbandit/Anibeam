@@ -405,7 +405,8 @@ impl Host {
     /// Whether to answer a request from `from` (`trust::decide`). An address
     /// the last read cannot place, while some device is switched off, reads
     /// the tailnet again first: it may have just joined.
-    pub fn verdict(&self, from: std::net::IpAddr) -> trust::Verdict {
+    /// While the tailnet does not say whose machine this is, that read is left to a worker.
+    pub fn verdict(self: &Arc<Self>, from: std::net::IpAddr) -> trust::Verdict {
         let off = self.switched_off();
         // This machine and anything off the tailnet are decided by the
         // address alone, so they never wait on `tailscale`.
@@ -425,10 +426,25 @@ impl Host {
         if first != trust::Verdict::Unknown {
             return first;
         }
-        match trust::decide(from, &off, Some(&known(self.tailnet(true)))) {
-            // A status need not list this machine's own addresses, as while Tailscale starts.
-            trust::Verdict::Unknown if self.is_here(from) => trust::Verdict::Serve,
-            verdict => verdict,
+        // A status need not list this machine's own addresses, as while Tailscale starts.
+        if self.is_here(from) {
+            return trust::Verdict::Serve;
+        }
+        if self.unsaid() {
+            self.read_aside();
+            return first;
+        }
+        trust::decide(from, &off, Some(&known(self.tailnet(true))))
+    }
+
+    /// Reads the tailnet again on a worker, for the next request: nobody waits for a
+    /// `tailscale` that may be hanging. One at a time, since the rest would only wait too.
+    fn read_aside(self: &Arc<Self>) {
+        if self.reading.try_lock().is_ok() {
+            let host = self.clone();
+            self.services.handle.spawn_blocking(move || {
+                host.tailnet(true);
+            });
         }
     }
 
@@ -466,12 +482,8 @@ impl Host {
             return (Asker::Owner, me(&first));
         }
         if asked != Asker::Unknown {
-            // One worker at a time: while one reads, the rest would only wait for it.
-            if asked == Asker::Undecided && self.unsaid() && self.reading.try_lock().is_ok() {
-                let host = self.clone();
-                self.services.handle.spawn_blocking(move || {
-                    host.tailnet(true);
-                });
+            if asked == Asker::Undecided && self.unsaid() {
+                self.read_aside();
             }
             return (asked, me(&first));
         }
@@ -644,6 +656,10 @@ impl Host {
             },
         ));
         *run = Some(Run { cancel, task });
+        drop(run);
+        if self.tailnet_now().is_some_and(|t| ownerless(&t)) {
+            log_ownerless(self);
+        }
     }
 
     /// The core is going away: end the supervisor and its servers.
@@ -729,27 +745,22 @@ fn say_devices(host: &Host) {
     );
 }
 
-/// The Tailscale users with a device that is not tagged. With none, Tailscale's own user
-/// that the tagged ones are under: picked, it makes them the owner's (`trust::whose`), which
-/// nobody else could be there (#1830).
+/// The Tailscale users with a device on the tailnet beside this one. Tailscale has a user of
+/// its own that the tagged ones are under: picked, it makes them the owner's and nobody
+/// else's (`trust::whose`), for an owner whose devices are all tagged (#1830).
 fn to_pick(t: &trust::Tailnet) -> impl Iterator<Item = &TailnetUser> {
-    let people = t
-        .peers
-        .iter()
-        .any(|p| !p.tagged && p.user.as_deref().is_some_and(|id| t.user(id).is_some()));
-    t.users.iter().filter(move |u| {
+    t.users.iter().filter(|u| {
         t.peers
             .iter()
-            .any(|p| p.tagged != people && p.user.as_deref() == Some(u.id.as_str()))
+            .any(|p| p.user.as_deref() == Some(u.id.as_str()))
     })
 }
 
 /// Whether this computer is tagged in the tailnet's ACLs, so its owner is picked
-/// (#663), and who could be picked: every Tailscale user with a device that is not
-/// tagged, by name, each with the devices `people` counts for them. Tailscale's own
-/// tagged-devices user owns tagged devices alone, so it is offered only where there is
-/// nobody else ([`to_pick`]). The owner picked is among them with no such device left too, since every other device is still
-/// judged by that pick. As last read.
+/// (#663), and who could be picked: every Tailscale user with another device
+/// ([`to_pick`]), by name, each with the devices `people` counts for them. The owner picked
+/// is among them with no device left too, since every other device is still judged by that
+/// pick. As last read.
 fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
     let Some(t) = host.tailnet_now() else {
         return (false, Vec::new());
@@ -1308,8 +1319,6 @@ async fn supervise(
 /// asks whose it is as soon as nobody owns it. A host with no window has only its log to
 /// say that in, so the line goes to the developer log alone.
 fn say_ownerless(host: &Host, was: Option<&trust::Tailnet>, now: Option<&trust::Tailnet>) {
-    let ownerless =
-        |t: Option<&trust::Tailnet>| t.is_some_and(|t| t.me_tagged && t.me_user.is_none());
     let tagged = |t: Option<&trust::Tailnet>| {
         t.filter(|t| t.me_tagged)
             .map(|t| (t.me_user.clone(), to_pick(t).cloned().collect::<Vec<_>>()))
@@ -1317,7 +1326,20 @@ fn say_ownerless(host: &Host, was: Option<&trust::Tailnet>, now: Option<&trust::
     if tagged(was) == tagged(now) {
         return;
     }
-    if ownerless(now) && !ownerless(was) {
+    if now.is_some_and(ownerless) && !was.is_some_and(ownerless) {
+        log_ownerless(host);
+    }
+    say_devices(host);
+}
+
+/// Whether `t` has this machine tagged with nobody picked as its owner.
+fn ownerless(t: &trust::Tailnet) -> bool {
+    t.me_tagged && t.me_user.is_none()
+}
+
+/// Writes [`OWNERLESS`] while the host is on: with it off no device reads anything here.
+fn log_ownerless(host: &Host) {
+    if host.status().enabled {
         host.services.bus.emit_said(
             Level::Warn,
             Stage::System,
@@ -1327,10 +1349,9 @@ fn say_ownerless(host: &Host, was: Option<&trust::Tailnet>, now: Option<&trust::
             EventBody::Notice,
         );
     }
-    say_devices(host);
 }
 
-/// What [`say_ownerless`] says.
+/// What the log says of a computer nobody owns.
 const OWNERLESS: &str = "This computer is tagged in the tailnet and nobody is picked as its \
     owner, so other devices only read its library. Pick one in Settings, Advanced, or run \
     anibeam-cli call SetTailnetOwner --json '{\"user\":\"<id>\"}', with an id from the users \
@@ -1784,6 +1805,13 @@ mod tests {
         let alone =
             r#"{"Self": {"ID": "nSelf", "Tags": ["tag:host"], "TailscaleIPs": ["100.64.0.1"]}}"#;
 
+        host.status.put(
+            None,
+            HostStatus {
+                enabled: true,
+                ..off()
+            },
+        );
         read("not json");
         read(status);
         assert!(said().is_empty() && asked().is_empty(), "it has an owner");
@@ -1792,13 +1820,17 @@ mod tests {
         assert_eq!(asked(), [(true, 0)]);
         read(&tagged);
         read(&tagged);
-        assert_eq!(asked(), [(true, 0), (true, 3)]);
+        assert_eq!(asked(), [(true, 0), (true, 4)]);
         let line = said();
         assert_eq!(line.len(), 1);
         assert!(line[0].level == Level::Warn && line[0].plain.is_none());
         // Its tag gone, the question goes too.
         read(status);
-        assert_eq!(asked().last(), Some(&(false, 3)));
+        assert_eq!(asked().last(), Some(&(false, 4)));
+        // With the host off no device reads anything here, so the log has nothing to say.
+        host.status.put(None, off());
+        read(&tagged);
+        assert_eq!((asked().last(), said().len()), (Some(&(true, 4)), 1));
     }
 
     /// The person picked stays in the list with no device of their own left that is not
@@ -1860,7 +1892,7 @@ mod tests {
         let phone = host.asker("100.64.0.3".parse().unwrap()).0;
         assert!(matches!(phone, Asker::Person(u) if u.id == "1"));
         set_tailnet_owner(host, String::new()).unwrap();
-        assert_eq!(ids(), ["1"]);
+        assert_eq!(ids(), ["1", "9"], "it can be picked again");
     }
 
     /// A request this machine makes to one of its own addresses is the owner's, whatever the

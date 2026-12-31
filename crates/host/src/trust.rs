@@ -208,8 +208,9 @@ pub fn undecided(tailnet: Option<&Tailnet>) -> String {
 }
 
 /// What a device the host cannot tie to a person is told.
-pub const UNKNOWN_PERSON: &str =
-    "That computer cannot tell whose device this is on the tailnet, so it does not answer.";
+pub fn unknown_person() -> String {
+    anibeam_contract::i18n::tr("core-host-unknown-person", &[])
+}
 
 /// Whether a node carries ACL tags.
 fn tagged(node: &serde_json::Value) -> bool {
@@ -417,16 +418,15 @@ pub fn limited_route(path: &str) -> bool {
 }
 
 /// What a refused device is told.
-pub fn refusal(v: &Verdict) -> Option<&'static str> {
+pub fn refusal(v: &Verdict) -> Option<String> {
     match v {
         Verdict::Serve => None,
         Verdict::SwitchedOff(_) => Some(
-            "This device is switched off on that computer. Turn it back on there, under Settings, Phone app.",
+            "This device is switched off on that computer. Turn it back on there, under Settings, Phone app."
+                .to_string(),
         ),
-        Verdict::Unknown => Some(
-            "That computer cannot tell which device this is on the tailnet, so it does not answer.",
-        ),
-        Verdict::Outside => Some("This computer answers only devices on your tailnet."),
+        Verdict::Unknown => Some(anibeam_contract::i18n::tr("core-host-unplaced", &[])),
+        Verdict::Outside => Some("This computer answers only devices on your tailnet.".to_string()),
     }
 }
 
