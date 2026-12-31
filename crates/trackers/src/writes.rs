@@ -574,12 +574,11 @@ pub fn set_progress_as(
             progress,
             season.unwrap_or(1),
         )?;
-        // The count is within a season here, and a list's is the first one's
-        let first = trackers
+        let whole = trackers
             .services
             .store
-            .read(|c| local::first_season(c, series))?;
-        if first.is_none_or(|first| first == season.unwrap_or(1)) {
+            .read(|c| local::counts_the_entry(c, series, season.unwrap_or(1)))?;
+        if whole {
             owed::keep_for_sign_in(trackers, &target, progress, true);
         }
         return Ok(None);

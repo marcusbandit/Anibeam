@@ -345,8 +345,8 @@ pub fn credentials_for(
 
 // The calls ------------------------------------------------------------------
 
-/// The Trackers tab's Save. The id is stored whether or not the tracker is
-/// connected. The secret has three answers: absent keeps whatever is
+/// The Trackers tab's Save. The id is stored, but for the one case
+/// [`set_credentials_against`] names. The secret has three answers: absent keeps whatever is
 /// already stored, so a user re-saving an id does not have to paste the
 /// secret again; empty (or only whitespace) removes the stored one, which
 /// is the only way to take back a secret pasted for an app that turned out
@@ -376,7 +376,7 @@ pub fn set_credentials_against(
     let client_id = client_id.trim().to_string();
     let store = match client_secret.map(str::trim) {
         Some("") => {
-            services.secrets().delete(&secret_key(t))?;
+            delete_secret(&services.store, services.secrets(), &secret_key(t))?;
             None
         }
         Some(secret) => Some(write_secret(
@@ -429,11 +429,11 @@ pub fn disconnect_for(services: &Services, t: Tracker, profile: u64) -> Result<R
         }
         Ok(())
     })?;
-    let secrets = services.secrets();
     // Both are attempted whatever the first one says: a token left behind
     // is a token that would be used again.
-    let access = secrets.delete(&access_key_for(t, profile));
-    let refresh = secrets.delete(&refresh_key_for(t, profile));
+    let delete = |key: String| delete_secret(&services.store, services.secrets(), &key);
+    let access = delete(access_key_for(t, profile));
+    let refresh = delete(refresh_key_for(t, profile));
     access.and(refresh)?;
     if profile != OWNER {
         return Ok(Reply::Ok);
@@ -699,7 +699,11 @@ pub(crate) async fn save_tokens(
         }
         // A flow with no refresh token must not leave the last one behind:
         // it belongs to a session that is over.
-        None => with_secrets(services, move |s| s.delete(&refresh_key_for(t, profile))).await?,
+        None => {
+            let store = services.store.clone();
+            let key = refresh_key_for(t, profile);
+            with_secrets(services, move |s| delete_secret(&store, s, &key)).await?;
+        }
     }
     Ok(store)
 }
@@ -998,14 +1002,26 @@ pub fn write_secret(
     let _writes = recover(&SECRET_WRITES);
     let kind = secrets.set(key, value)?;
     if kind == StoreKind::Keyring {
-        let listed = store.read(retired_secrets)?.keys;
-        if !listed.is_empty() {
-            let (mut gone, others): (Vec<_>, Vec<_>) = listed.into_iter().partition(|k| k == key);
-            gone.extend(forget_in_keyring(secrets, others));
-            unlist(store, gone, true)?;
+        let mut others = store.read(retired_secrets)?.keys;
+        if !others.is_empty() {
+            // This one first: until it is off the list, a read misses it.
+            unlist(store, vec![key.to_string()], true)?;
+            others.retain(|k| k != key);
+            unlist(store, forget_in_keyring(secrets, others), true)?;
         }
     }
     Ok(kind)
+}
+
+/// Deletes an account's secret. The keyring's copy of a listed one is the
+/// retired app's, which nothing reads and [`forget_retired_secrets`] deletes,
+/// so a keyring that refuses is no failure here.
+fn delete_secret(store: &Store, secrets: &Secrets, key: &str) -> Result<(), CoreError> {
+    let _writes = recover(&SECRET_WRITES);
+    if store.read(retired_secrets)?.keys.iter().any(|k| k == key) {
+        return secrets.delete_from(key, StoreKind::File).map(|_| ());
+    }
+    secrets.delete(key)
 }
 
 fn has_secret(services: &Services, key: &str, retired: &[String]) -> bool {

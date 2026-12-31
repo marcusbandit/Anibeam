@@ -228,6 +228,31 @@ fn a_locked_keyring_keeps_the_secrets_unread_until_a_later_launch_deletes_them()
     assert_eq!(held(&core), [None, None, None]);
 }
 
+/// Signing out and removing the secret again while the keyring is still locked
+/// take the user's own copies from the file, and ask nothing of the keyring.
+#[test]
+fn a_locked_keyring_does_not_stop_a_sign_out() {
+    let (dir, core) = open_with_keyring();
+    sign_in(&core, RETIRED, "guest-app");
+    let _lock = lock_keyring(dir.path());
+    assert!(retire(&core));
+    forget(&core);
+    save(&core, "my-own-app", Some("my-own-secret"));
+    for key in &keys()[..2] {
+        write(&core, key, "mine");
+    }
+
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Mal,
+    })
+    .unwrap();
+    save(&core, "my-own-app", Some(""));
+    for key in keys() {
+        assert_eq!(read(&core, &key), None);
+    }
+    assert_eq!(owed(&core), 3);
+}
+
 /// With the keyring locked a Save lands in the file, and with none at all
 /// every write does. Either way the next launch must not take it for the
 /// retired app's.

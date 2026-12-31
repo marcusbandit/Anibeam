@@ -1095,3 +1095,80 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
         assert!(forms[0].contains(&watched), "{forms:?}");
     }
 }
+
+/// The episodes kept for MyAnimeList, by the order they were kept in.
+fn kept(core: &Core) -> Vec<u64> {
+    use anibeam_core::store::settings;
+    let owed = core
+        .store()
+        .read(|c| settings::get_or_default::<Vec<serde_json::Value>>(c, settings::TRACKER_OWED));
+    let episode = |o: &serde_json::Value| o["episode"].as_u64().unwrap();
+    owed.unwrap().iter().map(episode).collect()
+}
+
+/// A count set by hand is the last word on what is kept, but for one that
+/// counts another season or a rewatch (#1416).
+#[test]
+fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
+    // The app id every fixture account signs in with
+    let app = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    fixtures::connect_tracker(&core, Tracker::Mal, 7, "retired");
+    assert!(
+        anibeam_core::trackers::accounts::retire_mal_app_matching(core.services(), app).unwrap()
+    );
+    let file = |path: &str, number: f64| {
+        fixtures::insert_file(&core, series, path, number, Some(2), "episode", 0);
+    };
+    let set = |progress: u32, season: u32| {
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season: Some(season),
+        })
+        .unwrap()
+    };
+    let play = |episode: f64| {
+        let marked = core.call(Call::MarkEpisode { series, episode });
+        assert!(marked.is_err(), "nothing is connected");
+    };
+
+    // A second season whose numbers run on counts the same entry
+    file("/lib/Bebop/S2/02.mkv", 2.0);
+    play(2.0);
+    set(1, 2);
+    assert_eq!(kept(&core), [1]);
+    set(2, 2);
+    assert_eq!(kept(&core), [2]);
+    // One that starts over does not
+    file("/lib/Bebop/S2/01.mkv", 1.0);
+    set(1, 2);
+    assert_eq!(kept(&core), [2]);
+
+    // AniList has it on a rewatch, whose count is not the first watch's
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 0, "repeating", None);
+    entry(&http, 0, "REPEATING", 0);
+    saved(&http);
+    let Reply::Started { job } = set(1, 1) else {
+        panic!("AniList is told")
+    };
+    common::wait_job(&c, job);
+    assert_eq!(kept(&core), [2]);
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+
+    // The notice closed: nothing new is kept, and less still takes it back
+    core.call(Call::DismissTrackerNotice).unwrap();
+    play(5.0);
+    set(5, 1);
+    assert_eq!(kept(&core), [2]);
+    set(1, 1);
+    assert_eq!(kept(&core), [1]);
+    set(0, 1);
+    assert!(kept(&core).is_empty());
+}
