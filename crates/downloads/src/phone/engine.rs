@@ -16,7 +16,7 @@ use librqbit::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::storage::{Adding, Shelf};
+use super::storage::{Adding, Files, Shelf};
 use crate::rolling::{NORMAL, SKIP};
 use anibeam_contract::*;
 use anibeam_foundation::sync::recover;
@@ -1154,20 +1154,22 @@ impl Engine {
         Ok((hash, true))
     }
 
-    /// Takes what a failed add put on the shelf off it again, unless librqbit has the
-    /// torrent. librqbit makes a torrent's storage and lists the torrent under one lock,
-    /// which `with_torrents` holds too, so another add of it is either listed here or puts
-    /// its own files on the shelf after.
+    /// Takes what a failed add put on the shelf off it again, once no remove works from it.
     async fn unshelve(&self, hash: &str) {
         let _removed = self.removing.lock().await;
+        self.retire_unlisted(hash);
+    }
+
+    /// Takes a torrent's files off the shelf unless librqbit has the torrent. librqbit makes
+    /// a torrent's storage and lists the torrent under one lock, which `with_torrents` holds
+    /// too, so an add of it is either listed here or puts its own files on the shelf after.
+    fn retire_unlisted(&self, hash: &str) -> Option<Arc<Files>> {
         self.session.with_torrents(|it| {
             let listed = it
                 .map(|(_, h)| h.info_hash().as_string())
                 .any(|k| k == hash);
-            if !listed {
-                self.shelf.retire(hash);
-            }
-        });
+            (!listed).then(|| self.shelf.retire(hash)).flatten()
+        })
     }
 
     /// Every torrent as qBittorrent would list it. A finished one is paused here: a phone
@@ -1453,11 +1455,21 @@ impl Engine {
                 // this one gets files of its own, and the delete never reaches them. Not for
                 // one in librqbit's error state: it has no storage of its own then, and its
                 // delete makes one from the shelf, which must still hold its files.
-                let errored = matches!(h.stats().state, librqbit::TorrentStatsState::Error);
-                let (_removing, retired) = if errored {
-                    (Some(self.removing.lock().await), None)
+                let errored = || matches!(h.stats().state, librqbit::TorrentStatsState::Error);
+                let mut removing = None;
+                if errored() {
+                    removing = Some(self.removing.lock().await);
+                    // Another remove may have taken it during the wait, and an add brought a
+                    // new copy in, which is not the one this was asked to remove.
+                    if !self.handle(&key).is_some_and(|now| Arc::ptr_eq(&now, h)) {
+                        return Ok(());
+                    }
+                }
+                // It may have started again during the wait.
+                let retired = if removing.is_some() && errored() {
+                    None
                 } else {
-                    (None, self.shelf.retire(&key))
+                    self.shelf.retire(&key)
                 };
                 let id = librqbit::api::TorrentIdOrHash::Hash(h.info_hash());
                 if let Err(e) = self.session.delete(id, files).await {
@@ -1471,10 +1483,12 @@ impl Engine {
                 if gone() {
                     recover(&self.wants.entries).remove(&key);
                 }
-                let retired = retired.or_else(|| gone().then(|| self.shelf.retire(&key)).flatten());
+                let retired = retired.or_else(|| self.retire_unlisted(&key));
                 if let Some(retired) = retired.filter(|_| gone()) {
                     retired.remove_parts();
                 }
+                // Done with the files: what follows can wait for a flush of other torrents.
+                drop(removing);
                 if gone() {
                     self.keeper.forget(key).await;
                 }
@@ -1664,6 +1678,67 @@ mod tests {
         engine.session.stop().await;
     }
 
+    /// Adds the batch so that its first check breaks, which leaves it in librqbit's error
+    /// state: a folder sits where librqbit keeps its pieces. The engine must not hold, or the
+    /// check is paused before it breaks.
+    async fn add_broken(engine: &Engine, state: &Path, hash: &str, bytes: &[u8]) {
+        std::fs::create_dir_all(state.join("session").join(format!("{hash}.bitv"))).unwrap();
+        let r = release("[G] Show (01-03) [Batch]");
+        engine.add(&r, "Show", Some(bytes.to_vec())).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while engine.handle(hash).unwrap().stats().error.is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the check broke");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_remove_that_waited_takes_only_the_copy_it_was_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = batch(dir.path()).await;
+        let state = dir.path().join("state");
+        let engine = Arc::new(
+            Engine::open(&dir.path().join("Anime"), &state)
+                .await
+                .unwrap(),
+        );
+        engine.set_held(false).await.unwrap();
+        let r = release("[G] Show (01-03) [Batch]");
+        let hash = engine.peek(&r, Some(bytes.clone())).await.unwrap().hash;
+        let remove = || {
+            let (e, h) = (engine.clone(), hash.clone());
+            tokio::spawn(async move { e.control(&[h], PhoneAction::Remove).await })
+        };
+        // Long enough for a remove to reach the wait.
+        let reach = std::time::Duration::from_millis(300);
+
+        // Two taps on the same download, while another remove runs: both are answered well.
+        add_broken(&engine, &state, &hash, &bytes).await;
+        let other = engine.removing.lock().await;
+        let (first, second) = (remove(), remove());
+        tokio::time::sleep(reach).await;
+        drop(other);
+        first.await.unwrap().unwrap();
+        second.await.unwrap().unwrap();
+        assert!(engine.handle(&hash).is_none());
+
+        // Removed and added again during the wait: the new copy stays.
+        add_broken(&engine, &state, &hash, &bytes).await;
+        let other = engine.removing.lock().await;
+        let late = remove();
+        tokio::time::sleep(reach).await;
+        let id = librqbit::dht::Id20::from_str(&hash).unwrap();
+        let id = librqbit::api::TorrentIdOrHash::Hash(id);
+        engine.session.delete(id, true).await.unwrap();
+        add_broken(&engine, &state, &hash, &bytes).await;
+        drop(other);
+        late.await.unwrap().unwrap();
+        assert!(engine.handle(&hash).is_some(), "the new copy went");
+        engine.session.stop().await;
+    }
+
     // The files are held so the remove is still running while the add fails.
     #[allow(clippy::await_holding_lock)]
     #[tokio::test(flavor = "multi_thread")]
@@ -1679,17 +1754,9 @@ mod tests {
         std::fs::write(root.join("Taken"), b"").unwrap();
         let r = release("[G] Show (01-03) [Batch]");
         let hash = engine.peek(&r, Some(bytes.clone())).await.unwrap().hash;
-        std::fs::create_dir_all(state.join("session").join(format!("{hash}.bitv"))).unwrap();
-        engine.add(&r, "Show", Some(bytes.clone())).await.unwrap();
+        add_broken(&engine, &state, &hash, &bytes).await;
         let soon = std::time::Duration::from_millis(5);
         let within = std::time::Duration::from_secs(30);
-        tokio::time::timeout(within, async {
-            while engine.handle(&hash).unwrap().stats().error.is_none() {
-                tokio::time::sleep(soon).await;
-            }
-        })
-        .await
-        .expect("the check broke");
         let parts = state.join("parts").join(&hash);
         std::fs::create_dir_all(&parts).unwrap();
         std::fs::write(parts.join("1"), b"tw").unwrap();
