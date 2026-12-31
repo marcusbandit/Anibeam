@@ -153,8 +153,12 @@ fn a_password_typed_for_auto_outlives_the_client_that_goes() {
     let st = downloads_status(&core).settings;
     assert!(st.saved_clients.is_empty() && st.has_torrent_password);
 
-    // With none typed, the client's own password goes with it.
+    // With none typed it stays for the same server, and goes with the client for another.
     save(&core, settings(), Some("found-pw"));
+    save(&core, auto.clone(), None);
+    assert!(downloads_status(&core).settings.has_torrent_password);
+    save(&core, settings(), Some("found-pw"));
+    auto.torrent_url = "http://192.0.2.10:8080".to_string();
     save(&core, auto, None);
     assert!(!downloads_status(&core).settings.has_torrent_password);
 }

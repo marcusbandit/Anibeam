@@ -19,15 +19,16 @@ const UNFINISHED: &str = ".!qB";
 /// files are the torrent's fails, since the folder may hold somebody else's.
 pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate>, CoreError> {
     let content = PathBuf::from(&t.content_path);
+    let unread = unread(t);
     let folder = {
         let content = content.clone();
         blocking(move || content.is_dir()).await?
     };
     let paths = if folder {
         let files = client.files(&t.hash).await?;
-        blocking(move || in_folder(content, &files)).await?
+        blocking(move || in_folder(content, &files, unread)).await?
     } else {
-        let begun = t.progress > 0.0;
+        let begun = unread || t.progress > 0.0;
         blocking(move || on_disk(content, begun).into_iter().collect()).await?
     };
     Ok(paths
@@ -44,7 +45,7 @@ pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate
 /// down, or straight in `content` when it has none and shares that folder. `content` is not
 /// always under the save path, since a client can keep what is not finished in a folder of
 /// its own.
-fn in_folder(content: PathBuf, files: &[TorrentFile]) -> Vec<PathBuf> {
+fn in_folder(content: PathBuf, files: &[TorrentFile], unread: bool) -> Vec<PathBuf> {
     // Told by every file, the skipped ones too: a shared folder can hold one of its own name
     let has_own = !files.is_empty()
         && content
@@ -56,7 +57,7 @@ fn in_folder(content: PathBuf, files: &[TorrentFile]) -> Vec<PathBuf> {
     };
     let own: HashSet<PathBuf> = files
         .iter()
-        .filter_map(|f| on_disk(base.join(&f.name), begun(f)))
+        .filter_map(|f| on_disk(base.join(&f.name), begun(f, unread)))
         .collect();
     if has_own && holds_only(&content, &own) {
         return vec![content];
@@ -66,8 +67,15 @@ fn in_folder(content: PathBuf, files: &[TorrentFile]) -> Vec<PathBuf> {
 
 /// Whether the client wrote `f`. A skipped file shows progress for the pieces it shares with
 /// the files beside it, and those lie in the client's `.parts`, so only a whole one counts.
-fn begun(f: &TorrentFile) -> bool {
-    f.progress >= 1.0 || (f.priority != 0 && f.progress > 0.0)
+/// With the progress `unread`, every file that was asked for is taken for the client's.
+fn begun(f: &TorrentFile, unread: bool) -> bool {
+    f.progress >= 1.0 || (f.priority != 0 && (unread || f.progress > 0.0))
+}
+
+/// Whether the progress of `t` says nothing yet: while it checks its files, or after it found
+/// one of them missing, the client puts them all at zero, the finished ones too.
+fn unread(t: &Torrent) -> bool {
+    t.state == "missingFiles" || t.state.starts_with("checking")
 }
 
 /// A torrent's file as it is now: under its unfinished name while there is one, with a file by
@@ -183,9 +191,12 @@ mod tests {
             ("Example Show/13.mkv", 0.5),
             ("Example Show/Extras/01.mkv", 1.0),
         ]);
-        assert_eq!(in_folder(show.clone(), &own), std::slice::from_ref(&show));
+        assert_eq!(
+            in_folder(show.clone(), &own, false),
+            std::slice::from_ref(&show)
+        );
         write(show.join("Extras/note.txt"));
-        let mut left = in_folder(show, &own);
+        let mut left = in_folder(show, &own, false);
         left.sort();
         assert_eq!(left, [first, second, extra], "somebody else's file, deep");
     }
@@ -195,11 +206,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let folder = d.path().join("unfinished");
         let part = write(folder.join("12.mkv.!qB"));
-        assert_eq!(in_folder(folder, &files(&[("12.mkv", 0.5)])), [part]);
+        assert_eq!(in_folder(folder, &files(&[("12.mkv", 0.5)]), false), [part]);
         let empty = d.path().join("Example Show");
         std::fs::create_dir_all(&empty).unwrap();
-        assert!(in_folder(empty.clone(), &files(&[("12.mkv", 0.0)])).is_empty());
-        assert!(in_folder(empty, &[]).is_empty());
+        assert!(in_folder(empty.clone(), &files(&[("12.mkv", 0.0)]), false).is_empty());
+        assert!(in_folder(empty, &[], false).is_empty());
     }
 
     #[test]
@@ -210,10 +221,10 @@ mod tests {
         let own = write(show.join("03.mkv"));
         let mut listed = files(&[("Example Show/02.mkv", 0.003), ("Example Show/03.mkv", 0.5)]);
         listed[0].priority = 0;
-        assert_eq!(in_folder(show.clone(), &listed), [own]);
+        assert_eq!(in_folder(show.clone(), &listed, false), [own]);
         listed[0].progress = 1.0;
         assert_eq!(
-            in_folder(show.clone(), &listed),
+            in_folder(show.clone(), &listed, false),
             [show],
             "skipped once whole"
         );
@@ -226,7 +237,7 @@ mod tests {
         write(show.join("01.mkv"));
         write(show.join(".DS_Store"));
         let listed = files(&[("Example Show/01.mkv", 1.0)]);
-        assert_eq!(in_folder(show.clone(), &listed), [show]);
+        assert_eq!(in_folder(show.clone(), &listed, false), [show]);
     }
 
     #[test]
@@ -243,13 +254,25 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_client_has_not_read_again_is_still_the_torrents() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Example Show");
+        write(show.join("01.mkv"));
+        let own = write(show.join("02.mkv"));
+        let mut listed = files(&[("Example Show/01.mkv", 0.0), ("Example Show/02.mkv", 0.0)]);
+        listed[0].priority = 0;
+        assert_eq!(in_folder(show.clone(), &listed, true), [own]);
+        assert!(in_folder(show, &listed, false).is_empty());
+    }
+
+    #[test]
     fn a_folder_of_the_shared_folders_name_in_it_is_not_taken_for_it() {
         let d = tempfile::tempdir().unwrap();
         let show = d.path().join("Show");
         write(show.join("01.mkv"));
         let own = write(show.join("Show/01.mkv"));
         let listed = files(&[("Show/01.mkv", 1.0), ("Extras/x.mkv", 0.0)]);
-        assert_eq!(in_folder(show, &listed), [own]);
+        assert_eq!(in_folder(show, &listed, false), [own]);
     }
 
     #[test]

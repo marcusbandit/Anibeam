@@ -2245,6 +2245,8 @@ pub fn remove_show(
                             .as_ref()
                             .is_some_and(|p| std::path::Path::new(&t.content_path).starts_with(p));
                         if goes && !with_series {
+                            // A torrent whose drive is out can have nothing to show for it
+                            reachable(&owner.services, Some(&t.save_path))?;
                             candidates.extend(wrote::candidates(&client, &t).await?);
                         }
                     }
@@ -3652,15 +3654,20 @@ pub fn set_settings(
             None => {}
         }
     }
-    // The first saved client and no client at all share one key, so the password just saved
-    // for `Auto` is not the one that goes with that client
-    let kept = settings::active_password_key(&settings).filter(|_| torrent_password.is_some());
+    // The first saved client and no client at all share one key, so a password just saved for
+    // `Auto`, or still used for the same server, does not go with that client
+    let kept = settings::active_password_key(&settings);
+    let address = settings.torrent_url.clone();
     let gone: Vec<String> = before
         .saved_clients
         .iter()
         .filter(|old| !settings.saved_clients.iter().any(|c| c.id == old.id))
-        .map(|old| settings::password_key(&old.id))
-        .filter(|key| Some(key) != kept.as_ref())
+        .map(|old| (settings::password_key(&old.id), &old.url))
+        .filter(|(key, url)| {
+            let used = torrent_password.is_some() || settings::same_address(url, &address);
+            !(used && Some(key) == kept.as_ref())
+        })
+        .map(|(key, _)| key)
         .collect();
     restart(downloads, settings)?;
     // A client taken off the list takes its password with it, once the

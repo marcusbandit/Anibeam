@@ -785,6 +785,7 @@ async fn cancel_whole(
     }
     let sources = services.store.read(library_sources)?;
     let home = std::env::home_dir();
+    crate::reachable(services, Some(&t.save_path))?;
     let wrote = crate::wrote::candidates(client, t).await?;
     let targets = trash::targets(&wrote, &sources, home.as_deref())?;
     client.delete(std::slice::from_ref(&t.hash), false).await?;
