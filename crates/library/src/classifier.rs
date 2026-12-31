@@ -106,6 +106,11 @@ fn is_other(token: &str) -> bool {
     OTHER_TOKENS.iter().any(|w| w.eq_ignore_ascii_case(token))
 }
 
+/// Whether a word marks a file as an extra, a release revision on it or not.
+pub fn is_extra_word(word: &str) -> bool {
+    token_reading(word).is_some() || is_other(word)
+}
+
 /// A token that marks an extra of any kind.
 fn is_marker(token: &str) -> bool {
     EXTRA_SET.is_match(token) || is_other(token)

@@ -472,12 +472,19 @@ struct Show {
 }
 
 impl Show {
-    /// The show the library has as `series`; one it does not have has no files.
-    fn read(c: &rusqlite::Connection, series: Option<u64>) -> Result<Show, CoreError> {
+    /// The show the library has as `series`; one it does not have has no files. What a
+    /// torrent has `written` is not learned from: the old files keep the seasons they had
+    /// when its replacements were asked for.
+    fn read(
+        c: &rusqlite::Connection,
+        series: Option<u64>,
+        written: &[String],
+    ) -> Result<Show, CoreError> {
         let known = series
             .map(|id| {
                 c.query_row(
-                    "SELECT s.path, s.anilist_id, v.name, d.name, d.original_name FROM series s
+                    "SELECT s.path, s.anilist_id, v.name, d.name, d.original_name,
+                            v.premiered, d.first_date FROM series s
                      LEFT JOIN tvmaze_shows v ON v.id = s.tvmaze_id AND s.provider = 'tvmaze'
                      LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind
                           AND s.provider = 'tmdb'
@@ -488,6 +495,7 @@ impl Show {
                             r.get::<_, String>(0)?,
                             r.get::<_, Option<i64>>(1)?,
                             [r.get::<_, Option<String>>(2)?, r.get(3)?, r.get(4)?],
+                            [r.get::<_, Option<String>>(5)?, r.get(6)?],
                         ))
                     },
                 )
@@ -495,7 +503,7 @@ impl Show {
             })
             .transpose()?
             .flatten();
-        let (Some(id), Some((folder, anilist, others))) = (series, known) else {
+        let (Some(id), Some((folder, anilist, others, dates))) = (series, known) else {
             return Ok(Show {
                 reader: Reader::new_show(),
                 files: Vec::new(),
@@ -504,26 +512,26 @@ impl Show {
         let mut titles = Titles {
             // These list every season under one name
             whole: others.into_iter().flatten().collect(),
+            years: (dates.iter().flatten())
+                .filter_map(|date| date.get(..4)?.parse().ok())
+                .collect(),
             ..Titles::default()
         };
         if let Some(anilist) = anilist {
             titles.own = anilist_titles(c, "SELECT ?1", anilist)?;
-            titles.year = c
-                .query_row(
-                    "SELECT year FROM anilist_media WHERE id = ?1",
-                    [anilist],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .flatten();
-            // A film or an OVA before a show makes it no later season
+            // The names of the season before it, past any film or OVA between, as
+            // `anibeam_library::seasons` walks
             titles.before = anilist_titles(
                 c,
-                "SELECT r.to_id FROM relations r JOIN anilist_media p ON p.id = r.to_id
-                 WHERE r.from_id = ?1 AND r.relation = 'PREQUEL'
-                   AND COALESCE(p.format, 'TV') IN ('TV', 'TV_SHORT', 'ONA')",
+                &format!("{BEFORE} SELECT id FROM before WHERE season AND id <> ?1"),
                 anilist,
             )?;
+            let mut stmt = c.prepare(&format!(
+                "{ALL_BEFORE} SELECT m.year FROM anilist_media m JOIN before USING (id)
+                 WHERE m.year IS NOT NULL"
+            ))?;
+            let years = stmt.query_map([anilist], |r| r.get(0))?;
+            titles.years.extend(years.collect::<Result<Vec<u32>, _>>()?);
         }
         let mut stmt = c.prepare(
             "SELECT f.number, f.season, f.path, x.reading, x.was FROM files f
@@ -548,7 +556,14 @@ impl Show {
                 fixed: *fixed,
             })
             .collect();
-        let reader = Reader::of(&folder, &titles, &on_disk);
+        let real = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
+        let written: HashSet<PathBuf> = written.iter().map(|p| real(p)).collect();
+        let old: Vec<OnDisk> = on_disk
+            .iter()
+            .filter(|f| written.is_empty() || !written.contains(&real(f.path)))
+            .copied()
+            .collect();
+        let reader = Reader::of(&folder, &titles, &old);
         let files = rows
             .iter()
             .zip(&on_disk)
@@ -573,6 +588,35 @@ impl Show {
             .collect()
     }
 }
+
+/// What AniList says an entry follows, by either end of the relation.
+macro_rules! follows {
+    () => {
+        "(SELECT from_id AS at, to_id AS id FROM relations WHERE relation = 'PREQUEL'
+          UNION SELECT to_id, from_id FROM relations WHERE relation = 'SEQUEL')"
+    };
+}
+/// The entries before one, up to the nearest that are a season.
+const BEFORE: &str = concat!(
+    "WITH RECURSIVE before (id, season) AS (
+        SELECT ?1, 0
+        UNION
+        SELECT p.id, COALESCE(p.format, 'TV') IN ('TV', 'TV_SHORT', 'ONA')
+        FROM before b JOIN ",
+    follows!(),
+    " f ON f.at = b.id JOIN anilist_media p ON p.id = f.id WHERE NOT b.season
+     )"
+);
+/// Every entry before one, and that one.
+const ALL_BEFORE: &str = concat!(
+    "WITH RECURSIVE before (id) AS (
+        SELECT ?1
+        UNION
+        SELECT f.id FROM before b JOIN ",
+    follows!(),
+    " f ON f.at = b.id
+     )"
+);
 
 /// Whether a quick fix gave a file its season. The sheet sends the one the scan read along
 /// with a corrected number, which says nothing of the season.
@@ -660,7 +704,7 @@ pub fn read_seasons(
     titles: &[String],
     files: &[CarriedFile],
 ) -> Result<Reply, CoreError> {
-    let show = store.read(|c| Show::read(c, series))?;
+    let show = store.read(|c| Show::read(c, series, &[]))?;
     let mut here: BTreeMap<Season, BTreeSet<u32>> = BTreeMap::new();
     for (number, season, _) in &show.files {
         if let Some(season) = season
@@ -715,7 +759,7 @@ pub fn trash_candidates(
     entry: &Replacement,
     written: &[String],
 ) -> Result<(Vec<String>, Vec<String>), CoreError> {
-    let show = Show::read(c, Some(series))?;
+    let show = Show::read(c, Some(series), written)?;
     let listed = match season_kept(&show, entry) {
         Kept::Season(season) => show.episode(season, entry.episode),
         Kept::Waits | Kept::Dropped => Vec::new(),
@@ -830,7 +874,7 @@ pub fn prepare(
     items: &[Release],
     options: &DownloadOptions,
 ) -> Result<Vec<Followup>, CoreError> {
-    let show = store.read(|c| Show::read(c, options.series))?;
+    let show = store.read(|c| Show::read(c, options.series, &[]))?;
     let asks = asked(&show, items, options)?;
     let now = now_secs();
     let mut out = Vec::new();
@@ -993,7 +1037,7 @@ pub async fn after_add(
     };
     if !options.cancel.is_empty() && !options.replace.is_empty() {
         let read = downloads.services.store.read(|c| {
-            let show = Show::read(c, options.series)?;
+            let show = Show::read(c, options.series, &[])?;
             let asks = asked(&show, items, options)?;
             let asks: Vec<Ask> = asks.into_iter().map(|(_, a)| a).collect();
             Ok((show.reader, asks))
@@ -1218,7 +1262,7 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
             t.files.clone()
         };
         let written = written_paths(t, &files);
-        let show = match services.store.read(|c| Show::read(c, f.series)) {
+        let show = match services.store.read(|c| Show::read(c, f.series, &written)) {
             Ok(show) => show,
             Err(e) => {
                 tracing::warn!("{} replaces nothing yet: {e}", t.name);
@@ -2093,7 +2137,7 @@ mod tests {
 
     /// The old files that go to the trash once `title` has finished as `t` with `files`.
     fn trashed(title: &str, t: &Torrent, files: &[TorrentFile], store: &Store) -> Vec<String> {
-        let show = store.read(|c| Show::read(c, Some(1))).unwrap();
+        let show = store.read(|c| Show::read(c, Some(1), &[])).unwrap();
         let mut out: Vec<String> = replacing(title, vec![third(None)], store)
             .iter()
             .filter(|e| {
@@ -2362,11 +2406,84 @@ mod tests {
                     Ok(())
                 })
                 .unwrap();
-            let show = store.read(|c| Show::read(c, Some(1))).unwrap();
+            let show = store.read(|c| Show::read(c, Some(1), &[])).unwrap();
             show.files[0].1
         };
         assert_eq!(fix(1), Some(Code(2)));
         assert_eq!(fix(3), Some(Number(3)));
+    }
+
+    #[test]
+    fn a_match_is_read_past_the_film_between_two_seasons() {
+        let (_d, store, _) = holding("Example Show", &[("Example Show - 03.mkv", Some(1))]);
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO anilist_media (id, title_romaji, format, year) VALUES
+                       (1, 'Example Show', 'TV', 2001), (2, 'Example Show the Film', 'MOVIE', 2003),
+                       (3, 'Example Show: Harbour', 'TV', 2005);
+                     INSERT INTO relations (from_id, to_id, relation) VALUES
+                       (3, 2, 'PREQUEL'), (1, 2, 'SEQUEL');
+                     UPDATE series SET anilist_id = 3;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let show = store.read(|c| Show::read(c, Some(1), &[])).unwrap();
+        // The first show's episode, by its name and its year
+        let first = "[New] Example Show - 03 (1080p)";
+        assert!(!show.reader.release(first).brings(show.files[0].1.unwrap()));
+        assert_ne!(show.files[0].1, Some(Number(1)));
+        // Its own can say the year the first came out
+        let own = |year: u32| {
+            let title = format!("Example Show Harbour ({year}) - 03");
+            show.reader.release(&title)
+        };
+        assert_eq!(own(2001), Said::One(Season::Own));
+        assert_eq!(own(2019), Said::Unclear);
+    }
+
+    #[test]
+    fn a_tvmaze_match_says_the_shows_year() {
+        let (_d, store, _) = holding("Example Show", &[("Example Show - S01E03.mkv", Some(1))]);
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO tvmaze_shows (id, name, premiered, fetched_at)
+                       VALUES (7, 'Example Show', '2001-04-05', 0);
+                     UPDATE series SET tvmaze_id = 7, provider = 'tvmaze';",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let show = store.read(|c| Show::read(c, Some(1), &[])).unwrap();
+        let said = |title: &str| show.reader.release(title);
+        assert_eq!(
+            said("Example.Show.2019.S01E03.1080p.WEB.x264-GRP"),
+            Said::Unclear
+        );
+        assert_eq!(
+            said("Example.Show.2001.S01E03.1080p.WEB"),
+            Said::One(Number(1))
+        );
+    }
+
+    #[test]
+    fn a_packs_own_files_never_change_what_the_old_ones_are() {
+        let (_d, store, paths) = holding(
+            "Example Show Final Season",
+            &[
+                ("Example Show Final Season - 03.mkv", Some(1)),
+                ("Pack/Example Show S04E03.mkv", Some(4)),
+            ],
+        );
+        let season = |written: &[String]| {
+            let show = store.read(|c| Show::read(c, Some(1), written)).unwrap();
+            let old = show.files.iter().find(|f| f.2 == paths[0]).unwrap();
+            old.1
+        };
+        assert_eq!(season(&paths[1..]), Some(Season::Own));
+        assert_ne!(season(&[]), Some(Season::Own));
     }
 
     #[test]
@@ -2459,7 +2576,7 @@ mod tests {
         let read = || {
             store
                 .read(|c| {
-                    let kept = season_kept(&Show::read(c, Some(1))?, entry);
+                    let kept = season_kept(&Show::read(c, Some(1), &[])?, entry);
                     Ok((kept, trash_candidates(c, 1, entry, &[])?.0))
                 })
                 .unwrap()
