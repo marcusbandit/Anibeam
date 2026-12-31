@@ -171,7 +171,7 @@ fn stated_season(show: &Show) -> Option<u32> {
 /// Whether a name hints at a season `stated_season` cannot read: a number that is not a
 /// year, a roman numeral, a capital letter or a sequel's marks on its last word, a word
 /// such as Part or Final, or a non-Latin season mark.
-fn season_hint(name: &str) -> bool {
+pub fn season_hint(name: &str) -> bool {
     let bare = YEAR_RE.replace_all(name, " ");
     NUMBER_RE.is_match(&bare)
         || ROMAN_RE.is_match(name)

@@ -51,6 +51,7 @@ use serde::{Deserialize, Serialize};
 
 use super::qbt::QbtClient;
 use crate::Downloads;
+use crate::pick::Picker;
 use anibeam_contract::*;
 use anibeam_foundation::magnet;
 use anibeam_foundation::names::{is_video, title_key};
@@ -146,6 +147,10 @@ pub struct Followup {
     /// The torrent is still to be checked for a video file (#1391).
     #[serde(default)]
     pub needs_video: bool,
+    /// The torrent's files were looked at once for the ones that replace, with a client on
+    /// another machine.
+    #[serde(default)]
+    pub picked: bool,
 }
 
 impl Followup {
@@ -683,6 +688,7 @@ pub fn prepare(
             series: options.series,
             replace: entries,
             needs_video: options.needs_video,
+            picked: false,
         });
     }
     Ok(out)
@@ -706,6 +712,7 @@ pub fn video_followup(link: &str, added: &AddedTorrents) -> Option<Followup> {
         series: None,
         replace: Vec::new(),
         needs_video: true,
+        picked: false,
     })
 }
 
@@ -1057,15 +1064,44 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
             t.files.clone()
         };
         let written = written_paths(t, &files);
+        let set = crate::settings::read(services).ok();
+        let here = set.as_ref().is_some_and(crate::settings::files_here);
+        let sources = match services.store.read(library_sources) {
+            Ok(sources) => sources,
+            Err(_) if here => Vec::new(),
+            Err(_) => continue,
+        };
+        let ready = |r: &Replacement| r.elsewhere.is_none() && episode_ready(r.episode, t, &files);
+        let pick = !here && !files.is_empty() && (!f.picked || f.replace.iter().any(ready));
+        let picker = pick.then(|| Picker::new(&t.name, &files));
+        let new_file = |entry: &Replacement| picker.as_ref()?.file_of(entry, &sources);
+        // Asked for all of them at once, long before the last one is done
+        if pick {
+            f.picked = true;
+            let mut doubted = Vec::new();
+            f.replace.retain(|entry| {
+                let sure = entry.elsewhere.is_some() || new_file(entry).is_some();
+                if !sure {
+                    doubted.push(entry.episode);
+                }
+                sure
+            });
+            if !doubted.is_empty() {
+                doubted.sort_unstable();
+                doubted.dedup();
+                tracing::warn!("{}: new files in doubt for {doubted:?}", t.name);
+                if let Some(series) = f.series {
+                    say_in_doubt(services, series, &doubted);
+                }
+            }
+        }
         let mut waiting = Vec::new();
-        let mut doubted = Vec::new();
         for mut entry in std::mem::take(&mut f.replace) {
             if entry.elsewhere.is_some() || !episode_ready(entry.episode, t, &files) {
                 waiting.push(entry);
                 continue;
             }
-            let set = crate::settings::read(services).ok();
-            if !set.as_ref().is_some_and(crate::settings::files_here) {
+            if !here {
                 // Done, and still to leave the client's folder for unfinished ones
                 let whole = t.progress >= 1.0;
                 let apart = outside_its_folder(t) && (!whole || now - t.completion_on < MOVE_SECS);
@@ -1075,19 +1111,11 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                     waiting.push(entry);
                     continue;
                 }
-                let Ok(sources) = services.store.read(library_sources) else {
-                    waiting.push(entry);
-                    continue;
-                };
-                let Some(file) = crate::pick::file_of(&entry, &sources, &t.name, &files) else {
-                    doubted.push(entry.episode);
-                    continue;
-                };
                 // A sample or another season's is done before it
-                if file.progress < 1.0 {
+                let Some(file) = new_file(&entry).filter(|f| f.progress >= 1.0) else {
                     waiting.push(entry);
                     continue;
-                }
+                };
                 entry.elsewhere = finished_elsewhere(t, file, now);
                 if let Some(there) = &mut entry.elsewhere {
                     let (episode, size) = (entry.episode, there.size);
@@ -1126,14 +1154,6 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
             }
         }
         f.replace = waiting;
-        if !doubted.is_empty() {
-            doubted.sort_unstable();
-            doubted.dedup();
-            tracing::warn!("{}: new files in doubt for {doubted:?}", t.name);
-            if let Some(series) = f.series {
-                say_in_doubt(services, series, &doubted);
-            }
-        }
     }
     for (id, series, entry) in &replaced {
         pass_on(&mut fus, *id, *series, entry, &[]);
@@ -1437,6 +1457,7 @@ mod tests {
             series: Some(1),
             replace: Vec::new(),
             needs_video: false,
+            picked: false,
         }
     }
 

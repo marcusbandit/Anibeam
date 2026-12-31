@@ -694,6 +694,7 @@ mod tests {
             series: Some(1),
             replace: vec![entry],
             needs_video: false,
+            picked: false,
         }
     }
 
