@@ -267,6 +267,7 @@ pub fn holds(host: &Arc<Host>, to: &Target, series: Option<u64>, asked: &Asked) 
     let answered = there.is_some();
     let now = there.flatten();
     let folders: Vec<String> = names.iter().chain(&folder).map(|n| title_key(n)).collect();
+    let theirs = theirs.or_else(|| by_folder(now.as_deref()?, &library.snapshot, asked, &folders));
     let filling = now.as_deref().map_or_else(Vec::new, |now| {
         filling(now, &library.snapshot, theirs, asked, &folders)
     });
@@ -315,8 +316,14 @@ impl Asked {
     }
 }
 
-fn is_special(format: Option<&str>) -> bool {
-    matches!(format, Some("OVA" | "SPECIAL"))
+/// Whether an entry of this format is what the listings call season 0. None when it may be:
+/// they keep some of the `ONA`s there.
+fn is_special(format: Option<&str>) -> Option<bool> {
+    match format? {
+        "OVA" | "SPECIAL" => Some(true),
+        "ONA" => None,
+        _ => Some(false),
+    }
 }
 
 /// Which of the seasons that files and torrents state are a show's own. One that states
@@ -324,8 +331,8 @@ fn is_special(format: Option<&str>) -> bool {
 #[derive(Clone)]
 struct Seasons {
     show: grid::Show,
-    /// An entry of its own for what a folder calls season 0.
-    special: bool,
+    /// Whether it is an entry of its own for what a folder calls season 0, when known.
+    special: Option<bool>,
     /// Numbered within seasons, so the show's own count is the first's.
     seasoned: bool,
     /// The whole episodes the host has.
@@ -352,8 +359,10 @@ struct Read<'a> {
 }
 
 impl<'a> Read<'a> {
-    fn new(torrent: &'a Torrent) -> Self {
-        let season = facts::season_in_path(&torrent.name);
+    /// `saved` is the season of the folder it is saved in, which its names go before.
+    fn new(torrent: &'a Torrent, saved: Option<u32>) -> Self {
+        let saved = saved.map(|season| (season, false));
+        let season = facts::season_in_path(&torrent.name).or(saved);
         let files = torrent.files.iter();
         Self {
             torrent,
@@ -397,7 +406,7 @@ fn starts_over(before: &BTreeSet<u32>, numbers: &BTreeSet<u32>) -> bool {
 impl Seasons {
     fn new(
         show: grid::Show,
-        special: bool,
+        special: Option<bool>,
         seasoned: bool,
         on_disk: BySeason,
         coming: BySeason,
@@ -423,7 +432,7 @@ impl Seasons {
 
     /// Those of the show asked for, with what the host has of it, `theirs`, and the torrents
     /// that fill it. The host's own match names it, and this device's where the host has
-    /// none.
+    /// none, or one numbered within seasons where this device's is not.
     fn asked(asked: &Self, theirs: Option<&wire::Series>, filling: &[Read]) -> Self {
         let coming = brought(filling);
         let Some(s) = theirs else {
@@ -443,6 +452,8 @@ impl Seasons {
             }
         }
         let seasoned = s.seasoned || s.tvmaze_id.is_some();
+        let is_other = seasoned && s.anilist_id.is_none() && asked.show.anilist;
+        let seasoned = seasoned && !is_other;
         let names = [
             Some(&s.title),
             s.titles.romaji.as_ref(),
@@ -459,13 +470,18 @@ impl Seasons {
         } else {
             asked.show.clone()
         };
-        let total = s.total_episodes.filter(|t| *t > 0);
+        let total = s.total_episodes.filter(|t| *t > 0 && !is_other);
+        let of_host = is_special(s.format.as_deref());
+        let special = match (asked.special, of_host) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (ours, theirs) => ours.or(theirs),
+        };
         Self::new(
             grid::Show {
                 total: total.unwrap_or(asked.show.total),
                 ..show
             },
-            asked.special || is_special(s.format.as_deref()),
+            special,
             asked.seasoned || seasoned,
             on_disk,
             coming,
@@ -577,8 +593,12 @@ impl Seasons {
     /// the host has.
     fn is_another(&self, season: u32) -> bool {
         if season == 0 {
-            let alone = self.has(0) && self.on_disk.len() == 1;
-            return !self.special && !alone;
+            let others = |by: &BySeason| by.keys().any(|season| *season != Some(0));
+            return match self.special {
+                Some(true) => false,
+                Some(false) => !self.has(0) || others(&self.on_disk),
+                None => others(&self.on_disk) || others(&self.coming),
+            };
         }
         if let Some(is_another) = self.told.get(&season) {
             return *is_another;
@@ -626,31 +646,74 @@ fn filling<'a>(
     asked: &Asked,
     folders: &[String],
 ) -> Vec<Read<'a>> {
-    let is_named = |name: &str| {
-        let key = title_key(name);
-        !key.is_empty() && folders.contains(&key)
-    };
-    // The host may be of another system, so its paths are split at either separator.
-    let folder = |path: &str| {
-        path.trim_end_matches(['/', '\\'])
-            .rsplit(['/', '\\'])
-            .next()
-            .is_some_and(is_named)
-    };
-    let fills = |t: &&Torrent| match (t.series_id, theirs) {
-        (Some(id), Some(theirs)) => id == theirs.id,
+    let place = |t: &Torrent| match (t.series_id, theirs) {
+        (Some(id), Some(theirs)) => (id == theirs.id).then_some(None),
         // New in its library since that was last read here, or filed there under titles
         // this device does not know it by. One whose id says it is another show is.
         (Some(id), None) => {
-            !filed(library, id).is_some_and(|s| contradicts(s, asked.anilist))
+            let is_ours = !filed(library, id).is_some_and(|s| contradicts(s, asked.anilist))
                 && now
                     .shows
                     .iter()
-                    .any(|s| s.series_id == id && (is_named(&s.title) || folder(&s.path)))
+                    .any(|s| s.series_id == id && is_in(s, folders));
+            is_ours.then_some(None)
         }
-        (None, _) => folder(&t.save_path) || folder(&t.content_path),
+        (None, _) => {
+            season_folder(&t.save_path, folders).or_else(|| season_folder(&t.content_path, folders))
+        }
     };
-    now.torrents.iter().filter(fills).map(Read::new).collect()
+    let torrents = now.torrents.iter();
+    torrents
+        .filter_map(|t| Some(Read::new(t, place(t)?)))
+        .collect()
+}
+
+fn is_named(name: &str, folders: &[String]) -> bool {
+    let key = title_key(name);
+    !key.is_empty() && folders.contains(&key)
+}
+
+/// The last two folders of a path, the last first. The host may be of another system, so its
+/// paths are split at either separator.
+fn last_two(path: &str) -> (&str, &str) {
+    let path = path.trim_end_matches(['/', '\\']);
+    let mut parts = path.rsplit(['/', '\\']);
+    let mut next = || parts.next().unwrap_or_default();
+    (next(), next())
+}
+
+/// Whether a show a host holds has one of these names, or a folder of one.
+fn is_in(show: &ShowLink, folders: &[String]) -> bool {
+    is_named(&show.title, folders) || is_named(last_two(&show.path).0, folders)
+}
+
+/// Whether a path ends in a folder of one of these names, or in a part of it, then with the
+/// season that is (`Moon Garden/Season 2`).
+fn season_folder(path: &str, folders: &[String]) -> Option<Option<u32>> {
+    let (last, above) = last_two(path);
+    if is_named(last, folders) {
+        return Some(None);
+    }
+    let part = walk::part_named(last)?;
+    let is_ours = is_named(above, folders) && walk::is_part_folder(last, above);
+    is_ours.then_some(Some(match part {
+        walk::Part::Season(n) => n,
+        walk::Part::Ova | walk::Part::Special => 0,
+    }))
+}
+
+/// The series a host files under titles this device does not know, in a folder it does: of
+/// those its torrents fill, whose folders it tells.
+fn by_folder<'a>(
+    now: &TorrentsNow,
+    library: &'a wire::Snapshot,
+    asked: &Asked,
+    folders: &[String],
+) -> Option<&'a wire::Series> {
+    let shows = now.shows.iter().filter(|s| is_in(s, folders));
+    shows
+        .filter_map(|s| filed(library, s.series_id))
+        .find(|s| s.kind == wire::Kind::Show && !contradicts(s, asked.anilist))
 }
 
 /// The series a host files under an id of its own.
@@ -1641,6 +1704,33 @@ mod tests {
             told_of(&now, &unmatched, None, &["Moon Garden"], &ours),
             [(3, 0.5)]
         );
+        // So are the episodes it has there, once no id says it is another show.
+        let folders = [title_key("Moon Garden")];
+        let unknown = asked(&["Moon Garden"], None);
+        let found = |library, asked| by_folder(&now, library, asked, &folders).map(|s| s.id);
+        assert_eq!(found(&unmatched, &ours), Some(5));
+        assert_eq!(found(&other, &unknown), Some(5));
+        assert_eq!(found(&other, &ours), None);
+        assert_eq!(found(&lacks, &ours), None);
+    }
+
+    #[test]
+    fn a_torrent_saved_in_a_season_folder_fills_the_show_above_it() {
+        let library = wire::Snapshot::default();
+        let saved = |path: &str| {
+            let t = Torrent {
+                save_path: path.into(),
+                ..single("Moon Garden - 03.mkv", 3, 0.5)
+            };
+            let first = asked(&["Moon Garden"], Some(1));
+            told_of(&now(vec![t]), &library, None, &["Moon Garden"], &first)
+        };
+        assert_eq!(saved("/anime/Moon Garden/Season 1"), [(3, 0.5)]);
+        assert_eq!(saved("C:\\Anime\\Moon Garden\\Season 1\\"), [(3, 0.5)]);
+        assert!(saved("/anime/Moon Garden/Season 2").is_empty());
+        assert!(saved("/anime/Quiet Harbor/Season 1").is_empty());
+        assert!(saved("/anime/Moon Garden/Quiet Harbor Season 1").is_empty());
+        assert!(saved("Season 1").is_empty());
     }
 
     #[test]
@@ -1829,6 +1919,32 @@ mod tests {
         assert_eq!(of(&over, vec![]).0, (1..=5).collect::<Vec<u32>>());
         let twice = long([had(1, 1..=100), had(2, 90..=100)].concat());
         assert_eq!(of(&twice, coming(2, 101..=101)).1, [101]);
+        // Matched on AniList here, the show keeps its own count though the host's match
+        // numbers it within seasons.
+        let by_season = wire::Series {
+            tvmaze_id: Some(9),
+            total_episodes: Some(12),
+            ..series(5, "Moon Garden", &had(1, 1..=12))
+        };
+        let names = vec!["Moon Garden".to_string()];
+        let ours = Asked::new(Some(1), names, Some(24), None, false);
+        let told = |ours: &Asked| {
+            let seasons = Seasons::asked(&ours.seasons, Some(&by_season), &[]);
+            (seasons.show.total, seasons.seasoned)
+        };
+        assert_eq!(told(&ours), (24, false));
+        assert_eq!(told(&nothing), (12, true));
+        let coming_there = now(coming(2, 13..=13)
+            .into_iter()
+            .map(|t| Torrent {
+                series_id: Some(5),
+                ..t
+            })
+            .collect());
+        assert_eq!(
+            told_of(&coming_there, &library, Some(&by_season), &[], &ours),
+            [(13, 0.5)]
+        );
         // A numeral is part of the name of a show numbered within seasons.
         let numeral = |episodes: Vec<(Option<u32>, u32)>| wire::Series {
             tvmaze_id: Some(1),
@@ -1882,6 +1998,17 @@ mod tests {
         assert_eq!(told_as(&of(None, true)), [(4, 0.5)]);
         assert_eq!(told_as(&of(None, false)), both);
         assert!(!of(Some("OVA"), false).seasons.is_another(0));
+        // Of a format not known, or one the listings keep there at times, season 0 is left
+        // out only beside another.
+        let extra = single("[Group] Moon Garden S00E02", 2, 0.5);
+        let alone = self::now(vec![extra.clone()]);
+        let beside = self::now(vec![extra, single("[Group] Moon Garden S01E04", 4, 0.5)]);
+        let told = |now, asked: &Asked| told_of(now, &library, None, &["Moon Garden"], asked);
+        for format in [None, Some("ONA")] {
+            assert_eq!(told(&alone, &of(format, false)), [(2, 0.5)]);
+            assert_eq!(told(&beside, &of(format, false)), [(4, 0.5)]);
+        }
+        assert!(told(&alone, &of(Some("TV"), false)).is_empty());
         assert!(of(Some("TV"), false).seasons.is_another(0));
         // The host has an episode of it and no match: this device's still tells them apart.
         let mut there = now.clone();
