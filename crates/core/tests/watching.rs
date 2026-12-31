@@ -193,10 +193,11 @@ fn the_page_paints_the_cache_and_the_refresh_fills_it_behind() {
     assert_eq!(frieren_entry.anilist_id, 154587);
     assert_eq!(one_piece.anilist_id, 21);
 
-    // The stored row wins over the list's thinner copy of it, and the
-    // duplicate under the second list never displaces the first.
+    // The stored row wins over the list's thinner copy of it, but for the
+    // count, which AniList has raised since (#2239), and the duplicate under
+    // the second list never displaces the first.
     assert_eq!(frieren_entry.title, "Sousou no Frieren");
-    assert_eq!(frieren_entry.total, Some(28));
+    assert_eq!(frieren_entry.total, Some(30));
     assert_eq!(frieren_entry.progress, 5);
     assert_eq!(frieren_entry.score, Some(8.5));
     assert!(!frieren_entry.repeating);

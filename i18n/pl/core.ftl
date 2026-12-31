@@ -808,6 +808,13 @@ core-trackers-past-the-count =
         [many] { $total } odcinków
        *[other] { $total } odcinka
     }. Zmień numerację plików na stronie serialu.
+core-trackers-past-the-count-here =
+    Odcinek { $episode } serialu { $show } nie został zapisany na Twojej liście, bo lista ma dla niego tylko { $total ->
+        [one] { $total } odcinek
+        [few] { $total } odcinki
+        [many] { $total } odcinków
+       *[other] { $total } odcinka
+    }.
 core-trackers-score-out-of-range = { $score } musi mieścić się w zakresie od 0 do 10
 core-trackers-notes-too-long = notatki nie mogą przekraczać { $max } znaków
 core-trackers-nothing-picked = nic nie wybrano

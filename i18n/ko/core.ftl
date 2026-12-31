@@ -692,6 +692,7 @@ core-trackers-server-error = { $tracker } 서버 오류({ $status }). 나중에 
 core-trackers-error-see-log = { $tracker } 오류. 활동 로그를 확인하세요.
 core-trackers-episode-not-whole = { $episode }은(는) 0보다 큰 정수여야 해요
 core-trackers-past-the-count = { $show } { $episode }화가 목록에 저장되지 않았어요. 목록에는 { $total }화만 있으니 작품 페이지에서 파일 번호를 다시 매기세요.
+core-trackers-past-the-count-here = 목록에 { $total }화만 있어서 { $show } { $episode }화가 목록에 저장되지 않았어요.
 core-trackers-score-out-of-range = { $score }은(는) 0~10 사이여야 해요
 core-trackers-notes-too-long = 메모는 { $max }자를 넘을 수 없어요
 core-trackers-nothing-picked = 선택한 항목 없음

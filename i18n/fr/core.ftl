@@ -718,6 +718,11 @@ core-trackers-past-the-count =
         [one] { $total } épisode
        *[other] { $total } épisodes
     } pour cette série. Renumérotez les fichiers depuis la page de la série.
+core-trackers-past-the-count-here =
+    L'épisode { $episode } de { $show } n'a pas été enregistré dans votre liste, car la liste ne compte que { $total ->
+        [one] { $total } épisode
+       *[other] { $total } épisodes
+    } pour cette série.
 core-trackers-score-out-of-range = { $score } doit être compris entre 0 et 10
 core-trackers-notes-too-long = les notes ne peuvent pas dépasser { $max } caractères
 core-trackers-nothing-picked = rien de sélectionné

@@ -121,6 +121,7 @@ pub const AIRING_SCHEDULE_QUERY: &str = r"
     Media(id: $id, idMal: $idMal, type: ANIME) {
       id
       status
+      episodes
       nextAiringEpisode {
         episode
         airingAt
@@ -672,6 +673,8 @@ pub struct Schedule {
     /// refresh is what notices a series stopped airing, since it is the
     /// only fetch a releasing series sees again once it is matched.
     pub status: Option<String>,
+    /// The media's own count, which AniList raises when a season runs longer.
+    pub episodes: Option<u32>,
 }
 
 pub struct AnilistClient {

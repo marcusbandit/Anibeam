@@ -719,6 +719,11 @@ core-trackers-past-the-count =
         [one] { $total } aflevering
        *[other] { $total } afleveringen
     } heeft. Hernummer de bestanden op de pagina van de serie.
+core-trackers-past-the-count-here =
+    Aflevering { $episode } van { $show } is niet opgeslagen op je lijst, omdat de lijst hiervoor maar { $total ->
+        [one] { $total } aflevering
+       *[other] { $total } afleveringen
+    } heeft.
 core-trackers-score-out-of-range = { $score } moet tussen 0 en 10 liggen
 core-trackers-notes-too-long = notities mogen niet langer zijn dan { $max } tekens
 core-trackers-nothing-picked = niets geselecteerd

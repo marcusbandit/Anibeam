@@ -276,25 +276,31 @@ fn season_past_the_count(
     Ok(past_the_count(conn, target, first)?.map(|total| (first, total)))
 }
 
-/// Whether a rewatch kept here could never finish on a tracker (#2239): it has
-/// got past the entry's count, or the season it is of is all numbered past it.
-/// Says so in the activity log.
+/// The first season on disk that is not the specials.
+fn first_season(conn: &Connection, series: u64) -> Result<u32, CoreError> {
+    let season: Option<u32> = conn.query_row(
+        "SELECT MIN(COALESCE(season, 1)) FROM files
+         WHERE series_id = ?1 AND kind = 'episode' AND number > 0 AND COALESCE(season, 1) > 0",
+        params![series as i64],
+        |r| r.get(0),
+    )?;
+    Ok(season.unwrap_or(1))
+}
+
+/// Whether a rewatch kept here could never finish on a tracker (#2239): the
+/// next episode of it is past the entry's count, or its season is all numbered
+/// past it. Says so in the activity log.
 pub(crate) fn rewatch_past_the_count(
     services: &Services,
     target: &Targets,
     progress: u32,
 ) -> Result<bool, CoreError> {
     let past = services.store.read(|c| {
-        if let Some(total) = past_the_count(c, target, progress)? {
-            return Ok(Some((progress, total)));
+        let next = progress + 1;
+        if let Some(total) = past_the_count(c, target, next)? {
+            return Ok(Some((next, total)));
         }
-        let season: Option<u32> = c.query_row(
-            "SELECT MIN(COALESCE(season, 1)) FROM files
-             WHERE series_id = ?1 AND kind = 'episode' AND number > 0 AND COALESCE(season, 1) > 0",
-            params![target.series as i64],
-            |r| r.get(0),
-        )?;
-        season_past_the_count(c, target, season.unwrap_or(1))
+        season_past_the_count(c, target, first_season(c, target.series)?)
     })?;
     if let Some((episode, total)) = past {
         say_past_the_count(services, target, episode, total);
@@ -303,21 +309,37 @@ pub(crate) fn rewatch_past_the_count(
 }
 
 /// Says in the activity log why a number past the count went nowhere. The
-/// log is the owner's, and says nothing of another person's watching.
+/// log is the owner's, and says nothing of another person's watching. It asks
+/// for the files to be renumbered only where every one is past the count: next
+/// to the entry's own season, a later one is numbered as it should be.
 fn say_past_the_count(services: &Services, target: &Targets, episode: u32, total: u32) {
     if target.profile != OWNER {
         return;
     }
     let show = &target.folder_name;
-    services.bus.say(
-        Level::Warn,
-        Stage::Trackers,
+    let whole = services
+        .store
+        .read(|c| season_past_the_count(c, target, first_season(c, target.series)?))
+        .is_ok_and(|past| past.is_some());
+    let words = if whole {
         anibeam_contract::words!(
             "core-trackers-past-the-count",
             episode = episode,
             show = show,
             total = total
-        ),
+        )
+    } else {
+        anibeam_contract::words!(
+            "core-trackers-past-the-count-here",
+            episode = episode,
+            show = show,
+            total = total
+        )
+    };
+    services.bus.say(
+        Level::Warn,
+        Stage::Trackers,
+        words,
         format!("episode {episode} of {show} is past its {total} episodes, nothing sent"),
         EventBody::Notice,
     );
@@ -672,12 +694,12 @@ pub fn set_progress_as(
         .store
         .read(|c| targets_for(c, series, profile))?;
     let pressed = episode.map(|e| e.floor() as u32);
-    let (past, entrys) = trackers.services.store.read(|c| {
+    let (past, entrys, counted) = trackers.services.store.read(|c| {
         let past = past_the_count(c, &target, pressed.unwrap_or(progress))?;
         let entrys = past.is_none()
             && (pressed.is_some()
                 || season_past_the_count(c, &target, season.unwrap_or(1))?.is_none());
-        Ok((past, entrys))
+        Ok((past, entrys, of_the_entry(c, &target, pressed, progress)?))
     })?;
     if kept_here(&trackers.services, &target, true)? {
         // A rewatch keeps its own count, and what the first watch finished
@@ -715,7 +737,7 @@ pub fn set_progress_as(
             .store
             .read(|c| local::counts_the_entry(c, series, season.unwrap_or(1)))?;
         if whole && entrys {
-            owed::keep_for_sign_in(trackers, &target, progress, true);
+            owed::keep_for_sign_in(trackers, &target, counted, true);
         }
         return Ok(None);
     }
@@ -728,16 +750,12 @@ pub fn set_progress_as(
             reason: Refusal::Unmatched,
         });
     }
-    let progress = trackers
-        .services
-        .store
-        .read(|c| of_the_entry(c, &target, pressed, progress))?;
-    owed::keep_for_sign_in(trackers, &target, progress, true);
+    owed::keep_for_sign_in(trackers, &target, counted, true);
     start(
         trackers,
         JobKind::SetProgress,
         target,
-        Action::Progress { progress },
+        Action::Progress { progress: counted },
     )
     .map(Some)
 }
@@ -1019,8 +1037,9 @@ pub fn start_rewatch_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    // No mark past the entry's count lands, so none would ever end it (#2239)
-    let whole = episode.floor() as u32;
+    // No mark past the entry's count lands, so none would ever end it (#2239).
+    // After 12.5 of 12 nothing is left to mark either.
+    let whole = episode.ceil() as u32;
     let past = trackers
         .services
         .store

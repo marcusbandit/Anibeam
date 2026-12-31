@@ -1216,7 +1216,7 @@ fn said_past(c: &anibeam_core::events::Collector) -> Vec<String> {
     c.events()
         .iter()
         .filter_map(|e| e.plain_words.as_ref())
-        .filter(|w| w.id == "core-trackers-past-the-count")
+        .filter(|w| w.id.starts_with("core-trackers-past-the-count"))
         .map(|w| match &w.args["episode"] {
             WordValue::Number { value } => value.to_string(),
             WordValue::Text { value } => value.clone(),
@@ -1380,6 +1380,11 @@ fn a_stray_past_the_end_marks_nothing() {
         assert_eq!(answer, Err(UNMATCHED), "{progress}");
     }
     assert_eq!(said_past(&c), ["13", "13"]);
+    let asked = |e: &Event| {
+        let words = e.plain_words.as_ref();
+        words.is_some_and(|w| w.id == "core-trackers-past-the-count")
+    };
+    assert!(!c.events().iter().any(asked), "1 to 12 are numbered right");
     assert!(http.requests().is_empty());
 
     entry(&http, 5, "CURRENT", 0);
@@ -1542,6 +1547,39 @@ fn a_season_numbered_on_starts_no_rewatch() {
     }
 }
 
+/// After 12.5 of 12 no episode is left to mark, so a rewatch cannot start
+/// there either.
+#[test]
+fn a_rewatch_does_not_start_after_the_last_episode() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, files) = numbered_on(&core, Some(2), 12, "completed");
+    core.store()
+        .write(move |c| {
+            for (n, file) in files.iter().enumerate() {
+                let number = if n == 11 { 12.5 } else { n as f64 + 1.0 };
+                c.execute(
+                    "UPDATE files SET number = ?2 WHERE id = ?1",
+                    rusqlite::params![*file as i64, number],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.asks_rewatch.len(), 11);
+    let started = core.call(Call::StartRewatch {
+        series,
+        episode: 12.5,
+        season: Some(2),
+    });
+    assert_eq!(started, Err(UNMATCHED));
+    assert_eq!(said_past(&c), ["13"]);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+}
+
 /// A rewatch of such a season kept here stays here when the list moves up to a
 /// tracker, where nothing could end it.
 #[test]
@@ -1572,16 +1610,103 @@ fn a_rewatch_past_the_count_does_not_move_up() {
     .unwrap();
 
     fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
-    let job = job_of(
-        core.call(Call::MoveLists {
-            tracker: Tracker::Anilist,
-            series: vec![series],
-        })
-        .unwrap(),
-    );
+    let job = job_of(core.call(move_up(series)).unwrap());
     common::wait_job(&c, job);
     assert_eq!(said_past(&c), ["13"]);
     assert!(http.requests().is_empty(), "{:?}", http.requests());
+
+    // The score kept beside it still goes to a show the tracker has
+    let score = Some(8.0);
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+    core.call(Call::SetScore { series, score }).unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 12, "completed", None);
+    age_entry(&core, "anilist", 1, 86_400);
+    entry(&http, 12, "COMPLETED", 0);
+    saved(&http);
+    let job = job_of(core.call(move_up(series)).unwrap());
+    common::wait_job(&c, job);
+    let writes = graphql_variables(&http, "SaveMediaListEntry");
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert_eq!(writes[0]["scoreRaw"], 80);
+}
+
+fn move_up(series: u64) -> Call {
+    Call::MoveLists {
+        tracker: Tracker::Anilist,
+        series: vec![series],
+    }
+}
+
+/// Both seasons in one folder: a rewatch of the second counts the whole first
+/// one as seen again, and stands at 12 of 12 with nothing left to end it.
+#[test]
+fn a_rewatch_at_the_count_does_not_move_up() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, Some(2), 0, "watching");
+    for n in 1..=12 {
+        let path = format!("/lib/Example Show 2/S01E{n:02}.mkv");
+        fixtures::insert_file(&core, series, &path, f64::from(n), Some(1), "episode", 1);
+    }
+    for tracker in [Tracker::Anilist, Tracker::Mal] {
+        core.call(Call::DisconnectTracker { tracker }).unwrap();
+    }
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM tracker_entries", [])?;
+            Ok(())
+        })
+        .unwrap();
+    core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    })
+    .unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let job = job_of(core.call(move_up(series)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(said_past(&c), ["13"]);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+}
+
+/// Only MyAnimeList is connected, and it has no such show: the list kept here
+/// holds the rewatch, so the player asks about one.
+#[test]
+fn a_rewatch_the_tracker_does_not_carry_is_asked_about() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let (series, files) = numbered_on(&core, Some(2), 0, "watching");
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+    fixtures::match_series(&core, series, Some(1), None);
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM tracker_entries", [])?;
+            c.execute(
+                "INSERT INTO mal_lookups (anilist_id, mal_id, looked_at) VALUES (1, NULL, ?1)",
+                [anibeam_core::time::now_secs()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let status = ListStatus::Completed;
+    core.call(Call::SetListStatus { series, status }).unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.asks_rewatch, files);
+    let started = core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    });
+    assert_eq!(started, Ok(Reply::Ok));
 }
 
 /// A show whose count nobody publishes takes any number, also past the count

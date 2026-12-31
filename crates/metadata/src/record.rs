@@ -692,6 +692,24 @@ pub fn write_stub(tx: &Transaction, s: &StubWrite) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The count AniList publishes now, over the one from when the show was
+/// matched: a season that runs longer than first said has it raised, and an
+/// episode past the old one would be turned away as not the entry's (#2239).
+/// AniList naming none is no reason to clear it. Whether it changed.
+pub fn write_count(
+    tx: &Transaction,
+    anilist_id: u64,
+    episodes: Option<u32>,
+) -> Result<bool, CoreError> {
+    let Some(count) = episodes.filter(|n| *n > 0) else {
+        return Ok(false);
+    };
+    Ok(tx.execute(
+        "UPDATE anilist_media SET episodes = ?2 WHERE id = ?1 AND episodes IS NOT ?2",
+        params![as_i64(anilist_id), i64::from(count)],
+    )? > 0)
+}
+
 /// What a relation's other end or a recommendation's target knows about
 /// itself. `episodes` is not in that reply, so it stays blank for the
 /// watching refresh to fill; a relation's end carries its banner and its

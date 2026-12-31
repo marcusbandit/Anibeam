@@ -471,8 +471,10 @@ fn write(tx: &Transaction, rows: &[Row], now: i64, started: i64) -> Result<(), C
         )?;
         // Before the episode row, which references it, and only ever
         // filling blanks: the row may be a fetched one, and the list's
-        // thinner copy of a title must not replace it.
+        // thinner copy of a title must not replace it. The count is the one
+        // field that goes out of date.
         record::write_stub(tx, &row.media)?;
+        record::write_count(tx, row.media_id, row.media.episodes)?;
         if let Some((episode, at)) = row.next_airing {
             tx.execute(
                 AIRING_UPSERT,

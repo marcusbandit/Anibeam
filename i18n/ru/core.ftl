@@ -810,6 +810,13 @@ core-trackers-past-the-count =
         [many] { $total } серий
        *[other] { $total } серии
     }. Перенумеруйте файлы на странице сериала.
+core-trackers-past-the-count-here =
+    Серия { $episode } сериала «{ $show }» не сохранена в ваш список, потому что в списке для него только { $total ->
+        [one] { $total } серия
+        [few] { $total } серии
+        [many] { $total } серий
+       *[other] { $total } серии
+    }.
 core-trackers-score-out-of-range = { $score } должно быть от 0 до 10
 core-trackers-notes-too-long = заметки не могут быть длиннее { $max } символов
 core-trackers-nothing-picked = ничего не выбрано

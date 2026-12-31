@@ -228,6 +228,7 @@ async fn run(
         // moved; a part the tracker refused says so in the log on its own.
         let mut landed = false;
         let mut refused = false;
+        let mut held = false;
         let rewatch = row.status == Some(ListStatus::Watching)
             && row.tracker_status == Some(ListStatus::Repeating);
         if let Some(status) = row
@@ -251,13 +252,18 @@ async fn run(
                 }
                 status => Some(writes::Action::status(status)),
             };
-            let moved = match action {
-                Some(action) => sent(&trackers, ctx, t, &target, media_id, user_id, action).await,
-                None => false,
-            };
-            match moved {
-                true => landed = true,
-                false => refused = true,
+            match action {
+                // The score still goes to a show the tracker has
+                None => {
+                    held = true;
+                    refused = row.tracker_status.is_none();
+                }
+                Some(action) => {
+                    match sent(&trackers, ctx, t, &target, media_id, user_id, action).await {
+                        true => landed = true,
+                        false => refused = true,
+                    }
+                }
             }
         }
         if let Some(score) = row.score.filter(|s| Some(*s) != row.tracker_score)
@@ -286,7 +292,7 @@ async fn run(
                 })
                 .await?;
             moved += 1;
-        } else if refused {
+        } else if refused || held {
             failed += 1;
         }
         if let Ok(Some(card)) = anibeam_metadata::apply::card_for(&trackers.services, series).await
