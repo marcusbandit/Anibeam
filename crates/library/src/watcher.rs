@@ -351,7 +351,7 @@ struct Place {
     above: Vec<PathBuf>,
     /// With no debouncer: that reads a folder deleted and made again on a Mac
     /// as nothing at all, and takes a moment to stop.
-    watch: Option<RecommendedWatcher>,
+    _watch: Option<RecommendedWatcher>,
     /// While it is away on a mounted network share.
     share: Option<ShareWait>,
 }
@@ -650,7 +650,7 @@ impl Watcher {
                 } else {
                     Vec::new()
                 },
-                watch,
+                _watch: watch,
                 share: None,
             };
             let old = {
