@@ -1295,11 +1295,12 @@ pub fn subscribe(
     series: Option<u64>,
 ) -> Result<u64, CoreError> {
     let owner = downloads.clone();
-    let home = show_folder(&owner.services, series)?;
+    let home = show_folder(&owner.services, series);
     Ok(owner
         .services.jobs
         .clone()
         .start(JobKind::Subscribe, async move |ctx| {
+            let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let _one = owner.follows.lock().await;
             let mut result = backend
@@ -1601,7 +1602,7 @@ async fn rewire_subscription(
     .await?;
     result.feed_url = feed_url;
     result.must_contain = def["mustContain"].as_str().unwrap_or("").to_string();
-    result.must_not_contain = def["mustNotContain"].as_str().unwrap_or("").to_string();
+    result.must_not_contain = rewire::excluded(&def);
     Ok(())
 }
 
@@ -1750,16 +1751,17 @@ pub fn download_telling(
         anibeam_foundation::time::now_secs(),
     );
     let followups = replace::prepare(&owner.services.store, &plan.now, &options)?;
-    let home = show_folder(&owner.services, options.series)?;
+    let home = show_folder(&owner.services, options.series);
     let mut plan = plan;
     for roll in &mut plan.rolls {
-        roll.home = home.clone();
+        roll.home = home.clone().ok().flatten();
     }
     Ok(owner
         .services
         .jobs
         .clone()
         .start(JobKind::Download, async move |_| {
+            let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let result = backend
                 .download(&plan.now, name.as_deref(), home.as_deref())
@@ -1768,6 +1770,12 @@ pub fn download_telling(
             move_home(&owner, &plan.now, &result, home.as_deref());
             let mut extra = replace::describe(&options, &followups);
             extra.push_str(&rolling::describe(&plan));
+            // A show new to the library rolls on into the folder its first episodes went to
+            if home.is_none() && settings::files_here(&settings::read(&owner.services)?) {
+                for roll in &mut plan.rolls {
+                    roll.home = Some(result.save_path.clone());
+                }
+            }
             rolling::after_add(&owner, plan.rolls, &plan.now, &result.hashes).await;
             if let Some(tell) = tell {
                 let _ = tell.send(result.clone());
@@ -1799,21 +1807,41 @@ pub fn download_telling(
 /// are saved straight into: the show is already on disk, so its episodes go
 /// where it is, never under the save root as a second folder. None when the
 /// download is for no library show, the folder is gone, or the client keeps
-/// its files on another machine, whose paths are its own.
+/// its files on another machine, whose paths are its own. An error while the show's drive is
+/// out: the episode waits for it.
 fn show_folder(services: &Services, series: Option<u64>) -> Result<Option<String>, CoreError> {
     let Some(id) = series else { return Ok(None) };
     let home = AnirssHome::of(&services.paths);
     let (path, s) = services.store.read(move |c| {
         let path = c
             .query_row(
-                "SELECT path FROM series WHERE id = ?1 AND kind = 'show' AND missing_since IS NULL",
+                "SELECT path, missing_since IS NOT NULL FROM series WHERE id = ?1 AND kind = 'show'",
                 [id as i64],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
             )
             .ok();
         Ok((path, settings::load_stored(c, &home)?))
     })?;
-    Ok(path.filter(|p| settings::files_here(&s) && still_there(Some(p)).is_some()))
+    let Some((path, missing)) = path.filter(|_| settings::files_here(&s)) else {
+        return Ok(None);
+    };
+    // A show marked missing may be so because its drive is out
+    let there = reachable(services, Some(&path))?;
+    Ok(there.filter(|_| !missing).map(str::to_string))
+}
+
+/// `still_there`, refused while the folder is on a library drive that is out: another folder
+/// would split the show over two drives (#1690).
+pub(crate) fn reachable<'a>(
+    services: &Services,
+    path: Option<&'a str>,
+) -> Result<Option<&'a str>, CoreError> {
+    if let Some(p) = path
+        && let Some(path) = paths::drive_away(services, p)?
+    {
+        return Err(CoreError::Unavailable { path });
+    }
+    Ok(still_there(path))
 }
 
 /// A show folder the client will take as a save path: still on disk, and a name
@@ -2163,6 +2191,15 @@ pub fn remove_show(
                     candidates.push(trash::Candidate::Series { path });
                 }
                 sources = all_sources;
+            }
+            // With the drive out nothing would reach the trash, and the files would come back
+            // with it (#1690)
+            for candidate in &candidates {
+                let at = match candidate {
+                    trash::Candidate::Torrent { save_path, .. } => save_path,
+                    trash::Candidate::Series { path } => path,
+                };
+                reachable(&owner.services, Some(at))?;
             }
             let home = std::env::home_dir();
             let targets = if takes_files {
@@ -3299,14 +3336,15 @@ pub fn repair_subscription(downloads: &Arc<Downloads>, name: String) -> Result<u
         .clone()
         .start(JobKind::RepairSubscription, async move |ctx| {
             let qbt = qbt_client(&owner).await?;
-            let rules = qbt.rules().await?;
-            let def = rules.get(&name).cloned().ok_or_else(|| {
+            let missing = || {
                 CoreError::service(
                     qbt::SERVICE,
                     "rule_missing",
                     anibeam_contract::i18n::tr("core-downloads-no-rule", &[("name", name.as_str().into())]),
                 )
-            })?;
+            };
+            let rules = qbt.rules().await?;
+            let def = rules.get(&name).cloned().ok_or_else(missing)?;
             let url = def["affectedFeeds"][0].as_str().unwrap_or("").to_string();
             let host = anibeam_net::host_shown(&url);
             let (key, value) = rewire::search_param(&url).ok_or_else(|| {
@@ -3351,7 +3389,11 @@ pub fn repair_subscription(downloads: &Arc<Downloads>, name: String) -> Result<u
                     continue;
                 }
                 let terms = rewire::local_terms(&value, &candidate);
-                let narrowed = rewire::narrowed(&def, &terms, &next);
+                // The searches took a while: the rule is read again for what changed in it
+                let _one = owner.rules.lock().await;
+                let rules = qbt.rules().await?;
+                let def = rules.get(&name).ok_or_else(missing)?;
+                let narrowed = rewire::narrowed(def, &terms, &next);
                 swap_feed(&qbt, &rules, &name, &narrowed, &url, &next).await?;
                 let must = narrowed["mustContain"].as_str().unwrap_or("").to_string();
                 return Ok(Finished {
@@ -3411,7 +3453,7 @@ pub fn read_rule(downloads: &Arc<Downloads>, name: String) -> Result<Reply, Core
                 name: name.clone(),
                 enabled: def["enabled"].as_bool().unwrap_or(true),
                 must_contain: text("mustContain"),
-                must_not_contain: text("mustNotContain"),
+                must_not_contain: rewire::excluded(&def),
                 save_path: def["savePath"]
                     .as_str()
                     .filter(|s| !s.is_empty())

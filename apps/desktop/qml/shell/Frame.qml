@@ -1077,6 +1077,7 @@ FocusScope {
             width: Math.min(parent.width - theme.space(8), toastRow.implicitWidth + theme.space(4))
             height: toastCol.implicitHeight + theme.space(1)
             property var action: null
+            property var dismiss: null
             property string detail: ""
             property bool detailOpen: false
             HoverHandler { id: toastHover }
@@ -1123,7 +1124,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     round: true; flat: true; takesFocus: false
                     icon: "x"
-                    onClicked: toastBox.visible = false
+                    onClicked: { toastBox.visible = false; if (toastBox.dismiss) toastBox.dismiss() }
                     Tooltip { msg: "action-close" }
                 }
             }
@@ -1164,10 +1165,24 @@ FocusScope {
     onFirstPagePaintedChanged: if (notesStarted) startRest()
     function startRest() {
         if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.need().start(); updateNotice.check() }
+        frame.showTrackerNotice()
         frame.noteSources()
         roomState.refresh()
     }
     function openWhatsNew() { whatsNew.need().open() }
+    // The core signed MyAnimeList out at launch and asks for a new sign-in (#1416). Once a
+    // run; the core brings it back next launch until its x is pressed or the account connects.
+    // The core starts beside the window, so it is asked again when the trackers change.
+    property bool trackerNoticeShown: false
+    Connections { target: Door; enabled: frame.firstPagePainted; function onTrackersChanged() { frame.showTrackerNotice() } }
+    function showTrackerNotice() {
+        if (frame.trackerNoticeShown || Shell.shoot !== "" || Shell.driveOut !== "") return
+        var r = Door.call("GetTrackerNotice", {})
+        if (r.error || !r.reply.message) return
+        frame.trackerNoticeShown = true
+        frame.toast(r.reply.message, 12, words.t("action-connect"), function() { frame.openConnect("Mal") })
+        toastBox.dismiss = function() { Door.call("DismissTrackerNotice", {}) }
+    }
 
     // ---- The first scan of a folder added while the app runs (#206): once its scan and the
     // lookup after it settle, the summary says what it found. Folders known at start are the
@@ -1413,6 +1428,7 @@ FocusScope {
         toastText.text = text
         toastAct.text = actionText || ""
         toastBox.action = action || null
+        toastBox.dismiss = null
         toastBox.visible = true
         toastTimer.interval = (seconds || (action ? 8 : 4)) * 1000
         toastTimer.restart()

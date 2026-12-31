@@ -1409,6 +1409,7 @@ fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
             read,
             series,
             episodes,
+            ..
         } =
             p.a.call(Call::TargetHas {
                 to: aimed(&p.host),
@@ -1426,6 +1427,26 @@ fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
     assert_eq!(ask(None, &["quiet harbor"]), (true, true, vec![1, 2]));
     assert_eq!(ask(None, &["Paper Lanterns"]), (true, false, vec![]));
     let _ = &p.b_c;
+}
+
+/// Points a core at a torrent client that its stand-in network answers for.
+fn with_client(core: &Core) {
+    let settings = DownloadSettings {
+        torrent_client: TorrentClient::Qbittorrent,
+        torrent_mode: TorrentMode::Existing,
+        torrent_url: "http://localhost:9090".into(),
+        torrent_username: "me".into(),
+        has_torrent_password: false,
+        saved_clients: Vec::new(),
+        active_client: String::new(),
+        prune_finished_feeds: true,
+        rolling: Default::default(),
+    };
+    core.call(Call::SetDownloadSettings {
+        settings,
+        torrent_password: Some("pw".into()),
+    })
+    .unwrap();
 }
 
 /// What `core` says when it asks `to` for its torrents, with nothing said before counted.
@@ -1457,22 +1478,7 @@ fn what_a_host_is_downloading_is_read_from_here() {
     let (a_dir, a, a_c) = common::open_core_with_http(anibeam_core::net::FakeHttp::new());
     let (b_dir, b, b_c) = common::open_core_with_http(client.clone());
     shows(b_dir.path(), &b, &b_c, &["Moon Garden"]);
-    let settings = DownloadSettings {
-        torrent_client: TorrentClient::Qbittorrent,
-        torrent_mode: TorrentMode::Existing,
-        torrent_url: "http://localhost:9090".into(),
-        torrent_username: "me".into(),
-        has_torrent_password: false,
-        saved_clients: Vec::new(),
-        active_client: String::new(),
-        prune_finished_feeds: true,
-        rolling: Default::default(),
-    };
-    b.call(Call::SetDownloadSettings {
-        settings,
-        torrent_password: Some("pw".into()),
-    })
-    .unwrap();
+    with_client(&b);
     a.read_host_libraries(vec![serve(&rt, &b)]);
     let host = the_host(&a);
 
@@ -1585,4 +1591,113 @@ fn a_read_of_the_torrents_ends_though_the_asker_hung_up() {
         assert!(std::time::Instant::now() < until, "the read was cut short");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The episodes a host is still downloading are on the way, not missing (#1829).
+#[test]
+fn what_a_host_is_downloading_of_a_show_is_told_with_what_it_holds() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let client = anibeam_core::net::FakeHttp::new();
+    let (_a_dir, a, a_c) = common::open_core_with_http(anibeam_core::net::FakeHttp::new());
+    let (b_dir, b, b_c) = common::open_core_with_http(client.clone());
+    shows(b_dir.path(), &b, &b_c, &["Moon Garden"]);
+    with_client(&b);
+    a.read_host_libraries(vec![serve(&rt, &b)]);
+    let host = the_host(&a);
+    type Told = (bool, Vec<u32>, Vec<(u32, f64)>);
+    let ask = |name: &str| -> Told {
+        let Reply::TargetShow {
+            read,
+            series,
+            episodes,
+            downloading,
+        } = a
+            .call(Call::TargetHas {
+                to: aimed(&host),
+                series: None,
+                anilist: None,
+                names: vec![name.into()],
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(read);
+        let downloading = downloading.iter().map(|e| (e.number, e.progress));
+        (series.is_some(), episodes, downloading.collect())
+    };
+    assert_eq!(ask("Moon Garden"), (true, vec![1, 2], vec![]));
+
+    let lib = b_dir.path().join("lib");
+    let lib = lib.to_string_lossy();
+    let torrent = |hash: &str, show: &str, name: &str, progress: f64, done: i64| {
+        serde_json::json!({
+            "hash": hash, "name": name, "progress": progress, "size": 400,
+            "state": if progress < 1.0 { "downloading" } else { "uploading" },
+            "completion_on": done, "save_path": format!("{lib}/{show}"),
+            "content_path": format!("{lib}/{show}/{name}"),
+        })
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let batch = |progress: f64, done: i64| {
+        torrent(
+            "aa",
+            "Moon Garden",
+            "[Group] Moon Garden - 03-05",
+            progress,
+            done,
+        )
+    };
+    let single = torrent(
+        "bb",
+        "Moon Garden",
+        "[Group] Moon Garden - 06.mkv",
+        0.25,
+        -1,
+    );
+    // Finished long ago and gone from the library since: nobody has it.
+    let old = torrent("cc", "Moon Garden", "[Group] Moon Garden - 07.mkv", 1.0, 1);
+    // A show the host's library does not have yet.
+    let new = torrent(
+        "dd",
+        "Quiet Harbor",
+        "[Group] Quiet Harbor - 01.mkv",
+        0.5,
+        -1,
+    );
+    let read = |listed: Vec<serde_json::Value>, files: &[&str]| {
+        client.push_for("torrents/info", 200, serde_json::json!(listed).to_string());
+        for f in files {
+            client.push_for("torrents/files", 200, *f);
+        }
+        client.push_for("transfer/info", 200, "{}");
+        progress(&a, &a_c, aimed(&host)).expect("the host answers")
+    };
+    let inside = r#"[
+        {"name": "[Group] Moon Garden - 03.mkv", "size": 1, "progress": 1, "priority": 1},
+        {"name": "[Group] Moon Garden - 04.mkv", "size": 1, "progress": 0.5, "priority": 1},
+        {"name": "[Group] Moon Garden - 05.mkv", "size": 1, "progress": 0, "priority": 0}
+    ]"#;
+    read(
+        vec![batch(0.5, -1), single.clone(), old.clone(), new.clone()],
+        &[inside, "[]", "[]"],
+    );
+    assert_eq!(
+        ask("Moon Garden"),
+        (true, vec![1, 2], vec![(3, 1.0), (4, 0.5), (6, 0.25)])
+    );
+    assert_eq!(ask("quiet harbor"), (false, vec![], vec![(1, 0.5)]));
+    assert_eq!(ask("Paper Lanterns"), (false, vec![], vec![]));
+
+    // The batch lands: its episodes stay had, though the client no longer tells its files
+    // and the library here is from before.
+    read(vec![batch(1.0, now), single, old, new], &["[]", "[]"]);
+    assert_eq!(
+        ask("Moon Garden").2,
+        [(3, 1.0), (4, 1.0), (6, 0.25)],
+        "what just landed is not a gap"
+    );
 }

@@ -11,16 +11,21 @@
 //!
 //! Anibeam's own qBittorrent writes to this machine's disk, so anirss's folders
 //! count for it only while they are here: its config may be for a client on another
-//! machine (#1193). With the library's drive not connected a new show waits for it, and when
-//! qBittorrent's own default is missing the folder Anibeam gives its client takes its place.
+//! machine (#1193). With the library's drive not connected a new show waits for it, as it does
+//! for the drive of a folder picked in Settings, and when qBittorrent's own default is missing
+//! the folder Anibeam gives its client takes its place. A drive's mount point that is still
+//! there as a plain folder is not the drive (`library::drives`, #1690).
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use anibeam_contract::*;
+use anibeam_foundation::paths::{normalise, under};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::settings as kv;
+use anibeam_library::drives::{self, Drives, Pick};
 
 use super::home::AnirssHome;
 use super::qbt::QbtClient;
@@ -140,7 +145,7 @@ pub struct Planned {
     /// A bare `Movies` is the folder of that name under the client's own default.
     pub movie_path: Option<String>,
     pub tags: Option<Vec<String>>,
-    /// `save_base` is a library folder whose drive is not connected.
+    /// `save_base` is a library folder or a picked one whose drive is not connected.
     pub away: bool,
 }
 
@@ -148,13 +153,16 @@ pub struct Planned {
 const SHOWS_LOOKED_FOR: usize = 20;
 
 /// The library folder new shows go under, and whether its drive is out: the first one that is
-/// connected, else the first one scanned on this machine that is gone from the disk. One that
-/// came in with an import from another machine was never scanned here.
+/// connected, else the first one scanned on this machine that is gone from the disk or whose
+/// drive is. One that came in with an import from another machine was never scanned here.
 ///
 /// The disk decides, not the source's `available` mark, which only a scan updates (#1191); the
 /// mark only puts the others first. They are looked at one at a time, so a share that stopped
 /// answering holds nothing up while another folder is connected.
-fn library_folder(services: &Services) -> Result<Option<(String, bool)>, CoreError> {
+fn library_folder(
+    services: &Services,
+    drives: &Drives,
+) -> Result<Option<(String, bool)>, CoreError> {
     let rows: Vec<(String, bool, Vec<String>)> = services.store.read(|c| {
         let mut sources = c.prepare(
             "SELECT id, path, scanned_at IS NOT NULL FROM sources
@@ -178,12 +186,13 @@ fn library_folder(services: &Services) -> Result<Option<(String, bool)>, CoreErr
             })
             .collect()
     })?;
-    // An unmounted drive's mount point may still be there as an empty folder, so a folder that
-    // held shows must have one of them. One with none is neither connected nor gone: a library
-    // whose last show was deleted looks the same, so it is passed over and nothing waits for it.
-    // One that cannot be read takes no downloads either.
+    // A drive no scan has seen mounted may have left its mount point as an empty folder, so a
+    // folder that held shows must have one of them. One with none is neither connected nor gone:
+    // a library whose last show was deleted looks the same, so it is passed over and nothing
+    // waits for it. One that cannot be read takes no downloads either.
     let connected = rows.iter().find(|(path, _, held)| {
         std::fs::read_dir(path).is_ok()
+            && !drives.source_out(path)
             && (held.is_empty() || held.iter().any(|p| Path::new(p).exists()))
     });
     if let Some((path, ..)) = connected {
@@ -191,8 +200,63 @@ fn library_folder(services: &Services) -> Result<Option<(String, bool)>, CoreErr
     }
     let gone = rows
         .iter()
-        .find(|(path, scanned, _)| *scanned && !Path::new(path).is_dir());
+        .find(|(path, scanned, _)| *scanned && gone(path, drives));
     Ok(gone.map(|(path, ..)| (path.clone(), true)))
+}
+
+/// Whether a library folder is not there, or only the mount point of its drive is.
+fn gone(source: &str, drives: &Drives) -> bool {
+    !Path::new(source).is_dir() || drives.source_out(source)
+}
+
+/// What says whether a folder's drive is connected.
+struct Whereabouts {
+    /// The library folders scanned on this machine.
+    sources: Vec<String>,
+    drives: Drives,
+    picks: Vec<Pick>,
+}
+
+impl Whereabouts {
+    fn load(c: &Connection) -> Result<Whereabouts, CoreError> {
+        let mut stmt = c.prepare("SELECT path FROM sources WHERE scanned_at IS NOT NULL")?;
+        let sources = stmt.query_map([], |r| r.get(0))?;
+        Ok(Whereabouts {
+            sources: sources.collect::<Result<_, _>>()?,
+            drives: Drives::load(c)?,
+            picks: drives::picks(c)?,
+        })
+    }
+
+    /// The library or picked folder that `folder` is in and whose drive is not connected, or
+    /// `folder` itself on such a drive: nothing saves there now, and what is saved there cannot
+    /// be reached. Paths are compared as written, so no other folder's share is asked.
+    fn away(&self, folder: &str) -> Option<String> {
+        let source = self.sources.iter().find(|s| under(folder, s));
+        if let Some(source) = source
+            && gone(source, &self.drives)
+        {
+            return Some(source.clone());
+        }
+        // The nearest pick whose mount is known speaks for the folder: one above it, or a
+        // library folder that was beside it, may be on a drive long retired. In a library
+        // folder that is there, whose scans know its drive better than an old pick does, only
+        // a drive mounted further in is news.
+        let picks = self.picks.iter().filter(|p| under(folder, &p.folder));
+        let known = picks.filter_map(|p| Some((p, Path::new(p.mount.as_deref()?))));
+        let pick = known
+            .max_by_key(|(p, _)| p.folder.len())
+            .filter(|(_, mount)| source.is_none_or(|s| drives::below(mount, Path::new(s))));
+        match pick {
+            Some((pick, _)) => pick.out().then(|| pick.folder.clone()),
+            None => (source.is_none() && self.drives.out(folder)).then(|| folder.to_string()),
+        }
+    }
+}
+
+/// `Whereabouts::away`, off the store as it stands.
+pub(crate) fn drive_away(services: &Services, folder: &str) -> Result<Option<String>, CoreError> {
+    Ok(services.store.read(Whereabouts::load)?.away(folder))
 }
 
 /// What anirss's config says for a client that writes to this machine's disk: a folder that
@@ -201,14 +265,15 @@ fn library_folder(services: &Services) -> Result<Option<(String, bool)>, CoreErr
 /// may share a user name. The films' folder may still be made inside a save folder that is
 /// here; any other missing one becomes `Movies` beside the shows, so films never land loose
 /// among them.
-fn on_this_machine(config: Chosen) -> Chosen {
-    let save_base = config.save_base.filter(|p| Path::new(p).is_dir());
+fn on_this_machine(config: Chosen, known: &Whereabouts) -> Chosen {
+    let here = |p: &str| Path::new(p).is_dir() && known.away(p).is_none();
+    let save_base = config.save_base.filter(|p| here(p));
     let films = config.movie_path.filter(|p| !p.trim().is_empty());
     let movie_path = films.map(|films| {
         let at = Path::new(&films);
         match &save_base {
-            _ if at.is_dir() => films,
-            Some(base) if at.starts_with(base) => films,
+            _ if here(&films) => films,
+            Some(base) if at.starts_with(base) && known.away(&films).is_none() => films,
             Some(base) => join(base, MOVIES),
             None => MOVIES.to_string(),
         }
@@ -222,10 +287,10 @@ fn on_this_machine(config: Chosen) -> Chosen {
 
 /// The blob's folder, then the first library folder for Anibeam's own qBittorrent, then
 /// anirss's config. A folder picked here is a path on this machine, so it counts only for a
-/// client that keeps its files here (`here`, from `settings::files_here`) and only while it
-/// is on disk: an unmounted drive falls back rather than being recreated under its mount
-/// point. The user's own client never gets the library folder: it keeps the folders it had,
-/// and they are never looked for here, since even one on a local address may be a tunnel.
+/// client that keeps its files here (`here`, from `settings::files_here`): one whose drive is
+/// known and out is waited for, marked `away`, and any other missing one falls back. The
+/// user's own client never gets the library folder: it keeps the folders it had, and they are
+/// never looked for here, since even one on a local address may be a tunnel.
 ///
 /// With none of the library's folders connected, the first one scanned here that is gone is
 /// still the answer, marked `away`, and adds wait for its drive (`SavePaths::for_shows`).
@@ -234,10 +299,10 @@ pub fn planned(
     s: &DownloadSettings,
     here: bool,
 ) -> Result<Planned, CoreError> {
-    let stored: Chosen = services
-        .store
-        .read(|c| kv::get(c, KEY))?
-        .unwrap_or_default();
+    let (stored, known) = services.store.read(|c| {
+        let stored: Chosen = kv::get_or_default(c, KEY)?;
+        Ok((stored, Whereabouts::load(c)?))
+    })?;
     // A sandbox's `~` is its own home, the one the anirss it runs sees (#637)
     let home = AnirssHome::of(&services.paths);
     let dir = home.dir();
@@ -254,19 +319,26 @@ pub fn planned(
     let picked = stored
         .save_base
         .clone()
-        .filter(|p| !p.trim().is_empty() && here && Path::new(p).is_dir());
+        .filter(|p| !p.trim().is_empty() && here)
+        .and_then(|p| {
+            let out = known.away(&p).is_some();
+            (out || Path::new(&p).is_dir()).then_some((p, out))
+        });
     let library = if managed && picked.is_none() {
-        library_folder(services)?
+        library_folder(services, &known.drives)?
     } else {
         None
     };
     // Looked for on the disk only when it is needed: it may be on a share that hangs
     if managed && picked.is_none() && library.is_none() {
-        config = on_this_machine(config);
+        config = on_this_machine(config, &known);
     }
-    let away = library.as_ref().is_some_and(|(_, out)| *out);
+    let away = picked
+        .as_ref()
+        .or(library.as_ref())
+        .is_some_and(|(_, out)| *out);
     let (save_base, from) = match (picked, library) {
-        (Some(base), _) => (Some(base), SaveFolderFrom::Chosen),
+        (Some((base, _)), _) => (Some(base), SaveFolderFrom::Chosen),
         (None, Some((path, _))) => (Some(path), SaveFolderFrom::Library),
         (None, None) => match config.save_base.clone() {
             Some(base) => (Some(base), SaveFolderFrom::Helper),
@@ -333,10 +405,35 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
             ),
         ));
     }
-    let folder = folder.map(str::to_string);
+    let picked = folder.map(Pick::of);
+    // One picked before the list was kept: its drive is looked up while it may still be there
+    let (stored, known) = services.store.read(|c| {
+        let stored: Chosen = kv::get_or_default(c, KEY)?;
+        Ok((stored, Whereabouts::load(c)?))
+    })?;
+    let before = stored.save_base.map(|b| normalise(&b));
+    let before = before
+        .filter(|b| b != "/" && !known.picks.iter().any(|p| p.folder == *b))
+        .map(
+            |b| match Path::new(&b).is_dir() && known.away(&b).is_none() {
+                true => Pick::of(&b),
+                false => Pick {
+                    folder: b,
+                    mount: None,
+                },
+            },
+        );
     services.store.write(move |c| {
         let mut blob: Chosen = kv::get(c, KEY)?.unwrap_or_default();
-        blob.save_base = folder;
+        let mut picks = drives::picks(c)?;
+        blob.save_base = None;
+        picks.extend(before);
+        if let Some(picked) = picked {
+            picks.retain(|p| p.folder != picked.folder);
+            blob.save_base = Some(picked.folder.clone());
+            picks.push(picked);
+        }
+        drives::set_picks(c, picks)?;
         kv::set(c, KEY, &blob)
     })
 }
@@ -347,6 +444,14 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
 pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, CoreError> {
     let s = settings::read(services)?;
     let chosen = planned(services, &s, settings::files_here(&s))?;
+    if chosen.from == SaveFolderFrom::Chosen
+        && !chosen.away
+        && let Some(folder) = &chosen.save_base
+        && let Some(now) = drives::pick_used(&services.store, folder)?
+    {
+        let take = move |c: &mut Connection| drives::take_picks(c, &[now]);
+        services.store.write_async(take).await?;
+    }
     let managed = s.torrent_mode == TorrentMode::Managed;
     let save_base = match chosen.save_base {
         Some(base) => base,
@@ -359,7 +464,7 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
                 ));
             }
             match AnirssHome::of(&services.paths).save_dir() {
-                Some(own) if managed && !can_be_made(services, &base) => {
+                Some(own) if managed && !can_be_made(services, &base)? => {
                     own.to_string_lossy().into_owned()
                 }
                 _ => base,
@@ -382,17 +487,18 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
 /// make: under the home folder, as the one Anibeam gives it is. Anywhere else a missing one
 /// was a library or picked folder when the client was set up, and may be on a drive that is
 /// out, so the folder Anibeam gives its client takes its place.
-fn can_be_made(services: &Services, base: &str) -> bool {
+fn can_be_made(services: &Services, base: &str) -> Result<bool, CoreError> {
     let at = Path::new(base);
     let home = AnirssHome::of(&services.paths).dir();
-    at.is_dir() || home.is_some_and(|h| at.starts_with(h))
+    let there = at.is_dir() || home.is_some_and(|h| at.starts_with(h));
+    Ok(there && drive_away(services, base)?.is_none())
 }
 
 /// The folders removing a subscription with its files may trash under: where `saving`
 /// saves now, and every folder Anibeam has saved under before for this client (`default` is
 /// the managed client's own default folder, whatever new downloads use now), so a
 /// subscription made before the save folder moved (the library's turn in #1005, a folder
-/// picked or reset) can still be removed with its files. A library show among them is
+/// picked, changed or reset) can still be removed with its files. A library show among them is
 /// still guarded on its own (`confined`).
 pub fn remove_roots(
     services: &Services,
@@ -418,8 +524,18 @@ pub fn remove_roots(
         })?;
         roots.extend(folders);
     }
+    let here = settings::files_here(&s);
+    if here {
+        let picks = services.store.read(drives::picks)?;
+        let dir = home.dir();
+        roots.extend(
+            picks
+                .iter()
+                .map(|p| expand_under(&p.folder, dir.as_deref())),
+        );
+    }
     roots.retain(|r| !r.trim().is_empty());
-    if s.torrent_mode == TorrentMode::Managed {
+    if here {
         roots.retain(|r| !root_or_home(r));
     }
     roots.dedup();

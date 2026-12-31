@@ -2,8 +2,8 @@
 //! library folder rather than a folder in Downloads, a show already in the library into its
 //! own folder, and a folder picked in Settings wins over both. The user's own qBittorrent
 //! keeps its own default. Anibeam's own never saves where anirss's config for another machine
-//! says, and waits for a library drive that is out (#1193). Against `FakeHttp`, on the core's
-//! own engine.
+//! says, and waits for a library drive that is out (#1193), also when its bare mount point is
+//! still there (#1690). Against `FakeHttp`, on the core's own engine.
 #![cfg(unix)]
 
 mod common;
@@ -15,6 +15,7 @@ use std::sync::Arc;
 use anibeam_core::downloads::backend::DownloadsBackend;
 use anibeam_core::events::Collector;
 use anibeam_core::net::{Body, FakeHttp, HttpRequest};
+use anibeam_core::store::settings as kv;
 use anibeam_core::*;
 use serde_json::json;
 
@@ -547,4 +548,433 @@ fn the_users_own_client_keeps_anirsss_folders_unseen() {
         assert_eq!(download(&r, None), format!("{ELSEWHERE}/Show"));
         assert_eq!(download_film(&r), format!("{ELSEWHERE}/Films"));
     }
+}
+
+/// Makes `folder` one that was on a drive mounted at `mount`, which is a plain folder now: the
+/// drive is unplugged and its mount point left behind.
+fn drive_gone_from(r: &Rig, folder: &str, mount: &str) {
+    let seen = json!({ folder: [mount, 40] });
+    r.core
+        .store()
+        .write(move |c| kv::set(c, kv::LIBRARY_DRIVES, &seen))
+        .unwrap();
+}
+
+/// The torrent client's answers to one removal of the subscription "Show" saving to `saves`.
+fn holds_subscription(r: &Rig, saves: &str) {
+    let rules = json!({"Show": {"affectedFeeds": [], "savePath": saves}});
+    r.http.push_for("rss/rules", 200, rules.to_string());
+    r.http.push_for("torrents/info", 200, "[]");
+}
+
+/// Removes the subscription "Show" with its files; the engine's own answer.
+fn remove_with_files(r: &Rig, dry_run: bool) -> Result<Vec<RemovePlan>, CoreError> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let b = DownloadsBackend::open(r.core.downloads()).await?;
+        b.remove(&["Show".to_string()], true, true, dry_run).await
+    })
+}
+
+fn pick(r: &Rig, folder: Option<&str>) {
+    let folder = folder.map(str::to_string);
+    r.core.call(Call::SetSaveFolder { folder }).unwrap();
+}
+
+#[test]
+fn a_new_episode_waits_for_the_drive_its_show_is_on() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let lib = r.dir.path().join("lib");
+    let path = lib.to_string_lossy().into_owned();
+    let second = add_library(&r, "Second");
+    let episode_of_show = || Call::DownloadReleasesWith {
+        items: vec![episode(3)],
+        name: None,
+        options: DownloadOptions {
+            series: Some(1),
+            ..Default::default()
+        },
+    };
+    std::fs::rename(&lib, r.dir.path().join("unplugged")).unwrap();
+    assert_eq!(refused_over(&r, episode_of_show()), path);
+
+    // With its bare mount point left behind too
+    std::fs::create_dir(&lib).unwrap();
+    drive_gone_from(&r, &path, &path);
+    assert_eq!(refused_over(&r, episode_of_show()), path);
+
+    // Marked missing by a scan of what is under the mount point
+    r.core
+        .store()
+        .write(|c| {
+            c.execute("UPDATE series SET missing_since = 1 WHERE id = 1", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(refused_over(&r, episode_of_show()), path);
+
+    // A show of no library folder goes to the one that is there
+    assert_eq!(download(&r, None), format!("{second}/Show"));
+}
+
+/// So that its held episodes wait for the drive the first ones are on.
+#[test]
+fn a_rolling_download_of_a_new_show_keeps_the_folder_it_started_in() {
+    let r = managed();
+    let lib = add_library(&r, "Anime");
+    r.http.push_for("app/version", 200, "v5.0.0");
+    r.http.push_for("torrents/add", 200, "Ok.");
+    let rolling = Call::DownloadReleasesWith {
+        items: (1..=24).map(episode).collect(),
+        name: None,
+        options: DownloadOptions {
+            rolling: Some(true),
+            ..Default::default()
+        },
+    };
+    let done = common::wait_job(&r.c, started(&r.core, rolling));
+    assert!(
+        matches!(done.body, EventBody::TorrentsAdded { .. }),
+        "{done:?}"
+    );
+    let rolls = anibeam_core::downloads::rolling::load(r.core.services()).unwrap();
+    assert!(rolls[0].parts.iter().any(|p| !p.added), "none is held");
+    assert_eq!(rolls[0].home, Some(format!("{lib}/Show")));
+}
+
+#[test]
+fn a_bare_mount_point_with_a_stray_show_is_not_the_library() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let path = r.dir.path().join("lib").to_string_lossy().into_owned();
+    drive_gone_from(&r, &path, &path);
+    // The fallbacks name the same folder
+    anirss_config(&r, &format!("save_base = \"{path}\""));
+    r.http
+        .push_for("app/defaultSavePath", 200, format!("{path}/Shows"));
+
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, new_show()), path);
+    assert_eq!(refused_over(&r, film()), path);
+    let st = status(&r.core).save_folder;
+    assert_eq!((st.path, st.from), (path.clone(), SaveFolderFrom::Library));
+
+    // Removed and added again, the folder is taken as it is
+    let source = match r.core.call(Call::ListSources).unwrap() {
+        Reply::Sources { sources } => sources[0].id,
+        other => panic!("{other:?}"),
+    };
+    r.core.call(Call::RemoveSource { source }).unwrap();
+    r.core.call(Call::AddSource { path: path.clone() }).unwrap();
+    assert_eq!(download(&r, None), format!("{path}/Show"));
+}
+
+#[test]
+fn a_picked_folder_waits_for_its_drive() {
+    let r = managed();
+    let drive = folder(&r, "drive");
+    let lib = add_library(&r, "drive/Anime");
+    // Above the library on the drive that is out, and the library folder itself, picked while
+    // it was connected: before mounts were kept with the picks, and since
+    drive_gone_from(&r, &lib, &drive);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    for (picked, mount) in [(&drive, None), (&drive, Some(&*drive)), (&lib, None)] {
+        pick(&r, Some(picked));
+        picked_on(&r, &[(picked, mount)]);
+        assert_eq!(refused_over(&r, new_show()), *picked);
+        let st = status(&r.core).save_folder;
+        assert_eq!((&st.path, st.from), (picked, SaveFolderFrom::Chosen));
+    }
+
+    // One on a drive with no library on it, connected when it was picked
+    let other = folder(&r, "other");
+    pick(&r, Some(&other));
+    assert_eq!(download(&r, None), format!("{other}/Show"));
+    let drive_gone = || picked_on(&r, &[(&other, Some(&other))]);
+    drive_gone();
+    assert_eq!(refused_over(&r, new_show()), other);
+    // Picked again, it is taken as it is
+    pick(&r, Some(&other));
+    assert_eq!(download(&r, None), format!("{other}/Show"));
+    // As a library folder, its scans know better than the pick
+    drive_gone();
+    let path = other.clone();
+    r.core
+        .store()
+        .write(move |c| {
+            let sql = "INSERT INTO sources (path, added_at, scanned_at) VALUES (?1, 0, 1)";
+            c.execute(sql, [path])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(download(&r, None), format!("{other}/Show"));
+}
+
+/// The folders picked so far, each with the mount point it was on, as Settings keeps them.
+fn picked_on(r: &Rig, picks: &[(&str, Option<&str>)]) {
+    let picks: Vec<_> = picks
+        .iter()
+        .map(|(folder, mount)| json!([folder, mount]))
+        .collect();
+    r.core
+        .store()
+        .write(move |c| kv::set(c, kv::SAVE_FOLDERS_PICKED, &picks))
+        .unwrap();
+}
+
+#[test]
+fn an_older_pick_on_a_retired_drive_does_not_hold_back_one_below_it() {
+    let r = managed();
+    let data = folder(&r, "data");
+    let anime = folder(&r, "data/Anime");
+    picked_on(&r, &[(&data, Some(&data))]);
+    pick(&r, Some(&format!("{anime}/")));
+    assert_eq!(download(&r, None), format!("{anime}/Show"));
+}
+
+#[test]
+fn a_folder_picked_beside_a_retired_library_drive_is_used() {
+    let r = managed();
+    let drive = folder(&r, "drive");
+    drive_gone_from(&r, &format!("{drive}/Films"), &drive);
+    let new = folder(&r, "drive/New");
+    pick(&r, Some(&new));
+    assert_eq!(download(&r, None), format!("{new}/Show"));
+}
+
+#[test]
+fn a_folder_picked_before_picks_were_kept_is_kept_with_its_mount_when_it_changes() {
+    let r = managed();
+    let first = folder(&r, "First");
+    pick(&r, Some(&first));
+    let kept = || -> serde_json::Value {
+        r.core
+            .store()
+            .read(|c| kv::get(c, kv::SAVE_FOLDERS_PICKED))
+            .unwrap()
+            .unwrap()
+    };
+    let with_mount = kept();
+    assert!(with_mount[0][1].is_string(), "{with_mount}");
+    picked_on(&r, &[]);
+    pick(&r, None);
+    assert_eq!(kept(), with_mount);
+}
+
+#[test]
+fn a_library_started_again_on_this_disk_is_taken_by_a_scan_asked_for() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let path = r.dir.path().join("lib").to_string_lossy().into_owned();
+    drive_gone_from(&r, &path, &path);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, new_show()), path);
+    // A scan of everything names no folder, and one stray show is not the library
+    let everything = started(&r.core, Call::Scan { source: None });
+    common::wait_job(&r.c, everything);
+    assert_eq!(refused_over(&r, new_show()), path);
+    let this_one = started(&r.core, Call::Scan { source: Some(1) });
+    common::wait_job(&r.c, this_one);
+    assert_eq!(download(&r, None), format!("{path}/Show"));
+}
+
+#[test]
+fn a_scan_asked_for_takes_an_old_pick_where_it_is_now() {
+    let r = managed();
+    let show = common::library_show(r.dir.path(), &r.core, &r.c);
+    // The show's own folder was picked while a drive was mounted there, then reset. The drive
+    // is retired and its files are back at the same path.
+    picked_on(&r, &[(&show, Some(&show))]);
+    let episode_of_show = || Call::DownloadReleasesWith {
+        items: vec![episode(3)],
+        name: None,
+        options: DownloadOptions {
+            series: Some(1),
+            ..Default::default()
+        },
+    };
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, episode_of_show()), show);
+    let scan = started(&r.core, Call::Scan { source: Some(1) });
+    common::wait_job(&r.c, scan);
+    assert_eq!(download(&r, Some(1)), show);
+}
+
+/// `/dev/shm` is a file system of its own on every Linux machine.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_drive_mounted_at_a_picked_folder_later_is_the_one_it_is_on() {
+    let r = managed();
+    let on = tempfile::tempdir_in("/dev/shm").unwrap();
+    let picked = on.path().to_string_lossy().into_owned();
+    for before in [Some("/"), None] {
+        pick(&r, Some(&picked));
+        picked_on(&r, &[(&picked, before)]);
+        assert_eq!(download(&r, None), format!("{picked}/Show"));
+        let kept: serde_json::Value = r
+            .core
+            .store()
+            .read(|c| kv::get(c, kv::SAVE_FOLDERS_PICKED))
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept, json!([[picked, "/dev/shm"]]));
+    }
+}
+
+/// The Downloads page's own removal, with everything.
+#[test]
+fn removing_a_show_with_its_files_changes_nothing_while_its_drive_is_out() {
+    let r = managed();
+    let show = common::library_show(r.dir.path(), &r.core, &r.c);
+    let path = r.dir.path().join("lib").to_string_lossy().into_owned();
+    drive_gone_from(&r, &path, &path);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    let saves = format!("{path}/New");
+    // By its torrent, then by the library's own show
+    for (hashes, series) in [(vec!["cc".to_string()], None), (vec![], Some(1))] {
+        let torrents = json!([{
+            "hash": "cc", "name": "x", "state": "uploading", "progress": 1.0,
+            "save_path": saves, "content_path": format!("{saves}/x.mkv"),
+        }]);
+        r.http.push_for("torrents/info", 200, torrents.to_string());
+        let remove = Call::RemoveShow {
+            title: "Show".to_string(),
+            rule: Some("Show".to_string()),
+            hashes,
+            torrents: true,
+            files: true,
+            series,
+        };
+        assert_eq!(refused_over(&r, remove), path);
+    }
+    let asked = r.http.requests();
+    let changed = ["torrents/delete", "rss/removeRule", "rss/removeItem"];
+    assert!(
+        !asked
+            .iter()
+            .any(|q| changed.iter().any(|c| q.url.contains(c)))
+    );
+    assert!(Path::new(&show).is_dir());
+}
+
+#[test]
+fn a_library_folder_goes_by_its_own_drive() {
+    let r = managed();
+    let drive = folder(&r, "drive");
+    let anime = add_library(&r, "drive/Anime");
+    // Films stayed behind on the drive, Anime was copied to this disk
+    drive_gone_from(&r, &format!("{drive}/Films"), &drive);
+    assert_eq!(download(&r, None), format!("{anime}/Show"));
+}
+
+#[test]
+fn a_pick_on_a_drive_mounted_inside_the_library_waits_for_it() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let usb = folder(&r, "lib/usb");
+    pick(&r, Some(&usb));
+    picked_on(&r, &[(&usb, Some(&usb))]);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, new_show()), usb);
+}
+
+#[test]
+fn a_pick_that_was_reset_is_no_fallback_while_its_drive_is_out() {
+    let r = managed();
+    let usb = folder(&r, "usb");
+    picked_on(&r, &[(&usb, Some(&usb))]);
+    let home = Path::new(&CorePaths::under(r.dir.path()).state_dir).join("home");
+    let own = home.join("Downloads/Anime").to_string_lossy().into_owned();
+    // As the client's own default, and as anirss's folder
+    r.http.push_for("app/defaultSavePath", 200, usb.clone());
+    assert_eq!(download(&r, None), format!("{own}/Show"));
+    anirss_config(&r, &format!("save_base = \"{usb}\""));
+    r.http.push_for("app/defaultSavePath", 200, usb.clone());
+    assert_eq!(download(&r, None), format!("{own}/Show"));
+    // Nor for the films, inside a save folder that is there
+    let base = r.dir.path().to_string_lossy().into_owned();
+    anirss_config(
+        &r,
+        &format!("save_base = \"{base}\"\nmovie_path = \"{usb}/Films\""),
+    );
+    assert_eq!(download_film(&r), format!("{base}/Movies"));
+}
+
+#[test]
+fn a_subscription_keeps_its_files_and_itself_while_its_drive_is_out() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let path = r.dir.path().join("lib").to_string_lossy().into_owned();
+    drive_gone_from(&r, &path, &path);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    for dry_run in [true, false] {
+        holds_subscription(&r, &format!("{path}/New"));
+        assert_eq!(
+            remove_with_files(&r, dry_run),
+            Err(CoreError::Unavailable { path: path.clone() })
+        );
+    }
+    let changed = ["torrents/delete", "rss/removeRule", "rss/removeItem"];
+    let asked = r.http.requests();
+    assert!(
+        !asked
+            .iter()
+            .any(|q| changed.iter().any(|c| q.url.contains(c)))
+    );
+}
+
+#[test]
+fn a_subscription_in_a_folder_picked_before_goes_with_its_files() {
+    let r = managed();
+    add_library(&r, "Anime");
+    let first = folder(&r, "First");
+    let second = folder(&r, "Second");
+    r.http.push_for("app/version", 200, "v5.0.0");
+    pick(&r, Some(&first));
+    pick(&r, Some(&second));
+    pick(&r, None);
+    for saves in [&first, &second] {
+        holds_subscription(&r, &format!("{saves}/Show"));
+        r.http.push_for("app/defaultSavePath", 200, second.clone());
+        r.http.push_for("rss/removeRule", 200, "");
+        assert_eq!(remove_with_files(&r, false).unwrap()[0].name, "Show");
+    }
+}
+
+#[test]
+fn the_home_folder_is_no_save_folder_of_a_client_here() {
+    let r = rig(settings(TorrentMode::Existing, "http://localhost:9090"));
+    let home = std::env::home_dir().unwrap().to_string_lossy().into_owned();
+    r.http.push_for("app/version", 200, "v5.0.0");
+    holds_subscription(&r, &format!("{home}/no such folder"));
+    r.http.push_for("app/defaultSavePath", 200, home);
+    // A dry run, so that nothing could ever be trashed
+    let refused = remove_with_files(&r, true);
+    assert!(
+        matches!(refused, Err(CoreError::Invalid { ref field, .. }) if field == "files"),
+        "{refused:?}"
+    );
+}
+
+/// `/dev/shm` is a file system of its own on every Linux machine.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_scan_remembers_the_drive_a_library_folder_is_on() {
+    let r = managed();
+    let on = tempfile::tempdir_in("/dev/shm").unwrap();
+    common::library_show(on.path(), &r.core, &r.c);
+    let path = on.path().join("lib").to_string_lossy().into_owned();
+    let seen: serde_json::Value = r
+        .core
+        .store()
+        .read(|c| kv::get(c, kv::LIBRARY_DRIVES))
+        .unwrap()
+        .unwrap();
+    assert_eq!(seen, json!({ path.as_str(): ["/dev/shm", 2] }));
+    // Connected, it takes a new show
+    assert_eq!(download(&r, None), format!("{path}/Show"));
 }
