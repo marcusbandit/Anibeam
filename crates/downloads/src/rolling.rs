@@ -116,12 +116,13 @@ pub trait RollClient: Sync {
     fn files_here(&self, services: &Services) -> bool;
     /// Adds held singles the window reached, one answer per release, in
     /// order: the hash it went in under (empty when not known), or why it did
-    /// not go in. One that fails leaves the others to go in on their own.
+    /// not go in. One that fails leaves the others to go in on their own. When they could not
+    /// go to the roll's home, the folder they went to is its home from then on.
     fn add(
         &self,
         downloads: &Arc<Downloads>,
         items: &[Release],
-        roll: &Roll,
+        roll: &mut Roll,
     ) -> impl Future<Output = Vec<Result<String, CoreError>>> + Send;
 }
 
@@ -181,16 +182,18 @@ impl RollClient for QbtClient {
         &self,
         downloads: &Arc<Downloads>,
         items: &[Release],
-        roll: &Roll,
+        roll: &mut Roll,
     ) -> Vec<Result<String, CoreError>> {
         let backend = match super::backend::DownloadsBackend::open(downloads).await {
             Ok(b) => b,
             Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
         };
-        // The folder the whole lot is named for, also when they go in one by one
-        let name = roll
-            .name
-            .clone()
+        // The folder the whole lot is named for, also when they go in one by one: the one the
+        // show already has, if it has to go on somewhere else
+        let has = roll.home.as_deref().and_then(|h| Path::new(h).file_name());
+        let name = has
+            .and_then(|n| super::paths::validate_name(n.to_str()?).ok())
+            .or_else(|| roll.name.clone())
             .filter(|n| !n.trim().is_empty())
             .or_else(|| {
                 items
@@ -198,15 +201,33 @@ impl RollClient for QbtClient {
                     .map(|i| anibeam_releases::titles::folder_name(&i.title))
                     .filter(|n| !n.is_empty())
             });
-        let (name, home) = (name.as_deref(), roll.home.as_deref());
-        let save_path = match super::reachable(&downloads.services, home) {
-            Ok(path) => path,
-            Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+        let name = name.as_deref();
+        // With another save folder picked since its drive went, the rest goes there
+        let services = &downloads.services;
+        let find = || {
+            let home = match roll.home.as_deref() {
+                Some(home) if super::paths::given_up(services, home)? => None,
+                home => home,
+            };
+            Ok((super::reachable(services, home)?).map(str::to_string))
         };
-        let from = roll.provider.as_str();
-        let e = match backend.download(items, name, save_path, from).await {
+        let home = match find() {
+            Ok(found) => found,
+            Err::<_, CoreError>(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+        };
+        let home = home.as_deref();
+        // Kept, or the show goes on in the old folder once its drive is back
+        let here = RollClient::files_here(self, services);
+        let mut went_to = |added: &AddedTorrents| {
+            if home.is_none() && here {
+                roll.home = Some(added.save_path.clone());
+            }
+        };
+        let from = roll.provider.clone();
+        let e = match backend.download(items, name, home, &from).await {
             Ok(added) => {
                 super::move_home(downloads, items, &added, home);
+                went_to(&added);
                 let hash = |i: usize| {
                     if added.hashes.len() == items.len() {
                         added.hashes[i].clone()
@@ -228,13 +249,11 @@ impl RollClient for QbtClient {
                 continue;
             }
             let one = std::slice::from_ref(item);
-            let answer = backend
-                .download(one, name, save_path, from)
-                .await
-                .map(|added| {
-                    super::move_home(downloads, one, &added, home);
-                    added.hashes.into_iter().next().unwrap_or_default()
-                });
+            let answer = backend.download(one, name, home, &from).await.map(|added| {
+                super::move_home(downloads, one, &added, home);
+                went_to(&added);
+                added.hashes.into_iter().next().unwrap_or_default()
+            });
             if let Err(e) = &answer
                 && client_down(e)
             {
@@ -879,6 +898,11 @@ pub fn finished(roll: &Roll, now: i64) -> bool {
     if !added.is_empty() && added.iter().all(|p| p.gone || never_showed(roll, p, now)) {
         return true;
     }
+    all_seen(roll) && (!roll.delete_watched || moves(roll).delete.is_empty())
+}
+
+/// Every episode was watched, or is gone.
+fn all_seen(roll: &Roll) -> bool {
     let keys = order(roll);
     let all_counted = roll.parts.iter().all(|p| p.counted);
     if !all_counted || keys.is_empty() {
@@ -888,7 +912,7 @@ pub fn finished(roll: &Roll, now: i64) -> bool {
         let unit = &roll.parts[p].units[u];
         unit.watched || unit.gone || roll.parts[p].gone
     };
-    keys.iter().all(done) && (!roll.delete_watched || moves(roll).delete.is_empty())
+    keys.iter().all(done)
 }
 
 // Watched ---------------------------------------------------------------------------
@@ -1285,6 +1309,9 @@ async fn step<C: RollClient>(
     // Watched episodes off the disk
     let mut recheck: HashSet<usize> = HashSet::new();
     let mut deleted = 0;
+    // The ones a drive that is out holds back, and whether one of those drives may come back
+    let mut held_back: HashSet<Key> = HashSet::new();
+    let mut waits = false;
     for &(p, u) in &m.delete {
         let part = &roll.parts[p];
         let Some(t) = torrents
@@ -1293,6 +1320,20 @@ async fn step<C: RollClient>(
         else {
             continue;
         };
+        // With its drive out the file would stay, and be back with it
+        if here
+            && !matches!(
+                super::paths::drive_away(&downloads.services, &t.save_path),
+                Ok(None)
+            )
+        {
+            held_back.insert((p, u));
+            waits |= !matches!(
+                super::paths::given_up(&downloads.services, &t.save_path),
+                Ok(true)
+            );
+            continue;
+        }
         if part.single {
             match client.delete(std::slice::from_ref(&t.hash), true).await {
                 Ok(()) => {
@@ -1395,7 +1436,16 @@ async fn step<C: RollClient>(
             EventBody::Notice,
         );
     }
-    if roll.released && m.add.is_empty() && all_set {
+    // Forgotten now, a delete held back would never be made
+    if waits {
+        return Step::Keep;
+    }
+    let all_in = roll.released && m.add.is_empty() && all_set;
+    // Only deletes on a drive given up are left, and those would keep it for good
+    let rest_given_up = !held_back.is_empty()
+        && all_seen(roll)
+        && moves(roll).delete.iter().all(|k| held_back.contains(k));
+    if all_in || rest_given_up {
         return Step::Drop;
     }
     Step::Keep
@@ -2076,7 +2126,7 @@ mod tests {
             &self,
             _: &Arc<Downloads>,
             items: &[Release],
-            _: &Roll,
+            _: &mut Roll,
         ) -> Vec<Result<String, CoreError>> {
             items
                 .iter()
@@ -2166,7 +2216,7 @@ mod tests {
             &self,
             _: &Arc<Downloads>,
             _: &[Release],
-            _: &Roll,
+            _: &mut Roll,
         ) -> Vec<Result<String, CoreError>> {
             Vec::new()
         }

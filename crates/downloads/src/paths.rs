@@ -232,31 +232,61 @@ impl Whereabouts {
     /// `folder` itself on such a drive: nothing saves there now, and what is saved there cannot
     /// be reached. Paths are compared as written, so no other folder's share is asked.
     fn away(&self, folder: &str) -> Option<String> {
-        let source = self.sources.iter().find(|s| under(folder, s));
+        let source = self.source(folder);
         if let Some(source) = source
             && gone(source, &self.drives)
         {
             return Some(source.clone());
         }
-        // The nearest pick whose mount is known speaks for the folder: one above it, or a
-        // library folder that was beside it, may be on a drive long retired. In a library
-        // folder that is there, whose scans know its drive better than an old pick does, only
-        // a drive mounted further in is news.
-        let picks = self.picks.iter().filter(|p| under(folder, &p.folder));
-        let known = picks.filter_map(|p| Some((p, Path::new(p.mount.as_deref()?))));
-        let pick = known
-            .max_by_key(|(p, _)| p.folder.len())
-            .filter(|(_, mount)| source.is_none_or(|s| drives::below(mount, Path::new(s))));
-        match pick {
-            Some((pick, _)) => pick.out().then(|| pick.folder.clone()),
+        match self.pick(folder) {
+            Some(pick) => pick.out().then(|| pick.folder.clone()),
             None => (source.is_none() && self.drives.out(folder)).then(|| folder.to_string()),
         }
+    }
+
+    /// The library folder that `folder` is in.
+    fn source(&self, folder: &str) -> Option<&String> {
+        self.sources.iter().find(|s| under(folder, s))
+    }
+
+    /// The pick that says which drive `folder` is on: the nearest whose mount is known, since
+    /// one above it, or a library folder that was beside it, may be on a drive long retired.
+    /// None when the library knows better. In a library folder, whose scans know its drive,
+    /// only a drive mounted further in is news. Outside one, a library drive mounted or
+    /// linked inside the pick is nearer.
+    fn pick(&self, folder: &str) -> Option<&Pick> {
+        let picks = self.picks.iter().filter(|p| under(folder, &p.folder));
+        let known = picks.filter_map(|p| Some((p, Path::new(p.mount.as_deref()?))));
+        let (pick, mount) = known.max_by_key(|(p, _)| p.folder.len())?;
+        let speaks = match self.source(folder) {
+            Some(source) => drives::below(mount, Path::new(source)),
+            None => !self.drives.between(&pick.folder, folder),
+        };
+        speaks.then_some(pick)
     }
 }
 
 /// `Whereabouts::away`, off the store as it stands.
 pub(crate) fn drive_away(services: &Services, folder: &str) -> Result<Option<String>, CoreError> {
     Ok(services.store.read(Whereabouts::load)?.away(folder))
+}
+
+/// Whether `folder` waits only for the drive of a folder picked before, which is not the save
+/// folder any more. That drive may be gone for good, and nothing else would say so. One the
+/// library is on too comes back, or its library folder is removed.
+pub(crate) fn given_up(services: &Services, folder: &str) -> Result<bool, CoreError> {
+    let (known, stored) = services.store.read(|c| {
+        let stored: Chosen = kv::get_or_default(c, KEY)?;
+        Ok((Whereabouts::load(c)?, stored))
+    })?;
+    let dir = AnirssHome::of(&services.paths).dir();
+    let now = stored
+        .save_base
+        .map(|p| normalise(&expand_under(&p, dir.as_deref())));
+    let waits = |p: &Pick| p.out() && now.as_ref() != Some(&p.folder);
+    let library = known.source(folder);
+    let library = library.is_some_and(|s| gone(s, &known.drives)) || known.drives.out(folder);
+    Ok(!library && known.pick(folder).is_some_and(waits))
 }
 
 /// What anirss's config says for a client that writes to this machine's disk: a folder that
