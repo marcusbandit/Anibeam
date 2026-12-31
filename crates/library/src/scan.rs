@@ -14,6 +14,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, params, pa
 use crate::Library;
 use crate::cards;
 use crate::history;
+use crate::mounts;
 use crate::readings;
 use crate::walk::{self, ScannedSeries};
 use crate::watcher::Trigger;
@@ -55,7 +56,7 @@ pub struct LibraryState {
     pending_scopes: Mutex<PendingScopes>,
     /// Folders that are there without their shows, a source's own or one inside
     /// it that a drive is mounted on, and the activity log says so already.
-    refused: Mutex<HashSet<String>>,
+    refused: Mutex<HashMap<String, Without>>,
     /// By source, what its drive failed to give and will be asked for again.
     owed: Mutex<HashMap<u64, Owed>>,
 }
@@ -64,11 +65,15 @@ pub struct LibraryState {
 /// source was last read without a failure.
 #[derive(Default)]
 struct Owed {
+    /// The path of the source.
+    source: String,
     paths: HashSet<String>,
     /// How often they have been asked for again.
     tries: u32,
     /// What will ask next.
     timer: Option<tokio::task::JoinHandle<()>>,
+    /// It has asked, and no scan has read the source since.
+    due: bool,
 }
 
 impl Drop for Owed {
@@ -105,7 +110,7 @@ impl LibraryState {
 
     fn forget_source(&self, source: u64, path: &str) {
         self.folders().remove(&source);
-        recover(&self.refused).retain(|p| !under(p, path));
+        recover(&self.refused).retain(|p, _| !under(p, path));
         recover(&self.owed).remove(&source);
     }
 
@@ -297,7 +302,7 @@ fn previously_tracked(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
 fn repoint_moved_shows(
     tx: &Transaction,
     scanned: &[&ScannedSeries],
-    may_go: &dyn Fn(&str) -> bool,
+    may_move: &dyn Fn(&str, bool) -> bool,
     existing: &mut HashMap<(String, String), Existing>,
 ) -> Result<(Vec<u64>, Vec<u64>), CoreError> {
     let show = SeriesKind::Show.as_str();
@@ -307,8 +312,10 @@ fn repoint_moved_shows(
         .collect();
     let mut orphans: Vec<(String, u64, bool)> = existing
         .iter()
-        .filter(|((kind, path), _)| {
-            kind == show && !scanned_keys.contains(&(kind.as_str(), path.as_str())) && may_go(path)
+        .filter(|((kind, path), e)| {
+            kind == show
+                && !scanned_keys.contains(&(kind.as_str(), path.as_str()))
+                && may_move(path, e.missing)
         })
         .map(|((_, path), e)| (path.clone(), e.id, e.missing))
         .collect();
@@ -380,32 +387,37 @@ fn repoint_moved_shows(
     Ok((moved, deleted))
 }
 
-fn files_on_record(tx: &Transaction, series: u64) -> Result<Vec<String>, CoreError> {
-    let mut files = tx.prepare_cached("SELECT path FROM files WHERE series_id = ?1")?;
-    let files = files.query_map([series as i64], |r| r.get(0))?;
-    Ok(files.collect::<Result<_, _>>()?)
-}
-
-/// Whether taking `s` in would split, join or take files from a series that is
-/// on record already.
-fn takes_from_another(
+/// The walk with what is known of each file at or below an `unread` path put in
+/// from its row. One without a row is left out until it can be read.
+fn as_on_record(
     tx: &Transaction,
-    s: &ScannedSeries,
-    existing: &HashMap<(String, String), Existing>,
-) -> Result<bool, CoreError> {
-    let own = existing.get(&(s.kind.as_str().to_string(), s.path.clone()));
-    let mut on_record = existing.keys().map(|(_, path)| path);
-    if own.is_none() && on_record.any(|p| under(p, &s.path) || under(&s.path, p)) {
-        return Ok(true);
-    }
-    let mut owner = tx.prepare_cached("SELECT series_id FROM files WHERE path = ?1")?;
-    for f in &s.files {
-        let id: Option<i64> = owner.query_row([&f.path], |r| r.get(0)).optional()?;
-        if id.is_some_and(|id| own.is_none_or(|e| e.id != id as u64)) {
-            return Ok(true);
+    scanned: &[ScannedSeries],
+    unread: &[String],
+) -> Result<Vec<ScannedSeries>, CoreError> {
+    let mut row = tx.prepare_cached("SELECT size, mtime, sidecars FROM files WHERE path = ?1")?;
+    let mut out = Vec::with_capacity(scanned.len());
+    for s in scanned {
+        let mut s = s.clone();
+        let mut files = Vec::with_capacity(s.files.len());
+        for mut f in std::mem::take(&mut s.files) {
+            if unread.iter().any(|u| under(&f.path, u)) {
+                let known: Option<(i64, i64, String)> = row
+                    .query_row([&f.path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .optional()?;
+                let Some((size, mtime, sidecars)) = known else {
+                    continue;
+                };
+                (f.size, f.mtime) = (size as u64, mtime);
+                f.sidecars = serde_json::from_str(&sidecars)?;
+            }
+            files.push(f);
+        }
+        if !files.is_empty() {
+            s.files = files;
+            out.push(s);
         }
     }
-    Ok(false)
+    Ok(out)
 }
 
 /// Writes one source's walk into the tables. `only_under` limits the work to
@@ -416,11 +428,8 @@ fn takes_from_another(
 /// folder still reaches the series row, and a series-level path still
 /// reaches a loose film by its file path.
 ///
-/// What is at or below an `unread` path is not known, and a folder is read by
-/// what is beside it: a season folder that fails to read makes its wrapper look
-/// like one show. So with something unread, a series only goes when its files
-/// were looked for and are not there, and one read around the unread path takes
-/// nothing from another.
+/// What is at or below an `unread` path is not known, so what is on record there
+/// stays. The walk has read the rest as if it were there ([`walk::read_source`]).
 pub fn reconcile_source(
     tx: &Transaction,
     source_id: u64,
@@ -432,8 +441,6 @@ pub fn reconcile_source(
     let mut out = Reconciled::default();
     let touches = |p: &str, all: &[String]| all.iter().any(|r| under(p, r) || under(r, p));
     let in_scope = |p: &str| only_under.is_none_or(|roots| touches(p, roots));
-    let may_go = |p: &str| in_scope(p) && !touches(p, unread);
-
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
         let mut stmt = tx.prepare(
@@ -454,24 +461,17 @@ pub fn reconcile_source(
             existing.insert(key, value);
         }
     }
-    let mut in_scope_series: Vec<&ScannedSeries> = Vec::new();
-    for s in scanned.iter().filter(|s| in_scope(&s.path)) {
-        // Read around what failed: a series at or above it, or one inside a
-        // folder that is a single series on record.
-        let split =
-            |(_, r): &(String, String)| under(&s.path, r) && unread.iter().any(|u| under(u, r));
-        let doubtful = touches(&s.path, unread) || existing.keys().any(split);
-        if !doubtful || !takes_from_another(tx, s, &existing)? {
-            in_scope_series.push(s);
-        }
-    }
-    let on_disk: HashSet<&str> = scanned
-        .iter()
-        .filter(|_| !unread.is_empty())
-        .flat_map(|s| s.files.iter().map(|f| f.path.as_str()))
-        .collect();
-    let still_there = |p: &str| on_disk.contains(p) || unread.iter().any(|u| under(p, u));
-    let (moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &may_go, &mut existing)?;
+    let filled;
+    let scanned = if unread.is_empty() {
+        scanned
+    } else {
+        filled = as_on_record(tx, scanned, unread)?;
+        &filled
+    };
+    let in_scope_series: Vec<&ScannedSeries> =
+        scanned.iter().filter(|s| in_scope(&s.path)).collect();
+    let may_move = |p: &str, missing: bool| in_scope(p) && !(missing && touches(p, unread));
+    let (moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &may_move, &mut existing)?;
     out.deleted = deleted;
 
     // What the user said files are (#170), by path; few, so read once.
@@ -558,7 +558,8 @@ pub fn reconcile_source(
         let mut adopted: Vec<history::Move> = Vec::new();
         let new_paths: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
         for (path, row) in &old {
-            if !new_paths.contains(path.as_str()) && !still_there(path) {
+            let unseen = || unread.iter().any(|u| under(path, u));
+            if !new_paths.contains(path.as_str()) && !unseen() {
                 tx.execute("DELETE FROM files WHERE id = ?1", params![row.id as i64])?;
                 file_changed = true;
             }
@@ -692,15 +693,19 @@ pub fn reconcile_source(
     // exactly as a full scan would mark it. Series outside the scope are
     // the ones it says nothing about. Sorted so the terminal event's order
     // does not depend on a hash map's.
-    let mut vanished: Vec<u64> = existing
+    let mut vanished: Vec<(u64, bool)> = existing
         .iter()
-        .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && may_go(path))
-        .map(|(_, e)| e.id)
+        .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && in_scope(path))
+        .map(|((_, path), e)| (e.id, touches(path, unread)))
         .collect();
     vanished.sort_unstable();
-    for id in vanished {
-        // Under another reading, which was not taken.
-        if !unread.is_empty() && files_on_record(tx, id)?.iter().any(|f| still_there(f)) {
+    for (id, unseen) in vanished {
+        // Not known to be gone, unless other series took all of its files.
+        if unseen
+            && tx
+                .prepare_cached("SELECT 1 FROM files WHERE series_id = ?1")?
+                .exists([id as i64])?
+        {
             continue;
         }
         if previously_tracked(tx, id)? {
@@ -719,7 +724,9 @@ pub fn reconcile_source(
     // list now holds, or that never had any tracking, goes for good.
     let mut stale: Vec<u64> = existing
         .iter()
-        .filter(|((_, path), e)| e.missing && !seen.contains(&e.id) && may_go(path))
+        .filter(|((_, path), e)| {
+            e.missing && !seen.contains(&e.id) && in_scope(path) && !touches(path, unread)
+        })
         .map(|(_, e)| e.id)
         .collect();
     stale.sort_unstable();
@@ -973,7 +980,11 @@ pub(crate) fn shows_are_back(library: &Weak<Library>, source: u64, path: &str) -
         let out = library.doubts_inside(path).into_iter().map(|(at, _)| at);
         known_there(&library.services, source, path, &out.collect::<Vec<_>>())
     });
-    matches!(known, Some(Ok(shows)) if mostly_there(&shows))
+    // Named is not enough to start a scan: a file that gives a permission error is
+    // one the walk leaves out.
+    let opens = |(show, _): &KnownSeries| !walk::videos(Path::new(show)).is_empty();
+    matches!(known, Some(Ok(shows))
+        if mostly_there(&shows) && (shows.is_empty() || shows.iter().any(opens)))
 }
 
 /// What is on record at or below `at`, leaving `out` what is below those folders.
@@ -995,11 +1006,37 @@ fn known_there(
     Ok(shows)
 }
 
+/// What a folder has instead of its shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Without {
+    /// Nothing at all, as the mount point of a drive that is out.
+    Empty,
+    Unreadable,
+    Other,
+}
+
+impl Without {
+    fn words(self, path: &str) -> Words {
+        let folder = folder_of(path);
+        match self {
+            Without::Empty => {
+                anibeam_contract::words!("core-library-source-unavailable", folder = folder)
+            }
+            Without::Unreadable => {
+                anibeam_contract::words!("core-library-source-unreadable", folder = folder)
+            }
+            Without::Other => {
+                anibeam_contract::words!("core-library-source-other-folder", folder = folder)
+            }
+        }
+    }
+}
+
 /// What came of looking for the shows of a folder that is in doubt.
 enum Found {
     Shows,
     /// The folder is there, and they are not in it.
-    Other,
+    Without(Without),
     /// The folder is gone, or something came or went while it was looked at.
     Moved,
 }
@@ -1014,25 +1051,37 @@ async fn look_for_shows(
     folder: &str,
 ) -> Result<Found, CoreError> {
     let doubt = library.doubt(folder);
+    let gone = || !Path::new(folder).is_dir();
     if holds_its_shows(library, source, folder).await? {
         return Ok(Found::Shows);
     }
-    if !Path::new(folder).is_dir() {
+    if gone() {
+        // Another one there later is said again.
+        recover(&library.state.refused).remove(folder);
         return Ok(Found::Moved);
     }
-    if recover(&library.state.refused).contains(folder) {
-        return Ok(Found::Other);
+    if !recover(&library.state.refused).contains_key(folder) {
+        tokio::time::sleep(MOUNTING).await;
+        ctx.checkpoint()?;
+        if library.doubt(folder) != doubt || gone() {
+            return Ok(Found::Moved);
+        }
+        if holds_its_shows(library, source, folder).await? {
+            return Ok(Found::Shows);
+        }
     }
-    tokio::time::sleep(MOUNTING).await;
-    ctx.checkpoint()?;
-    if library.doubt(folder) != doubt || !Path::new(folder).is_dir() {
-        return Ok(Found::Moved);
-    }
-    Ok(if holds_its_shows(library, source, folder).await? {
-        Found::Shows
-    } else {
-        Found::Other
-    })
+    let at = PathBuf::from(folder);
+    let why = tokio::task::spawn_blocking(move || {
+        if !mounts::readable(&at) {
+            Without::Unreadable
+        } else if walk::names(&at).is_empty() {
+            Without::Empty
+        } else {
+            Without::Other
+        }
+    });
+    let why = why.await.map_err(|e| CoreError::internal(e.to_string()))?;
+    Ok(Found::Without(why))
 }
 
 fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, CoreError> {
@@ -1604,6 +1653,8 @@ async fn set_available(
 async fn away(library: &Arc<Library>, ctx: &JobCtx, target: &Target) -> Result<(), CoreError> {
     let path = &target.path;
     recover(&library.state.refused).remove(path);
+    // All of it is read when it comes back.
+    recover(&library.state.owed).remove(&target.id);
     if target.available {
         set_available(library, ctx, target.id, path, false, None).await?;
     }
@@ -1625,29 +1676,31 @@ async fn away(library: &Arc<Library>, ctx: &JobCtx, target: &Target) -> Result<(
 
 /// A source whose folder is there without its shows: unavailable, with the
 /// reason said once for as long as it stays so.
-async fn refuse(library: &Arc<Library>, ctx: &JobCtx, target: &Target) -> Result<(), CoreError> {
+async fn refuse(
+    library: &Arc<Library>,
+    ctx: &JobCtx,
+    target: &Target,
+    why: Without,
+) -> Result<(), CoreError> {
     let path = &target.path;
     if target.available {
-        recover(&library.state.refused).insert(path.clone());
-        let words = other_folder(path);
+        recover(&library.state.refused).insert(path.clone(), why);
+        let words = why.words(path);
         set_available(library, ctx, target.id, path, false, Some(words)).await?;
     } else {
-        say_refused(library, ctx, path);
+        say_refused(library, ctx, path, why);
     }
     // Writes from another computer make no event here.
     library.await_shows(path, target.id);
     Ok(())
 }
 
-fn other_folder(path: &str) -> Words {
-    anibeam_contract::words!("core-library-source-other-folder", folder = folder_of(path))
-}
-
-fn say_refused(library: &Library, ctx: &JobCtx, path: &str) {
-    if recover(&library.state.refused).insert(path.to_string()) {
+fn say_refused(library: &Library, ctx: &JobCtx, path: &str, why: Without) {
+    let said = recover(&library.state.refused).insert(path.to_string(), why);
+    if said != Some(why) {
         ctx.say(
             Level::Warn,
-            other_folder(path),
+            why.words(path),
             format!("{path} is there without the shows it held"),
             EventBody::Notice,
         );
@@ -1666,31 +1719,34 @@ const READS: u32 = 3;
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 const ASKS: u32 = 3;
 
-/// Asks later for what the drive failed to give, by reading the whole source: what
-/// is beside a failed folder was held back too. Says whether it will, and whether
+/// Asks later for what the drive failed to give, by reading the whole source: a new
+/// show may read otherwise once all of it does. Says whether it will, and whether
 /// anything failed that had not before.
 fn ask_again(library: &Arc<Library>, source: u64, path: &str, unread: &[String]) -> (bool, bool) {
     let mut all = recover(&library.state.owed);
-    if unread.is_empty() {
-        all.remove(&source);
-        return (false, false);
-    }
     // The count goes on until a scan reads everything. A failing disk fails
     // somewhere else each time, and each try reads all of it.
     let owed = all.entry(source).or_default();
+    owed.source = path.to_string();
     let known = owed.paths.len();
     owed.paths.extend(unread.iter().cloned());
     let news = owed.paths.len() > known;
+    (arm(library, source, owed, ASKS), news)
+}
+
+/// Sets the timer of what is owed, unless it was set `most` times already.
+fn arm(library: &Arc<Library>, source: u64, owed: &mut Owed, most: u32) -> bool {
+    owed.due = false;
     if owed.timer.is_some() {
-        return (true, news);
+        return true;
     }
-    if owed.tries == ASKS {
-        return (false, news);
+    if owed.tries >= most {
+        return false;
     }
-    let after = ASK_AGAIN * 5u32.pow(owed.tries);
+    let after = ASK_AGAIN * 5u32.pow(owed.tries.min(ASKS - 1));
     owed.tries += 1;
     let weak = Arc::downgrade(library);
-    let path = path.to_string();
+    let path = owed.source.clone();
     owed.timer = Some(library.services.handle.spawn(async move {
         tokio::time::sleep(after).await;
         let Some(library) = weak.upgrade() else {
@@ -1700,42 +1756,61 @@ fn ask_again(library: &Arc<Library>, source: u64, path: &str, unread: &[String])
         match recover(&library.state.owed).get_mut(&source) {
             Some(owed) if owed.timer.as_ref().map(|t| t.id()) == tokio::task::try_id() => {
                 owed.timer = None;
+                owed.due = true;
             }
             _ => return,
         }
         library.on_watch_triggers(vec![Trigger::NewDirectory(path)]);
     }));
-    (true, news)
+    true
 }
 
-/// The scan of a source that was looked for now and then on its share. The scan
-/// ends that look, so one that is cancelled or gives up starts it again.
-struct Waited<'a> {
-    library: &'a Arc<Library>,
-    path: &'a str,
-    source: u64,
-    /// It has been read, or nothing was looking.
-    over: bool,
-}
+/// A scan, for what is owed: a source that was asked for again and not read by the
+/// end of it, as when the scan is cancelled, is asked for once more.
+struct Asking(Arc<Library>);
 
-impl Drop for Waited<'_> {
+impl Drop for Asking {
     fn drop(&mut self) {
-        if !self.over {
-            self.library.await_shows(self.path, self.source);
+        for (source, owed) in recover(&self.0.state.owed).iter_mut() {
+            if owed.due {
+                // Not without end: it may never get further.
+                arm(&self.0, *source, owed, 2 * ASKS);
+            }
         }
     }
 }
 
-/// Takes what is in these folders out of a walk.
-fn leave_out(scanned: &mut Vec<ScannedSeries>, folders: &[String]) {
-    if folders.is_empty() {
-        return;
+/// A source the scan is to read. The scan ends the look for it on its share, so
+/// one that is cancelled or gives up starts that again.
+struct Reading {
+    library: Arc<Library>,
+    path: String,
+    source: u64,
+    /// It has been read or is not there, or nothing was looking.
+    over: bool,
+}
+
+impl Reading {
+    fn new(library: &Arc<Library>, target: &Target) -> Self {
+        Self {
+            library: library.clone(),
+            path: target.path.clone(),
+            source: target.id,
+            over: !library.awaits(&target.path),
+        }
     }
-    for s in scanned.iter_mut() {
-        s.files
-            .retain(|f| !folders.iter().any(|at| under(&f.path, at)));
+
+    fn end(&mut self) {
+        self.over = true;
     }
-    scanned.retain(|s| !s.files.is_empty());
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if !self.over {
+            self.library.await_shows(&self.path, self.source);
+        }
+    }
 }
 
 /// The last part of a folder's path, which is how a person knows it.
@@ -1793,6 +1868,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
     owner.services.jobs.clone().start_reporting(JobKind::Scan, {
         let library = owner.clone();
         async move |ctx| {
+            let _asking = Asking(library.clone());
             let (mut added, mut changed, mut removed) = (0u64, 0u64, 0u64);
             let mut reply_source = None;
             let mut scope = scope;
@@ -1831,7 +1907,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                 let asked = matches!(scope, ScanScope::All | ScanScope::Source(_));
                 let total = targets.len() as u64;
 
-                for (i, target) in targets.into_iter().enumerate() {
+                let readings: Vec<(Target, Reading)> = targets
+                    .into_iter()
+                    .map(|t| {
+                        let reading = Reading::new(&library, &t);
+                        (t, reading)
+                    })
+                    .collect();
+                for (i, (target, mut reading)) in readings.into_iter().enumerate() {
                     ctx.checkpoint()?;
                     ctx.progress(i as u64, Some(total), &target.path);
 
@@ -1846,16 +1929,10 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // announced a drive as back and then gone again, twice
                     // a pass, for a drive that never came back.
                     if !Path::new(&path).is_dir() {
+                        reading.end();
                         away(&library, ctx, &target).await?;
                         continue;
                     }
-
-                    let mut waited = Waited {
-                        library: &library,
-                        path: &path,
-                        source: source_id,
-                        over: !library.awaits(&path),
-                    };
 
                     // The recursive watch is installed here rather than by
                     // `AddSource`, because notify installs one by walking every
@@ -1873,6 +1950,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     if let Some((e, there)) = watched {
                         // Ejected since the look above.
                         if !there {
+                            reading.end();
                             away(&library, ctx, &target).await?;
                             continue;
                         }
@@ -1894,13 +1972,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     if doubt.is_some() && !asked {
                         match look_for_shows(&library, ctx, &target, &path).await? {
                             Found::Shows => {}
-                            Found::Other => {
-                                refuse(&library, ctx, &target).await?;
+                            Found::Without(why) => {
+                                refuse(&library, ctx, &target, why).await?;
                                 continue;
                             }
                             // Whoever saw it go or be mounted has queued it.
                             Found::Moved => {
                                 if !Path::new(&path).is_dir() {
+                                    reading.end();
                                     away(&library, ctx, &target).await?;
                                 }
                                 continue;
@@ -1909,21 +1988,21 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     }
                     // The same for each folder inside it where a drive came or
                     // went, and only what is in that folder is left alone. A
-                    // person who asks gets what is there, when anything is.
+                    // person who asks gets what is there, when there is a video.
                     let inside = library.doubts_inside(&path);
                     let mut left_alone: Vec<String> = Vec::new();
                     for (at, _) in &inside {
                         let leave = if asked {
                             let at = at.clone();
                             tokio::task::spawn_blocking(move || {
-                                walk::names(Path::new(&at)).is_empty()
+                                walk::videos(Path::new(&at)).is_empty()
                             })
                             .await
                             .map_err(|e| CoreError::internal(e.to_string()))?
                         } else {
                             let found = look_for_shows(&library, ctx, &target, at).await?;
-                            if matches!(found, Found::Other) {
-                                say_refused(&library, ctx, at);
+                            if let Found::Without(why) = found {
+                                say_refused(&library, ctx, at, why);
                             }
                             !matches!(found, Found::Shows)
                         };
@@ -1938,20 +2017,31 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // nothing about what is under it, so the source is
                     // unavailable for this pass and every series it owns
                     // is left exactly as it was.
-                    let root = path.clone();
+                    let (owner, root, alone) = (library.clone(), path.clone(), left_alone.clone());
                     let walked = tokio::task::spawn_blocking(move || {
+                        let on_record = owner
+                            .services
+                            .store
+                            .read(move |c| known_series(c, source_id));
                         let root = Path::new(&root);
-                        walk::read_source(root).map_err(|e| (e, root.is_dir()))
+                        on_record
+                            .and_then(|shows| {
+                                let files = shows.into_iter().flat_map(|(_, files)| files);
+                                let known = files.map(|(path, _)| path).collect();
+                                walk::read_source(root, known, alone)
+                            })
+                            .map_err(|e| (e, root.is_dir()))
                     })
                     .await
                     .map_err(|e| CoreError::internal(e.to_string()))?;
                     let walk::Walked {
-                        series: mut scanned,
-                        mut unread,
+                        series: scanned,
+                        unread,
                         swapped,
                     } = match walked {
                         Ok(walked) => walked,
                         Err((_, false)) => {
+                            reading.end();
                             away(&library, ctx, &target).await?;
                             continue;
                         }
@@ -1979,7 +2069,11 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     if swapped {
                         library.distrust(&path);
                     }
-                    if swapped || library.doubt(&path) != doubt {
+                    // The same for a folder inside it.
+                    if swapped
+                        || library.doubt(&path) != doubt
+                        || library.doubts_inside(&path) != inside
+                    {
                         let nth = reads.entry(source_id).or_default();
                         *nth += 1;
                         if *nth >= READS {
@@ -1995,31 +2089,29 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         }
                         continue;
                     }
-                    // One mounted during the walk has queued its own folder, for
-                    // a guarded pass.
-                    for new in library.doubts_inside(&path) {
-                        if inside.contains(&new) {
-                            continue;
-                        }
-                        let nth = reads.entry(source_id).or_default();
-                        *nth += 1;
-                        if asked && *nth < READS {
-                            library.state.remember_scope(ScanScope::Source(source_id));
-                        }
-                        if !left_alone.contains(&new.0) {
-                            left_alone.push(new.0);
-                        }
-                    }
+                    reads.remove(&source_id);
                     // Before this pass is counted in.
                     let owed = recover(&library.state.owed).contains_key(&source_id);
-                    let (more, news) = ask_again(&library, source_id, &path, &unread);
+                    let (more, news) = if unread.is_empty() {
+                        (false, false)
+                    } else {
+                        ask_again(&library, source_id, &path, &unread)
+                    };
+                    let all_read = unread.is_empty();
+                    // Nothing in these was seen: the walk put in what is on record.
+                    let mut not_seen = unread.clone();
+                    not_seen.extend(left_alone.iter().cloned());
+                    let seen = scanned
+                        .iter()
+                        .flat_map(|s| &s.files)
+                        .any(|f| !not_seen.iter().any(|n| under(&f.path, n)));
                     // A root that reads as empty is the same story when the
                     // source held series a moment ago: an empty listing and
                     // a filesystem that answered nothing look identical
                     // from here, and marking a whole library missing is the
                     // far more expensive way to be wrong. An emptied source
                     // is emptied by Forget or by RemoveSource.
-                    if scanned.is_empty() {
+                    if !seen {
                         // Those in a folder left alone are looked after already.
                         let (owner, root, out) =
                             (library.clone(), path.clone(), left_alone.clone());
@@ -2049,15 +2141,17 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             continue;
                         }
                         if held > 0 {
-                            ctx.say(
-                                Level::Warn,
-                                anibeam_contract::words!(
-                                    "core-library-source-looks-empty",
-                                    folder = folder_of(&path)
-                                ),
-                                format!("{path} read as empty while it holds {held} series"),
-                                EventBody::Notice,
-                            );
+                            if target.available || asked {
+                                ctx.say(
+                                    Level::Warn,
+                                    anibeam_contract::words!(
+                                        "core-library-source-looks-empty",
+                                        folder = folder_of(&path)
+                                    ),
+                                    format!("{path} read as empty while it holds {held} series"),
+                                    EventBody::Notice,
+                                );
+                            }
                             // Whatever lands in it next is not the source.
                             library.distrust(&path);
                             if target.available {
@@ -2079,8 +2173,6 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             EventBody::Notice,
                         );
                     }
-                    leave_out(&mut scanned, &left_alone);
-                    unread.extend(left_alone.iter().cloned());
                     let root = path.clone();
                     let movie_folders = tokio::task::spawn_blocking(move || {
                         walk::find_movie_folders(Path::new(&root))
@@ -2104,7 +2196,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         .services
                         .store
                         .tx_async(move |tx| {
-                            reconcile_source(tx, source_id, &scanned, &unread, only.as_deref(), now)
+                            reconcile_source(
+                                tx,
+                                source_id,
+                                &scanned,
+                                &not_seen,
+                                only.as_deref(),
+                                now,
+                            )
                         })
                         .await
                     {
@@ -2122,7 +2221,10 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             continue;
                         }
                     };
-                    waited.over = true;
+                    reading.end();
+                    if all_read {
+                        recover(&library.state.owed).remove(&source_id);
+                    }
                     // Not before: a scan cancelled on the way has not read it,
                     // and neither has one that is still owed a part of it.
                     if !more {
@@ -3097,6 +3199,20 @@ mod tests {
             vec!["NCOP1.mkv 5", "Season 2/NCOP1.mkv 30"]
         );
 
+        // A copy the drive does not give is still one of the two.
+        let first = show.join("Season 1");
+        let first = first.to_string_lossy().into_owned();
+        let on_record = rows("SELECT path FROM files");
+        let read = walk::read_source(lib.path(), on_record, vec![first.clone()]);
+        let read = read.unwrap().series;
+        store
+            .tx(move |tx| reconcile_source(tx, 1, &read, &[first], None, 35))
+            .unwrap();
+        assert_eq!(
+            rows("SELECT episode_key FROM files WHERE kind = 'extra' ORDER BY path"),
+            vec!["NCOP1.mkv", "Season 2/NCOP1.mkv"]
+        );
+
         // With the first season's copy gone, the other is the only one of its
         // name: it takes the bare key back, and its history follows it there.
         std::fs::remove_file(show.join("Season 1").join("NCOP1.mkv")).unwrap();
@@ -3619,7 +3735,12 @@ mod tests {
         store
             .tx(move |tx| Ok(tx.execute("UPDATE sources SET path = ?1", params![root])?))
             .unwrap();
-        let walked = walk::read_source(&lib).unwrap().series;
+        let read = |known: &[(String, String)], alone: &[String]| {
+            let known = known.iter().map(|(_, file)| file.clone()).collect();
+            let walked = walk::read_source(&lib, known, alone.to_vec());
+            walked.unwrap().series
+        };
+        let walked = read(&[], &[]);
         store
             .tx(move |tx| reconcile_source(tx, 1, &walked, &[], None, 10))
             .unwrap();
@@ -3627,17 +3748,63 @@ mod tests {
         let rows = paths_of(&store);
         assert_eq!(rows.len(), 2);
 
-        // What the walk is left with when a folder fails: the folder, and nothing in it.
+        // One that is not looked in reads as one that fails does. It is gone altogether
+        // here, as the mount point of a drive can be.
         let second = show.join("Season 2");
-        std::fs::remove_file(second.join("Show S2 - 01.mkv")).unwrap();
-        let walked = walk::read_source(&lib).unwrap().series;
+        std::fs::remove_dir_all(&second).unwrap();
         let unread = [second.to_string_lossy().into_owned()];
+        let walked = read(&before, &unread);
         let r = store
             .tx(move |tx| reconcile_source(tx, 1, &walked, &unread, None, 20))
             .unwrap();
         assert_eq!(files_of(&store), before);
         assert_eq!(paths_of(&store), rows);
-        assert!(r.added.is_empty() && r.removed.is_empty() && r.forgotten.is_empty());
+        let touched = [r.added, r.changed, r.removed, r.forgotten];
+        assert!(touched.iter().all(Vec::is_empty), "{touched:?}");
+
+        // A season added meanwhile is one, also beside a show that was read as a whole.
+        let third = show.join("Season 3");
+        std::fs::create_dir(&third).unwrap();
+        std::fs::write(third.join("Show S3 - 01.mkv"), b"x").unwrap();
+        let unread = [before[0].1.clone(), second.to_string_lossy().into_owned()];
+        let walked = read(&before, &unread);
+        let r = store
+            .tx(move |tx| reconcile_source(tx, 1, &walked, &unread, None, 30))
+            .unwrap();
+        assert_eq!(r.added.len(), 1);
+        assert_eq!(files_of(&store)[..2], before);
+        assert_eq!(files_of(&store).len(), 3);
+    }
+
+    /// The damaged file is in the only season there was, which was read as the show.
+    #[test]
+    fn a_season_added_beside_a_damaged_file_splits_the_show_as_ever() {
+        let (_dir, store) = store_with_source();
+        old_row(&store, "/lib/Show", Some("/lib/Show/Season 1/03.mkv"), "");
+        let walked = [
+            scanned(
+                SeriesKind::Show,
+                "/lib/Show/Season 1",
+                "Show",
+                &["/lib/Show/Season 1/03.mkv"],
+            ),
+            scanned(
+                SeriesKind::Show,
+                "/lib/Show/Season 2",
+                "Show",
+                &["/lib/Show/Season 2/01.mkv"],
+            ),
+        ];
+        let bad = ["/lib/Show/Season 1/03.mkv".to_string()];
+        store
+            .tx(move |tx| reconcile_source(tx, 1, &walked, &bad, None, 20))
+            .unwrap();
+        let want = [
+            ("/lib/Show/Season 1", "/lib/Show/Season 1/03.mkv"),
+            ("/lib/Show/Season 2", "/lib/Show/Season 2/01.mkv"),
+        ];
+        assert_eq!(files_of(&store), want.map(|(s, f)| (s.into(), f.into())));
+        assert_eq!(paths_of(&store).len(), 2);
     }
 
     /// However the source is laid out: every show here is in one folder of it.
@@ -3717,6 +3884,25 @@ mod tests {
         assert!(recover(&library.state.refused).is_empty());
 
         std::fs::create_dir(&one).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let lock = |to| {
+                std::fs::set_permissions(&one, std::fs::Permissions::from_mode(to)).unwrap();
+            };
+            lock(0o000);
+            // Not so for root.
+            if std::fs::read_dir(&one).is_err() {
+                library.on_watch_triggers(vec![Trigger::NewDirectory(path.clone())]);
+                finish(&library);
+                assert_eq!(files_of(&store), before);
+                let at = one.to_string_lossy();
+                let why = recover(&library.state.refused).get(&*at).copied();
+                assert_eq!(why, Some(Without::Unreadable));
+            }
+            lock(0o755);
+        }
+        std::fs::write(one.join("mount a drive here.txt"), b"x").unwrap();
         start(&library, ScanScope::All);
         finish(&library);
         assert_eq!(files_of(&store), before, "nothing is in its place");
@@ -3749,8 +3935,18 @@ mod tests {
         old_row(&store, "/lib/Show", Some("/lib/Show/03.mkv"), "");
         old_row(&store, "/lib/Gone", Some("/lib/Gone/01.mkv"), "");
         let walked = [
-            scanned(SeriesKind::Show, "/lib/Show", "Show", &["/lib/Show/13.mkv"]),
-            scanned(SeriesKind::Show, "/lib/New", "New", &["/lib/New/01.mkv"]),
+            scanned(
+                SeriesKind::Show,
+                "/lib/Show",
+                "Show",
+                &["/lib/Show/03.mkv", "/lib/Show/13.mkv"],
+            ),
+            scanned(
+                SeriesKind::Show,
+                "/lib/New",
+                "New",
+                &["/lib/New/01.mkv", "/lib/New/02.mkv"],
+            ),
         ];
         let unread = ["/lib/Show/03.mkv", "/lib/New/02.mkv"].map(String::from);
         let r = store
@@ -3816,8 +4012,25 @@ mod tests {
         assert_eq!(ask(&bad), (true, false));
         fired();
         assert_eq!(ask(&other), (false, false));
-        assert_eq!(ask(&[]), (false, false));
-        assert!(recover(&library.state.owed).is_empty());
+
+        // One that gave up is asked for again, but not without end.
+        let mut set = 0;
+        loop {
+            recover(&library.state.owed).get_mut(&1).unwrap().due = true;
+            drop(Asking(library.clone()));
+            if recover(&library.state.owed)[&1].timer.is_none() {
+                break;
+            }
+            fired();
+            set += 1;
+        }
+        assert_eq!(set, ASKS);
+        start(&library, ScanScope::Series(1));
+        finish(&library);
+        assert!(
+            recover(&library.state.owed).is_empty(),
+            "all of it was read"
+        );
         assert_eq!(ask(&bad), (true, true), "from the start again");
         library.stop_watcher();
         running.shutdown();

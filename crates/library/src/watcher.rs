@@ -614,8 +614,11 @@ impl Watcher {
     /// since, so each of those folders gets the same again. One that fails is
     /// tried again by the next `watch`.
     fn watch_inner(&self, source: &str, inner: HashSet<String>) -> Result<(), CoreError> {
+        if inner.is_empty() {
+            return Ok(());
+        }
         let mut held = self.debouncer();
-        let Some(debouncer) = held.as_mut().filter(|_| !inner.is_empty()) else {
+        let Some(debouncer) = held.as_mut() else {
             return Ok(());
         };
         let mut failed = Ok(());
@@ -631,6 +634,8 @@ impl Watcher {
                 self.owe_inner(source, at);
             }
         }
+        // As in `watch`: this thread held the lock they could not get.
+        drain_unwatches(&self.pending_unwatch, debouncer, None);
         failed
     }
 
@@ -674,7 +679,9 @@ impl Watcher {
         let inside = doubted
             .iter()
             .filter(|(path, _)| *path != source && under(path, source));
-        inside.map(|(path, nth)| (path.clone(), *nth)).collect()
+        let mut inside: Vec<_> = inside.map(|(path, nth)| (path.clone(), *nth)).collect();
+        inside.sort_unstable();
+        inside
     }
 
     /// The folder at `path` has been read as the source. A doubt raised since
@@ -795,11 +802,12 @@ impl Watcher {
         place.share = Some(ShareWait::new(ready, just_failed, back));
     }
 
-    /// Whether a source is looked for now and then.
+    /// Whether a source is looked for now and then, or was found so and has not
+    /// been scanned since.
     pub fn awaits(&self, path: &str) -> bool {
-        let places = recover(&self.places);
-        let share = places.get(path).and_then(|p| p.share.as_ref());
-        share.is_some_and(|s| !s.is_over())
+        recover(&self.places)
+            .get(path)
+            .is_some_and(|p| p.share.is_some())
     }
 
     /// Watches the folders above a source. All of them must take a watch when

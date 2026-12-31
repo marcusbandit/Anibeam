@@ -21,6 +21,7 @@ use super::{BRACKETS, SPACES};
 use anibeam_contract::ExtraKind;
 use anibeam_contract::{CoreError, SeriesKind, Sidecar};
 use anibeam_foundation::names::{is_video, title_key};
+use anibeam_foundation::paths::under;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScannedFile {
@@ -322,6 +323,7 @@ fn is_sample_video(name: &str) -> bool {
         .any(|tail| stem.len() > tail.len() && stem.ends_with(tail))
 }
 
+#[derive(Default)]
 struct Listing {
     dirs: Vec<PathBuf>,
     videos: Vec<PathBuf>,
@@ -344,7 +346,8 @@ fn drive_failed(e: &std::io::Error) -> bool {
         && e.raw_os_error() != Some(looped)
 }
 
-/// What is in a folder. What the drive did not give goes in `unread`.
+/// What is in a folder. What the drive did not give goes in `unread`, and a file
+/// it named without giving the rest is still the video its name says.
 fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
     let mut out = Listing {
         dirs: Vec::new(),
@@ -375,6 +378,9 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
             Err(e) => {
                 if drive_failed(&e) {
                     unread.push(p.to_string_lossy().into_owned());
+                    if is_video(&name) && !is_sample_video(&name) {
+                        out.videos.push(p);
+                    }
                 }
                 continue;
             }
@@ -421,6 +427,11 @@ struct WalkState {
     visited: HashSet<PathBuf>,
     /// The paths below it that the drive did not give.
     unread: Vec<String>,
+    /// Folders not to look in, and every file on record in the source. A folder
+    /// is read by what is beside it, so what is on record in one of these, or in
+    /// one that is `unread`, is taken to be there still.
+    alone: Vec<String>,
+    known: Vec<String>,
     /// A video read as if it were there already ([`scan_with`]).
     planned: Option<PathBuf>,
 }
@@ -433,6 +444,8 @@ impl WalkState {
             listings: HashMap::new(),
             visited,
             unread: Vec::new(),
+            alone: Vec::new(),
+            known: Vec::new(),
             planned: None,
         }
     }
@@ -441,13 +454,24 @@ impl WalkState {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
-        let mut raw = list(dir, &mut self.unread);
-        if let Some(rest) = self
-            .planned
-            .as_deref()
-            .and_then(|p| p.strip_prefix(dir).ok())
-            && let Some(name) = rest.iter().next()
-        {
+        let text = dir.to_string_lossy();
+        let mut raw = if self.alone.iter().any(|a| under(&text, a)) {
+            Listing::default()
+        } else {
+            list(dir, &mut self.unread)
+        };
+        let not_seen = |file: &&String| {
+            let mut folders = self.unread.iter().chain(&self.alone);
+            folders.any(|f| under(file, f)) && under(file, &text)
+        };
+        let on_record = self.known.iter().filter(not_seen).map(Path::new);
+        for rest in self.planned.as_deref().into_iter().chain(on_record) {
+            let Ok(rest) = rest.strip_prefix(dir) else {
+                continue;
+            };
+            let Some(name) = rest.iter().next() else {
+                continue;
+            };
             let next = dir.join(name);
             let into = if rest.components().count() == 1 {
                 &mut raw.videos
@@ -879,10 +903,17 @@ pub(crate) struct Walked {
     pub swapped: bool,
 }
 
-/// [`scan_source`], and how far to trust it.
-pub(crate) fn read_source(root: &Path) -> Result<Walked, CoreError> {
+/// [`scan_source`], and how far to trust it. `known` is every file on record in
+/// the source, and `alone` the folders in it that are not looked in.
+pub(crate) fn read_source(
+    root: &Path,
+    known: Vec<String>,
+    alone: Vec<String>,
+) -> Result<Walked, CoreError> {
     let before = folder_id(root);
-    let (series, unread) = scan(root, None)?;
+    let mut state = WalkState::new(root);
+    (state.known, state.alone) = (known, alone);
+    let (series, unread) = scan(root, state)?;
     Ok(Walked {
         series,
         unread,
@@ -905,13 +936,12 @@ fn folder_id(dir: &Path) -> Option<()> {
 /// The walk of one source as it would be with the video `planned` in it: what a file about
 /// to land there would be read as, and what it would make of the folders around it.
 pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSeries>, CoreError> {
-    scan(root, planned).map(|(series, _)| series)
+    let mut state = WalkState::new(root);
+    state.planned = planned.map(Path::to_path_buf);
+    scan(root, state).map(|(series, _)| series)
 }
 
-fn scan(
-    root: &Path,
-    planned: Option<&Path>,
-) -> Result<(Vec<ScannedSeries>, Vec<String>), CoreError> {
+fn scan(root: &Path, mut state: WalkState) -> Result<(Vec<ScannedSeries>, Vec<String>), CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -921,8 +951,6 @@ fn scan(
     }
     fs::read_dir(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     let mut results = Vec::new();
-    let mut state = WalkState::new(root);
-    state.planned = planned.map(Path::to_path_buf);
     collect(&mut state, root, &mut results, true, false, None, None);
     Ok((results, state.unread))
 }
@@ -1023,7 +1051,7 @@ mod tests {
         fs::write(show.join("Show - 01.mkv"), b"x").unwrap();
         std::os::unix::fs::symlink("loop", show.join("loop")).unwrap();
         std::os::unix::fs::symlink("nowhere", show.join("dead")).unwrap();
-        let walked = read_source(tmp.path()).unwrap();
+        let walked = read_source(tmp.path(), Vec::new(), Vec::new()).unwrap();
         assert_eq!(walked.series.len(), 1);
         assert_eq!(walked.unread, Vec::<String>::new());
         assert!(!walked.swapped);
