@@ -14,6 +14,7 @@
 //! trackers and the releases and names no team above it. The core hands it on
 //! as `anibeam_core::downloads` and `anibeam_core::phone`.
 
+pub mod arrivals;
 pub mod backend;
 pub mod child;
 pub mod contents;
@@ -26,6 +27,7 @@ pub mod native;
 pub mod origins;
 pub mod paths;
 pub mod phone;
+mod pick;
 pub mod prune;
 pub mod qbt;
 pub mod query;
@@ -65,6 +67,8 @@ pub struct Downloads {
     #[cfg_attr(not(feature = "phone"), allow(dead_code))]
     pub(crate) phone: crate::phone::Phone,
     state: Mutex<State>,
+    /// The files finished on another machine that replacements wait for (#2199).
+    pub(crate) arrivals: arrivals::Arrivals,
     /// One at a time for settling the torrent client and starting Anibeam's own.
     torrent_setup: tokio::sync::Mutex<()>,
     /// One rule written or removed at a time on the core's own engine:
@@ -136,6 +140,7 @@ impl Downloads {
             net,
             phone: crate::phone::Phone::default(),
             state: Mutex::new(State::default()),
+            arrivals: arrivals::Arrivals::default(),
             torrent_setup: tokio::sync::Mutex::new(()),
             rules: tokio::sync::Mutex::new(()),
             follows: tokio::sync::Mutex::new(()),
@@ -1773,11 +1778,12 @@ pub fn download_telling(
     let owner = downloads.clone();
     // What rolls is held back before anything else is asked of it, so a
     // held episode gets no followup that would wait days for its torrent
-    let roll_settings = settings::read(&owner.services)?.rolling;
+    let set = settings::read(&owner.services)?;
+    let (roll_settings, here) = (&set.rolling, settings::files_here(&set));
     let plan = rolling::plan(
         &items,
         &options,
-        &roll_settings,
+        roll_settings,
         name.as_deref(),
         anibeam_foundation::time::now_secs(),
     );
@@ -1804,10 +1810,10 @@ pub fn download_telling(
                 .await?;
             // A client that ignored the save path put them under its own root
             move_home(&owner, &plan.now, &result, home.as_deref());
-            let mut extra = replace::describe(&options, &followups);
+            let mut extra = replace::describe(&options, &followups, here);
             extra.push_str(&rolling::describe(&plan));
             // A show new to the library rolls on into the folder its first episodes went to
-            if home.is_none() && settings::files_here(&settings::read(&owner.services)?) {
+            if home.is_none() && here {
                 for roll in &mut plan.rolls {
                     roll.home = Some(result.save_path.clone());
                 }
@@ -2117,6 +2123,7 @@ pub fn control(
                     }
                     client.delete(&hashes, *files).await?;
                     if *files {
+                        replace::forget(&owner.services, &hashes).await;
                         "Deleted, files included,"
                     } else {
                         "Removed"
@@ -2286,6 +2293,9 @@ pub fn remove_show(
                     .await?
                     .delete(&hashes, client_deletes_files)
                     .await?;
+                if client_deletes_files {
+                    replace::forget(&owner.services, &hashes).await;
+                }
             }
             if !targets.is_empty() {
                 let paths = targets.clone();
@@ -2445,15 +2455,16 @@ pub async fn read_torrents(owner: &Arc<Downloads>, tend: bool) -> Result<Torrent
             }
         }
         let transfer = client.transfer().await?;
+        let mut moving = false;
         if tend && owner.unattended_allowed() {
-            replace::tick(&owner.services, &client, &torrents).await;
+            moving = replace::tick(owner, &client, &torrents).await;
             rolling::tick(owner, client.as_ref(), &torrents).await;
         }
-        Ok::<_, CoreError>((torrents, transfer))
+        Ok::<_, CoreError>((torrents, transfer, moving))
     }
     .await;
     match outcome {
-        Ok((mut torrents, transfer)) => {
+        Ok((mut torrents, transfer, moving)) => {
             let mut shows = link_torrents(&owner.services, &mut torrents);
             replace::annotate(&owner.services, &mut torrents);
             rolling::annotate(&owner.services, &mut torrents);
@@ -2482,7 +2493,7 @@ pub async fn read_torrents(owner: &Arc<Downloads>, tend: bool) -> Result<Torrent
                 writing.retain(|f| !written.contains_key(f));
                 due
             };
-            schedule_reread(owner);
+            schedule_reread(owner, moving);
             for show in shows.iter_mut() {
                 overlay_cubes(owner, show.series_id, &mut show.cubes, None);
             }
@@ -2563,12 +2574,12 @@ const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 /// downloads, so an episode that just finished plays within seconds.
 const REREAD_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// After a torrent read: while anything still downloads, one more read in
+/// After a torrent read: while anything still downloads or is `moving` once done, one more read in
 /// `REREAD_EVERY`, and only one at a time however many reads land meanwhile.
-fn schedule_reread(downloads: &Arc<Downloads>) {
+fn schedule_reread(downloads: &Arc<Downloads>, moving: bool) {
     let again = {
         let mut st = downloads.state();
-        let want = !st.downloading.is_empty() && !st.rereading;
+        let want = (moving || !st.downloading.is_empty()) && !st.rereading;
         st.rereading |= want;
         want
     };
@@ -2864,6 +2875,7 @@ pub fn stop_downloading(
             }
             if !whole.is_empty() {
                 client.delete(&whole, true).await?;
+                replace::forget(&owner.services, &whole).await;
             }
             if !batches.is_empty() {
                 client.delete(&batches, false).await?;
@@ -3111,6 +3123,7 @@ impl anibeam_library::Incoming for Downloads {
 
     fn files_arrived(self: Arc<Self>) {
         origins::after_scan(&self);
+        arrivals::look(&self);
     }
 }
 

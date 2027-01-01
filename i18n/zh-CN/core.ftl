@@ -1078,7 +1078,9 @@ core-downloads-qbt-answered = qBittorrent 返回 HTTP { $status }：{ $line }
 
 core-downloads-replace-bad-item = 条目 { $item } 不在 { $count } 个资源之中
 core-downloads-not-replaced = 第 { $episode } 集没有被替换。
+core-downloads-replace-in-doubt = { $title } 第 { $episodes } 集没有被替换。
 core-downloads-replaced = 已用新下载替换第 { $episode } 集。
+core-downloads-replace-not-here = { $title } 第 { $episodes } 集已在 { $client } 下载完成，但还不在这里的媒体库中。在此之前，旧文件会保留。
 core-downloads-no-video-moved = 《{ $name }》里没有视频，Anibeam 无法播放。它现在在 { $folder }。
 core-downloads-no-video = 《{ $name }》里没有视频，Anibeam 无法播放。
 

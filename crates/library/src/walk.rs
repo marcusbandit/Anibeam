@@ -317,12 +317,12 @@ fn before_tail(name: &str) -> Vec<&str> {
 }
 
 /// A release's `Sample/` folder, a clip of the episode beside it.
-fn is_sample_dir(name: &str) -> bool {
+pub fn is_sample_dir(name: &str) -> bool {
     matches!(name.to_lowercase().as_str(), "sample" | "samples")
 }
 
 /// `Show.S01E11-sample.mkv`: a clip a release ships beside the episode.
-fn is_sample_video(name: &str) -> bool {
+pub fn is_sample_video(name: &str) -> bool {
     let lower = name.to_lowercase();
     let stem = lower.rsplit_once('.').map_or(lower.as_str(), |(s, _)| s);
     ["-sample", ".sample", "_sample"]

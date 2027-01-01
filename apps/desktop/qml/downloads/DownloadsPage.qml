@@ -1719,14 +1719,9 @@ Item {
     function targetForTorrent(t) {
         return { title: t.name, rule: "", hashes: [t.hash], series: -1, rkey: "", tkeys: ["t:" + t.hash], size: t.size || 0, folder: "" }
     }
-    // A client on another machine keeps its files there: it deletes them itself, the trash cannot
-    readonly property bool filesHere: {
-        var s = status ? status.settings : null
-        if (!s || s.torrent_mode === "Managed") return true
-        var host = String(s.torrent_url).replace(/^[a-z]+:\/\//i, "").replace(/[\/?#].*$/, "").replace(/^.*@/, "")
-        host = host.charAt(0) === "[" ? host.slice(1, host.indexOf("]")) : host.replace(/:\d*$/, "")
-        return ["127.0.0.1", "localhost", "::1"].indexOf(host.toLowerCase()) >= 0
-    }
+    // A client on another machine keeps its files there: it deletes them itself, for good, and
+    // the trash cannot take them. The core says where it is
+    readonly property bool filesHere: !status || !status.save_folder || status.save_folder.here !== false
     function filesWhere(t) {
         var torrents = page.filesHere ? words.t("downloads-files-torrents") : words.t("downloads-files-torrents-remote", { client: page.activeClientName })
         return t.folder !== "" ? words.t("downloads-files-folder-and", { folder: t.folder, torrents: torrents }) : torrents
@@ -3045,6 +3040,7 @@ Item {
                 active: page.getActive
                 sourceOn: function(name) { var m = frame.downloadsSources; return page.sourceOn(name) }
                 acting: page.getActing
+                remoteClient: page.filesHere ? "" : page.activeClientName
                 clientName: page.target ? page.target.device : page.activeClientName
                 hostName: page.target ? page.target.device : ""
                 held: page.held

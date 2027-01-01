@@ -223,6 +223,7 @@ pub enum ScanScope {
 /// series changed, and where its history sits.
 struct OldRow {
     id: u64,
+    size: i64,
     mtime: i64,
     /// kind, number, season, extra kind, extra index, label
     reading: (
@@ -638,7 +639,7 @@ pub fn reconcile_source(
         let mut old: HashMap<String, OldRow> = HashMap::new();
         {
             let mut stmt = tx.prepare_cached(
-                "SELECT id, path, mtime, kind, number, season, extra_kind, extra_index, label, episode_key, sidecars FROM files WHERE series_id = ?1",
+                "SELECT id, path, mtime, kind, number, season, extra_kind, extra_index, label, episode_key, sidecars, size FROM files WHERE series_id = ?1",
             )?;
             let rows = stmt.query_map(params![id as i64], |r| {
                 Ok((
@@ -656,6 +657,7 @@ pub fn reconcile_source(
                         ),
                         key: r.get(9)?,
                         sidecars: r.get(10)?,
+                        size: r.get(11)?,
                     },
                 ))
             })?;
@@ -699,6 +701,7 @@ pub fn reconcile_source(
                         f.label.clone(),
                     );
                     if row.mtime != f.mtime
+                        || row.size != f.size as i64
                         || row.reading != reading
                         || row.key != f.episode_key
                         || row.sidecars != sidecars

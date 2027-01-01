@@ -1358,10 +1358,16 @@ get-show-nothing-new = Nichts Neues zu laden
 get-show-pick-episode = Wähle eine Folge
 get-show-replace-off = Aus. Die ausgewählten Dateien für { $episodes } werden übersprungen, weil sie schon in deiner Bibliothek sind. Schalte es ein, um sie zu ersetzen.
 get-show-replace-on = Vorhandene Dateien für { $episodes } kommen in den Papierkorb, sobald die neuen Downloads fertig sind.
+get-show-replace-on-remote = Neue Downloads gehen an { $client } auf einem anderen Computer. Vorhandene Dateien für { $episodes } kommen erst in den Papierkorb, sobald die neuen hier in der Bibliothek sind.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } lädt gerade: Dieser Download wird abgebrochen, und seine Teildateien kommen in den Papierkorb.
        *[other] { $episodes } laden gerade: Diese Downloads werden abgebrochen, und ihre Teildateien kommen in den Papierkorb.
+    }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } lädt gerade: Dieser Download wird abgebrochen, und seine Teildateien werden endgültig auf dem Computer gelöscht, auf dem { $client } läuft.
+       *[other] { $episodes } laden gerade: Diese Downloads werden abgebrochen, und ihre Teildateien werden endgültig auf dem Computer gelöscht, auf dem { $client } läuft.
     }
 get-show-kind-on-demand = Startet, wenn eine Suche es braucht
 get-show-kind-rss-search = RSS-Suche
@@ -1468,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } lädt gerade. Ersetzen bricht diesen Download ab und verschiebt seine Teildateien in den Papierkorb.
        *[other] { $episodes } laden gerade. Ersetzen bricht diese Downloads ab und verschiebt ihre Teildateien in den Papierkorb.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } lädt gerade. Ersetzen bricht diesen Download ab und löscht seine Teildateien endgültig auf dem Computer, auf dem { $client } läuft.
+       *[other] { $episodes } laden gerade. Ersetzen bricht diese Downloads ab und löscht ihre Teildateien endgültig auf dem Computer, auf dem { $client } läuft.
     }
 get-show-confirm-go = Abbrechen und ersetzen
 get-show-state-error = Fehler

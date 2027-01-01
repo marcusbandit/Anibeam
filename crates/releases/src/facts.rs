@@ -190,7 +190,7 @@ pub(crate) fn season_said(title: &str) -> SeasonSaid {
 /// The one season a title, or a show's name, states (`season_said`), when it states one,
 /// in words or as a code. `grid` reads a show's names with it, and a release's season when
 /// its facts carry none: `ReleaseFacts::season` keeps to codes.
-pub(crate) fn season_word(title: &str) -> Option<u32> {
+pub fn season_word(title: &str) -> Option<u32> {
     match season_said(title) {
         SeasonSaid::One { season, .. } => Some(season),
         _ => None,
@@ -206,7 +206,7 @@ pub fn spans_seasons(title: &str) -> bool {
 /// Whether the season a release title states is written out in words (`Season 04`,
 /// `4th Season`), as AniList's names number seasons, rather than as a code (`S04E01`,
 /// `S2`), which follows the TV listings and may number them otherwise.
-pub(crate) fn season_in_words(title: &str) -> bool {
+pub fn season_in_words(title: &str) -> bool {
     !SEASON_EPISODE.is_match(title)
         && matches!(season_said(title), SeasonSaid::One { words: true, .. })
 }

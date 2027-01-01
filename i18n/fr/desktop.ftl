@@ -1358,10 +1358,16 @@ get-show-nothing-new = Rien de nouveau à obtenir
 get-show-pick-episode = Choisissez un épisode
 get-show-replace-off = Désactivé. Les fichiers sélectionnés pour { $episodes } sont ignorés, car ils sont déjà dans votre bibliothèque. Activez pour les remplacer.
 get-show-replace-on = Les fichiers existants pour { $episodes } seront mis à la corbeille une fois les nouveaux téléchargements terminés.
+get-show-replace-on-remote = Les nouveaux téléchargements vont vers { $client }, sur un autre ordinateur. Les fichiers existants pour { $episodes } ne seront mis à la corbeille qu'une fois les nouveaux présents dans la bibliothèque ici.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } est en téléchargement : ce téléchargement sera annulé et ses fichiers partiels seront mis à la corbeille.
        *[other] { $episodes } sont en téléchargement : ces téléchargements seront annulés et leurs fichiers partiels seront mis à la corbeille.
+    }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } est en téléchargement : ce téléchargement sera annulé et ses fichiers partiels seront supprimés définitivement sur l'ordinateur où tourne { $client }.
+       *[other] { $episodes } sont en téléchargement : ces téléchargements seront annulés et leurs fichiers partiels seront supprimés définitivement sur l'ordinateur où tourne { $client }.
     }
 get-show-kind-on-demand = Démarrée quand une recherche en a besoin
 get-show-kind-rss-search = Recherche RSS
@@ -1468,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } est en téléchargement. Le remplacer annulera ce téléchargement et mettra ses fichiers partiels à la corbeille.
        *[other] { $episodes } sont en téléchargement. Les remplacer annulera ces téléchargements et mettra leurs fichiers partiels à la corbeille.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } est en téléchargement. Le remplacer annulera ce téléchargement et supprimera définitivement ses fichiers partiels sur l'ordinateur où tourne { $client }.
+       *[other] { $episodes } sont en téléchargement. Les remplacer annulera ces téléchargements et supprimera définitivement leurs fichiers partiels sur l'ordinateur où tourne { $client }.
     }
 get-show-confirm-go = Annuler et remplacer
 get-show-state-error = Erreur

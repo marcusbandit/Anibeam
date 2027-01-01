@@ -1358,10 +1358,16 @@ get-show-nothing-new = Intet nyt at hente
 get-show-pick-episode = Vælg et afsnit
 get-show-replace-off = Fra. Valgte filer til { $episodes } springes over, da de allerede er i dit bibliotek. Slå til for at erstatte dem.
 get-show-replace-on = Eksisterende filer til { $episodes } flyttes til papirkurven, når de nye downloads er færdige.
+get-show-replace-on-remote = Nye downloads sendes til { $client } på en anden computer. Eksisterende filer til { $episodes } flyttes først til papirkurven, når de nye er i biblioteket her.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } downloades nu: den download annulleres, og dens halvfærdige filer flyttes til papirkurven.
        *[other] { $episodes } downloades nu: de downloads annulleres, og deres halvfærdige filer flyttes til papirkurven.
+    }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } downloades nu: den download annulleres, og dens halvfærdige filer slettes for altid på den computer, { $client } kører på.
+       *[other] { $episodes } downloades nu: de downloads annulleres, og deres halvfærdige filer slettes for altid på den computer, { $client } kører på.
     }
 get-show-kind-on-demand = Startes, når en søgning kræver det
 get-show-kind-rss-search = RSS-søgning
@@ -1468,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } downloades nu. Erstatter du det, annulleres den download, og dens halvfærdige filer flyttes til papirkurven.
        *[other] { $episodes } downloades nu. Erstatter du dem, annulleres de downloads, og deres halvfærdige filer flyttes til papirkurven.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } downloades nu. Erstatter du det, annulleres den download, og dens halvfærdige filer slettes for altid på den computer, { $client } kører på.
+       *[other] { $episodes } downloades nu. Erstatter du dem, annulleres de downloads, og deres halvfærdige filer slettes for altid på den computer, { $client } kører på.
     }
 get-show-confirm-go = Annuller og erstat
 get-show-state-error = Fejl

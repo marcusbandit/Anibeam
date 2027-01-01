@@ -1358,10 +1358,16 @@ get-show-nothing-new = Niets nieuws op te halen
 get-show-pick-episode = Kies een aflevering
 get-show-replace-off = Uit. Geselecteerde bestanden voor { $episodes } worden overgeslagen, omdat ze al in je bibliotheek staan. Zet aan om ze te vervangen.
 get-show-replace-on = Bestaande bestanden voor { $episodes } worden naar de prullenbak verplaatst zodra de nieuwe downloads klaar zijn.
+get-show-replace-on-remote = Nieuwe downloads gaan naar { $client } op een andere computer. Bestaande bestanden voor { $episodes } worden pas naar de prullenbak verplaatst zodra de nieuwe hier in de bibliotheek staan.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.
        *[other] { $episodes } worden nu gedownload: die downloads worden geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.
+    }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden worden voorgoed gewist op de computer waarop { $client } draait.
+       *[other] { $episodes } worden nu gedownload: die downloads worden geannuleerd en de half gedownloade bestanden worden voorgoed gewist op de computer waarop { $client } draait.
     }
 get-show-kind-on-demand = Gestart als een zoekopdracht het nodig heeft
 get-show-kind-rss-search = RSS-zoeken
@@ -1468,6 +1474,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } wordt nu gedownload. Vervangen annuleert die download en verplaatst de half gedownloade bestanden naar de prullenbak.
        *[other] { $episodes } worden nu gedownload. Vervangen annuleert die downloads en verplaatst de half gedownloade bestanden naar de prullenbak.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } wordt nu gedownload. Vervangen annuleert die download en wist de half gedownloade bestanden voorgoed op de computer waarop { $client } draait.
+       *[other] { $episodes } worden nu gedownload. Vervangen annuleert die downloads en wist de half gedownloade bestanden voorgoed op de computer waarop { $client } draait.
     }
 get-show-confirm-go = Annuleren en vervangen
 get-show-state-error = Fout

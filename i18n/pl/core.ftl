@@ -1498,7 +1498,17 @@ core-downloads-qbt-answered = qBittorrent zwrócił HTTP { $status }: { $line }
 core-downloads-replace-bad-item = pozycja { $item } nie należy do wydań (jest ich { $count })
 # $episode is the episode's number
 core-downloads-not-replaced = Odcinek { $episode } nie został zastąpiony.
+core-downloads-replace-in-doubt =
+    { $count ->
+        [one] Odcinek { $episodes } serii { $title } nie został zastąpiony.
+       *[other] Odcinki { $episodes } serii { $title } nie zostały zastąpione.
+    }
 core-downloads-replaced = Zastąpiono odcinek { $episode } nowym pobraniem.
+core-downloads-replace-not-here =
+    { $count ->
+        [one] Odcinek { $episodes } serii { $title } pobrał się w kliencie { $client }, ale nie ma go tu w bibliotece. Stary plik zostaje, dopóki się nie pojawi.
+       *[other] Odcinki { $episodes } serii { $title } pobrały się w kliencie { $client }, ale nie ma ich tu w bibliotece. Stare pliki zostają, dopóki się nie pojawią.
+    }
 core-downloads-no-video-moved = { $name } nie zawiera wideo, więc Anibeam nie może tego odtworzyć. Jest teraz w { $folder }.
 core-downloads-no-video = { $name } nie zawiera wideo, więc Anibeam nie może tego odtworzyć.
 

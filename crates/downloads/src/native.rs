@@ -669,6 +669,11 @@ pub(super) async fn remove(
     }
     if !dry_run {
         execute(&qbt, &plans, torrents, files, here).await?;
+        if torrents && files && !here {
+            let gone = plans.iter().flat_map(|p| &p.torrents);
+            let gone: Vec<String> = gone.map(|t| t.hash.clone()).collect();
+            super::replace::forget(&downloads.services, &gone).await;
+        }
     }
     Ok(plans
         .into_iter()
