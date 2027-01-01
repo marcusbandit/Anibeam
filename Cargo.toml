@@ -58,6 +58,12 @@ uniffi = "=0.32.0"
 rusqlite = "0.40"
 rusqlite_migration = "2.6"
 
+# Local builds and tests keep file and line numbers in a backtrace and leave out the rest. Full
+# debug info made one core test's binary 835 MB instead of 331, and rebuilding it took twice the
+# CPU. To see variables in a debugger, build with CARGO_PROFILE_DEV_DEBUG=true.
+[profile.dev]
+debug = "line-tables-only"
+
 # One codegen unit and whole-program LTO let the optimiser drop and inline across every crate,
 # which makes the shipped binary smaller (#1725). Never `panic = "abort"`: the shell catches
 # panics at its boundaries (door.rs, player.rs, shell.rs) and that needs unwinding.
