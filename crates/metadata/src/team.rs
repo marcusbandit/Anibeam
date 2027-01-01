@@ -10,7 +10,7 @@ use crate::OUTAGE_WINDOW;
 use crate::aired::Aired;
 use crate::automatch;
 use crate::calendar::Calendar;
-use crate::fetch::message_of;
+use crate::fetch::{Picks, message_of};
 use crate::owed;
 use anibeam_contract::{CoreError, EventBody, Stage};
 use anibeam_foundation::events::Signal;
@@ -84,6 +84,9 @@ pub struct Metadata {
     /// crawl behind that read runs at most once a minute per root, so
     /// opening the same page twice costs AniList nothing the second time.
     pub(crate) crawl_recent: Mutex<HashMap<u64, Instant>>,
+    /// The matches the user picked and cleared, so one that takes its time to
+    /// fetch is not written over a later one (#2238).
+    pub(crate) picks: Picks,
 }
 
 impl Metadata {
@@ -110,6 +113,7 @@ impl Metadata {
             logo_walking: AtomicBool::new(false),
             this: OnceLock::new(),
             crawl_recent: Mutex::new(HashMap::new()),
+            picks: Picks::default(),
         }
     }
 

@@ -266,21 +266,63 @@ fn add_source_scans_reconciles_marks_missing_and_forgets() {
 
 /// A file only ever moves between series by being reclassified, since a
 /// move on disk changes its path and nothing collides. One season under a
-/// folder makes the folder itself the series; a second season makes it a
-/// wrapper, and the first season's files, at the very same paths, belong to
-/// a new row. Both rows exist inside one transaction, so the scan has to
-/// hand the paths over rather than trip `files.path`'s UNIQUE constraint.
+/// folder makes the folder itself the series; the other season makes it a
+/// wrapper. When the first season was there first, the row goes along to its
+/// folder, history and all (#2238).
+#[test]
+fn a_show_that_splits_into_seasons_goes_to_the_first_one() {
+    let (core, _dir, show, first) = split_into_seasons([1, 2], (1, 1, 0));
+    let cards = common::cards(&core, Tab::All, false);
+    let season = cards.iter().find(|s| s.id == first).unwrap();
+    assert_eq!(season.path, show.join("Season 1").to_string_lossy());
+    assert_eq!(season.episodes_on_disk, 3);
+    assert!(missing(&core).is_empty());
+    let views: i64 = core
+        .store()
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM views WHERE series_id = ?1",
+                [first as i64],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(views, 1);
+}
+
+/// When the later season was there first, its files, at the very same paths,
+/// belong to a new row. Both rows exist inside one transaction, so the scan
+/// has to hand the paths over rather than trip `files.path`'s UNIQUE constraint.
 #[test]
 fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
+    let (core, _dir, show, _) = split_into_seasons([2, 1], (2, 0, 1));
+    // The folder that used to be the series is previously tracked, not deleted.
+    let missing = missing(&core);
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].series.path, show.to_string_lossy());
+}
+
+/// A show with three episodes in one season folder, watched, and two in the
+/// next, scanned after each. Checks that the second scan reports `counts`,
+/// added, changed and removed, and that both seasons are there after it.
+/// Answers the show's folder and the row it had after the first.
+fn split_into_seasons(
+    seasons: [u32; 2],
+    counts: (u64, u64, u64),
+) -> (Arc<Core>, common::Dir, std::path::PathBuf, u64) {
     let (dir, core, c) = common::open_core();
     let lib = dir.path().join("lib");
-    for n in 1..=3 {
-        touch(
-            &lib.join("Show A")
-                .join("Season 1")
-                .join(format!("Show A - {n:02}.mkv")),
-        );
-    }
+    let show = lib.join("Show A");
+    let put = |season: u32, episodes: u32| {
+        for n in 1..=episodes {
+            touch(
+                &show
+                    .join(format!("Season {season}"))
+                    .join(format!("Show A - S{season:02}E{n:02}.mkv")),
+            );
+        }
+    };
+    put(seasons[0], 3);
     let source = match core
         .call(Call::AddSource {
             path: lib.to_string_lossy().into_owned(),
@@ -290,37 +332,16 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
         Reply::Source { source } => source.id,
         other => panic!("{other:?}"),
     };
-    let scan = common::wait_for(
-        &c,
-        |e| {
-            matches!(
-                e.body,
-                EventBody::JobStarted {
-                    kind: JobKind::Scan
-                }
-            )
-        },
-        std::time::Duration::from_secs(5),
-    )
-    .job
-    .unwrap()
-    .id;
-    let done = common::wait_job(&c, scan);
+    let done = common::wait_job(&c, first_scan(&c));
     assert!(
         matches!(done.body, EventBody::ScanFinished { added: 1, .. }),
         "{done:?}"
     );
-    // Watched here, so the old row is kept when its folder stops being one
+    // Watched here, so a row is kept when its folder stops being one
     let first = common::cards(&core, Tab::All, false)[0].id;
     watched(&core, first);
 
-    for n in 1..=2 {
-        touch(
-            &lib.join("Show A")
-                .join("Season 2")
-                .join(format!("Show A - S02E{n:02}.mkv")),
-        );
-    }
+    put(seasons[1], 2);
     let job = started(
         &core,
         Call::Scan {
@@ -328,31 +349,32 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
         },
     );
     let done = common::wait_job(&c, job);
-    assert!(
-        matches!(
-            done.body,
-            EventBody::ScanFinished {
-                added: 2,
-                changed: 0,
-                removed: 1,
-                ..
-            }
-        ),
-        "{done:?}"
-    );
-
+    match done.body {
+        EventBody::ScanFinished {
+            added,
+            changed,
+            removed,
+            ..
+        } => assert_eq!((added, changed, removed), counts),
+        other => panic!("{other:?}"),
+    }
     let cards = common::cards(&core, Tab::All, false);
-    let mut on_disk: Vec<u64> = cards.iter().map(|s| s.episodes_on_disk).collect();
+    let mut on_disk: Vec<(String, u64)> = cards
+        .iter()
+        .map(|s| (s.path.clone(), s.episodes_on_disk))
+        .collect();
     on_disk.sort_unstable();
-    assert_eq!(on_disk, vec![2, 3], "{cards:?}");
-    assert!(
-        cards
-            .iter()
-            .any(|s| s.path == lib.join("Show A").join("Season 1").to_string_lossy())
-    );
+    let mut expected = [(seasons[0], 3), (seasons[1], 2)].map(|(season, episodes)| {
+        let folder = show.join(format!("Season {season}"));
+        (folder.to_string_lossy().into_owned(), episodes)
+    });
+    expected.sort_unstable();
+    assert_eq!(on_disk, expected);
+    (core, dir, show, first)
+}
 
-    // The folder that used to be the series is previously tracked, not deleted.
-    let missing = match core
+fn missing(core: &Core) -> Vec<MetadataRow> {
+    match core
         .call(Call::ListMetadata {
             filter: MetadataFilter::MissingFiles,
             query: String::new(),
@@ -362,9 +384,7 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
     {
         Reply::Metadata { rows, .. } => rows,
         other => panic!("{other:?}"),
-    };
-    assert_eq!(missing.len(), 1);
-    assert_eq!(missing[0].series.path, lib.join("Show A").to_string_lossy());
+    }
 }
 
 /// Two sources that overlap would walk one tree twice and fight over every
@@ -697,6 +717,16 @@ fn move_source_keeps_its_series_at_the_new_folder() {
     common::wait_job(&c, first);
     let before = common::cards(&core, Tab::All, false);
     let show = before.iter().find(|s| s.title == "Show A").unwrap().id;
+    // Watched, so that no scan writes afresh the folder its history was made with (#2238)
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO views (series_id, episode_key, at) VALUES (?1, '1', 12)",
+                [show as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
 
     // The container moves: the files sit under a new root, the old one is gone.
     let new = dir.path().join("new").join("Anime");
@@ -738,6 +768,11 @@ fn move_source_keeps_its_series_at_the_new_folder() {
         (card.id, card.missing, card.episodes_on_disk),
         (show, false, 3)
     );
+    let folder: String = core
+        .store()
+        .read(|c| Ok(c.query_row("SELECT files_folder FROM series", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(Path::new(&folder), new.join("Show A"));
 
     // A path inside another source is refused, as AddSource refuses it.
     let other = dir.path().join("other");

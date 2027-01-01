@@ -10,7 +10,7 @@ use std::path::Path;
 
 use rusqlite::{Transaction, params};
 
-use crate::scan::{Existing, is_blank};
+use crate::scan::{Existing, folder_with_all, is_blank};
 use crate::walk::{ScannedSeries, is_ignored_name};
 use anibeam_contract::CoreError;
 use anibeam_foundation::paths::under;
@@ -126,6 +126,10 @@ pub(crate) fn follow(
             "UPDATE series SET path = ?2 WHERE id = ?1",
             params![row.id as i64, s.path],
         )?;
+        let folders = [
+            folder_with_all(pairs.iter().map(|(from, _)| from.as_str()), &row.path),
+            folder_with_all(pairs.iter().map(|(_, to)| to.as_str()), &s.path),
+        ];
         for (from, to) in pairs {
             tx.execute(
                 "UPDATE files SET path = ?2 WHERE path = ?1",
@@ -139,7 +143,16 @@ pub(crate) fn follow(
                 )?;
             }
         }
-        if let Some(e) = existing.remove(&(print.0, row.path.clone())) {
+        if let Some(mut e) = existing.remove(&(print.0, row.path.clone())) {
+            // The folder its match was made with has its new name too (#2238)
+            let [was, now] = folders;
+            e.files_folder = e.files_folder.map(|folder| {
+                if folder == was {
+                    return now;
+                }
+                let below = folder.strip_prefix(&row.path);
+                below.map_or_else(|| s.path.clone(), |below| format!("{}{below}", s.path))
+            });
             existing.insert(key, e);
         }
         out.moved.push(row.id);
@@ -655,8 +668,8 @@ mod tests {
         }
     }
 
-    /// Files read from another folder than before are not renamed: the row stays
-    /// with the rules for that.
+    /// Files read from another folder than before are not renamed. The row goes down to
+    /// its first season by the rules for that (#2238).
     #[test]
     fn a_folder_read_another_way_is_no_rename() {
         let (_dir, store) = store();
@@ -670,8 +683,31 @@ mod tests {
             vec![walked("/lib/Rain/Season 1", &[("Rain - 01.mkv", 10)])],
             None,
         );
-        assert_eq!((r.added, r.changed.len()), (vec![2], 0));
+        assert_eq!((r.added.len(), r.changed), (0, vec![1]));
+        assert_eq!(rows(&store, SERIES), ["1 /lib/Rain/Season 1"]);
         store.close();
+    }
+
+    /// #2238: a show read from its first season alone, whose folder gets a new name, still
+    /// goes down to that season when the second is there, whatever that is called by now.
+    #[test]
+    fn a_renamed_show_still_goes_down_to_its_first_season() {
+        for first in ["Season 1", "Rain S01"] {
+            let (_dir, store) = store();
+            let (old, new) = ("Season 1/Rain - 01.mkv", format!("{first}/Rain - 01.mkv"));
+            scan(&store, vec![walked("/lib/Rain [BD]", &[(old, 10)])], None);
+            sql(&store, "UPDATE series SET provider = 'mal', confirmed = 1");
+            scan(&store, vec![walked("/lib/Rain", &[(&new, 10)])], None);
+            assert_eq!(rows(&store, SERIES), ["1 /lib/Rain"]);
+            let one = [("Rain - 01.mkv", 10)];
+            let both = vec![
+                walked(&format!("/lib/Rain/{first}"), &one),
+                walked("/lib/Rain/Season 2", &[("Rain - 01.mkv", 20)]),
+            ];
+            scan(&store, both, None);
+            assert_eq!(rows(&store, SERIES)[0], format!("1 /lib/Rain/{first}"));
+            store.close();
+        }
     }
 
     #[test]

@@ -151,10 +151,14 @@ fn a_match_comes_over_only_onto_a_show_with_none_confirmed() {
         "UPDATE series SET provider = 'tvmaze', tvmaze_id = 21, confirmed = 1;
          INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100);",
     );
+    exec(&a, "UPDATE series SET files_folder = path || '/Another';");
     let base = serve(&rt, &b);
     let merged = pull(&rt, &a, &base);
     assert_eq!(merged.matches, 1);
     assert_eq!(the_match(&a), (Some(21), 1));
+    // It was not made with the files that are here (#2238)
+    let own = rows(&a, "SELECT 'own folder', files_folder = path FROM series");
+    assert_eq!(own, [("own folder".to_string(), 1)]);
     assert_eq!(completed(&a).len(), 1);
 
     // A show here the person matched to something else is another show:

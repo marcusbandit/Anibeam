@@ -4,6 +4,7 @@ use common::started;
 use std::fs;
 use std::path::Path;
 
+use anibeam_core::events::Collector;
 use anibeam_core::transfer::format;
 use anibeam_core::*;
 
@@ -185,7 +186,7 @@ fn the_spec_document_imports_and_a_second_import_changes_nothing() {
     );
 
     // A path that was never there is the same missing state a scan leaves,
-    // so the same scan attaches its files later.
+    // and it waits for the scan that finds its files.
     let unmatched = rows
         .iter()
         .find(|r| r.series.path.ends_with("Some Unmatched Folder"))
@@ -710,4 +711,364 @@ fn a_newer_document_and_an_unreadable_one_fail_at_once() {
     assert!(
         matches!(core.call(Call::Import { path: missing }), Err(CoreError::Invalid { field, .. }) if field == "path")
     );
+}
+
+/// An export of three shows in `lib`, made without the sign-ins switch: a match made by
+/// hand, a hidden show with a track choice and a count set by hand, and a fixed file.
+fn library_export(lib: &Path) -> String {
+    let at = |name: &str| lib.join(name).to_string_lossy().into_owned();
+    serde_json::json!({
+        "format": "anibeam-export",
+        "version": 2,
+        "exportedAt": "2026-12-31T12:00:00Z",
+        "exportedBy": { "app": "anibeam", "line": "native", "version": "2.7.0" },
+        "private": false,
+        "sources": [{ "path": lib.to_string_lossy() }],
+        "series": [
+            {
+                "kind": "series", "path": at("Matched"), "title": "Matched", "hidden": false,
+                "match": { "provider": "anilist", "anilistId": 154587, "malId": 52991 }
+            },
+            {
+                "kind": "series", "path": at("Hidden"), "title": "Hidden", "hidden": true,
+                "match": { "provider": "tvmaze", "tvmazeId": 7 },
+                "trackChoice": { "audio": null, "subtitle": "Off" },
+                "episodesSet": 24, "episodesSetSeason": 2
+            },
+            {
+                "kind": "series", "path": at("Fixed"), "title": "Fixed", "hidden": true, "match": null,
+                "fixes": [{
+                    "path": "Fixed - 01.mkv",
+                    "reading": { "Episode": { "number": 13.0, "season": null } }
+                }]
+            }
+        ]
+    })
+    .to_string()
+}
+
+/// What the export said about each show, whether it is missing, and how many files it has.
+fn imported(core: &Core) -> Vec<String> {
+    core.store()
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT concat_ws(' ', folder_name, provider, anilist_id, mal_id, tvmaze_id, 'hidden', hidden,
+                                  track_choice IS NOT NULL, episodes_set, episodes_set_season,
+                                  'missing', missing_since IS NOT NULL,
+                                  'files', (SELECT count(*) FROM files f WHERE f.series_id = s.id))
+                 FROM series s ORDER BY folder_name",
+            )?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap()
+}
+
+fn imported_shows(missing: u8, files: u8) -> [String; 3] {
+    [
+        format!("Fixed hidden 1 0 missing {missing} files {files}"),
+        format!("Hidden tvmaze 7 hidden 1 1 24 2 missing {missing} files {files}"),
+        format!("Matched anilist 154587 52991 hidden 0 0 missing {missing} files {files}"),
+    ]
+}
+
+fn scan_all(core: &Core, c: &Collector) {
+    let job = started(core, Call::Scan { source: None });
+    common::wait_job(c, job);
+}
+
+/// Each show's file has a size of its own, as files do: one that goes while another show has
+/// the same file would be that show under a new name (#2146).
+fn put_episode(lib: &Path, show: &str) {
+    fs::create_dir_all(lib.join(show)).unwrap();
+    let size = show.bytes().map(usize::from).sum();
+    let file = lib.join(show).join(format!("{show} - 01.mkv"));
+    fs::write(file, vec![b'x'; size]).unwrap();
+}
+
+/// #2238: an import before the videos are in place. Until a show's folder has been found
+/// once, no scan takes the show or anything the export said about it: not one that finds
+/// another show, not one of an empty source, not one of the show alone, and not
+/// one that finds its folder with no video in it yet.
+#[test]
+fn an_imported_show_waits_for_its_files_through_every_scan() {
+    for beside in [Some("Another"), None] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        fs::create_dir_all(&lib).unwrap();
+        if let Some(other) = beside {
+            put_episode(&lib, other);
+        }
+        let path = write_document(dir.path(), "export.json", &library_export(&lib));
+        let job = started(&core, Call::Import { path });
+        assert_eq!(summary_of(common::wait_job(&c, job)).series_created, 3);
+        // The import scans the show with the fix by itself.
+        common::wait_for(
+            &c,
+            |e| matches!(e.body, EventBody::ScanFinished { .. }),
+            std::time::Duration::from_secs(30),
+        );
+        let shows = |core: &Core| {
+            let mut rows = imported(core);
+            rows.retain(|r| !r.starts_with("Another"));
+            rows
+        };
+        assert_eq!(shows(&core), imported_shows(1, 0));
+
+        for _ in 0..2 {
+            scan_all(&core, &c);
+            assert_eq!(shows(&core), imported_shows(1, 0));
+        }
+        for row in metadata(&core).iter().filter(|r| r.series.missing) {
+            let series = row.series.id;
+            let job = started(&core, Call::RescanSeries { series });
+            common::wait_job(&c, job);
+        }
+        assert_eq!(shows(&core), imported_shows(1, 0));
+
+        for show in ["Matched", "Hidden", "Fixed"] {
+            fs::create_dir_all(lib.join(show)).unwrap();
+        }
+        scan_all(&core, &c);
+        assert_eq!(shows(&core), imported_shows(1, 0));
+
+        for show in ["Matched", "Hidden", "Fixed"] {
+            put_episode(&lib, show);
+        }
+        scan_all(&core, &c);
+        assert_eq!(shows(&core), imported_shows(0, 1));
+        assert_eq!(file_column(&core, "number", "Fixed - 01.mkv"), Some(13.0));
+    }
+}
+
+/// #2238: a folder that is there with no video in it when the export is imported, as in
+/// the middle of a copy, is no found show either. In a source with nothing else it
+/// does not pass for a show the source held, which would make the source unavailable.
+#[test]
+fn an_imported_show_waits_in_a_folder_with_no_video_yet() {
+    for beside in [Some("Another"), None] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        fs::create_dir_all(lib.join("Hidden")).unwrap();
+        if let Some(other) = beside {
+            put_episode(&lib, other);
+        }
+        let path = write_document(dir.path(), "export.json", &library_export(&lib));
+        let job = started(&core, Call::Import { path });
+        common::wait_job(&c, job);
+        scan_all(&core, &c);
+        assert!(imported(&core).contains(&imported_shows(1, 0)[1]));
+        put_episode(&lib, "Hidden");
+        scan_all(&core, &c);
+        assert!(imported(&core).contains(&imported_shows(0, 1)[1]));
+        assert!(
+            !c.bodies()
+                .iter()
+                .any(|b| matches!(b, EventBody::SourceChanged { source } if !source.available))
+        );
+    }
+}
+
+/// #2238: a show in two season folders, each matched by hand. The first one alone reads as
+/// the show itself, with its match, and takes the match along when the second one arrives.
+#[test]
+fn an_imported_season_keeps_its_match_while_the_next_is_on_its_way() {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("anime");
+    fs::create_dir_all(&lib).unwrap();
+    let at = |name: &str| lib.join("Show").join(name).to_string_lossy().into_owned();
+    let season = |n: u64| {
+        serde_json::json!({
+            "kind": "series", "title": format!("Show {n}"), "hidden": false,
+            "path": at(&format!("Season {n}")),
+            "match": { "provider": "anilist", "anilistId": 100 + n, "malId": null }
+        })
+    };
+    let mut doc: serde_json::Value = serde_json::from_str(&library_export(&lib)).unwrap();
+    doc["series"] = serde_json::json!([season(1), season(2)]);
+    let path = write_document(dir.path(), "export.json", &doc.to_string());
+    let job = started(&core, Call::Import { path });
+    common::wait_job(&c, job);
+    let put_season = |n: u64| {
+        let folder = lib.join("Show").join(format!("Season {n}"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("Show S0{n}E01.mkv")), b"x").unwrap();
+        for _ in 0..2 {
+            scan_all(&core, &c);
+        }
+    };
+    let present = || {
+        rows(
+            &core,
+            "SELECT path, CAST(anilist_id AS TEXT) FROM series WHERE missing_since IS NULL ORDER BY path",
+        )
+    };
+    put_season(1);
+    let show = lib.join("Show").to_string_lossy().into_owned();
+    assert_eq!(present(), [(show, "101".to_string())]);
+    put_season(2);
+    assert_eq!(
+        present(),
+        [
+            (at("Season 1"), "101".to_string()),
+            (at("Season 2"), "102".to_string())
+        ]
+    );
+}
+
+/// #2238: a library scanned before the import has another show in the folder than the export
+/// was made of. The match and the history of the export's do not go with it at the split.
+#[test]
+fn an_imported_match_and_history_stay_off_another_shows_folder() {
+    for (with_match, with_history) in [(true, true), (false, true), (false, false)] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        let put = |show: &str| {
+            let folder = lib.join("Gundam").join(show);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("{show} - 01.mkv")), b"x").unwrap();
+        };
+        put("Seed");
+        core.call(Call::AddSource {
+            path: lib.to_string_lossy().into_owned(),
+        })
+        .unwrap();
+        scan_all(&core, &c);
+
+        let show = lib.join("Gundam").to_string_lossy().into_owned();
+        let mut doc: serde_json::Value = serde_json::from_str(&library_export(&lib)).unwrap();
+        doc["series"] = serde_json::json!([{
+            "kind": "series", "title": "Gundam", "hidden": true, "path": show,
+            "match": with_match.then(|| serde_json::json!({ "provider": "anilist", "anilistId": 101, "malId": null }))
+        }]);
+        if with_history {
+            doc["history"] = serde_json::json!({
+                "views": [{ "series": show, "lastEpisode": 1, "at": "2026-12-30T12:00:00Z" }]
+            });
+        }
+        let viewed = Vec::from_iter(with_history.then(|| (show.clone(), "1".to_string())));
+        let path = write_document(dir.path(), "export.json", &doc.to_string());
+        let job = started(&core, Call::Import { path });
+        common::wait_job(&c, job);
+        assert_eq!(views(&core), viewed);
+
+        scan_all(&core, &c);
+        put("Zeta");
+        scan_all(&core, &c);
+        assert_eq!(views(&core), viewed);
+        let matched = rows(
+            &core,
+            "SELECT path, CAST(anilist_id AS TEXT) FROM series WHERE anilist_id IS NOT NULL",
+        );
+        let hidden = rows(&core, "SELECT 'hidden', path FROM series WHERE hidden = 1");
+        assert!(hidden.iter().all(|(_, path)| *path == show), "{hidden:?}");
+        let expected = with_match.then(|| (show, "101".to_string()));
+        assert_eq!(matched, Vec::from_iter(expected));
+    }
+}
+
+/// #2238: an import into a library that lists the show already, on a drive that has not
+/// got it any more, waits for it as well.
+#[test]
+fn an_import_keeps_a_listed_show_whose_folder_is_gone() {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("anime");
+    put_episode(&lib, "Another");
+    put_episode(&lib, "Matched");
+    let path = write_document(dir.path(), "export.json", &library_export(&lib));
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    scan_all(&core, &c);
+    fs::remove_dir_all(lib.join("Matched")).unwrap();
+    let job = started(&core, Call::Import { path });
+    common::wait_job(&c, job);
+    scan_all(&core, &c);
+    assert!(imported(&core).contains(&imported_shows(1, 0)[2]));
+}
+
+/// #2238: a match imported onto a show that is on disk under a release's folder stays in the
+/// library when the show is split, and goes when the show is deleted before that.
+#[test]
+fn an_imported_match_on_a_listed_show_is_kept_at_a_split() {
+    for is_split in [true, false] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        let show = lib.join("Show");
+        let put = |folder: &str, file: &str| {
+            fs::create_dir_all(show.join(folder)).unwrap();
+            fs::write(show.join(folder).join(file), file).unwrap();
+        };
+        put("Show S01 1080p", "Show S01E01.mkv");
+        put_episode(&lib, "Another");
+        core.call(Call::AddSource {
+            path: lib.to_string_lossy().into_owned(),
+        })
+        .unwrap();
+        scan_all(&core, &c);
+        let mut doc: serde_json::Value = serde_json::from_str(&library_export(&lib)).unwrap();
+        doc["series"] = serde_json::json!([{
+            "kind": "series", "title": "Show", "hidden": false, "path": show.to_string_lossy(),
+            "match": { "provider": "anilist", "anilistId": 101, "malId": null }
+        }]);
+        let path = write_document(dir.path(), "export.json", &doc.to_string());
+        let job = started(&core, Call::Import { path });
+        common::wait_job(&c, job);
+        if is_split {
+            put("Season 2", "Show S02E01 longer.mkv");
+        } else {
+            fs::remove_dir_all(&show).unwrap();
+        }
+        for _ in 0..2 {
+            scan_all(&core, &c);
+        }
+        let matched = rows(
+            &core,
+            "SELECT path, CAST(missing_since IS NOT NULL AS TEXT) FROM series WHERE anilist_id = 101",
+        );
+        let expected = is_split.then(|| (show.to_string_lossy().into_owned(), "1".to_string()));
+        assert_eq!(matched, Vec::from_iter(expected));
+    }
+}
+
+/// #2238: the wait ends when the show is found: deleted after that, it goes as any show
+/// nothing tracks does. Forget takes one that still waits, and a second import of the same
+/// file starts the wait again.
+#[test]
+fn an_imported_show_found_once_goes_with_its_folder() {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("anime");
+    put_episode(&lib, "Another");
+    put_episode(&lib, "Matched");
+    let path = write_document(dir.path(), "export.json", &library_export(&lib));
+    let job = started(&core, Call::Import { path: path.clone() });
+    common::wait_job(&c, job);
+    scan_all(&core, &c);
+    assert!(imported(&core).contains(&imported_shows(0, 1)[2]));
+
+    fs::remove_dir_all(lib.join("Matched")).unwrap();
+    scan_all(&core, &c);
+    let names = |core: &Core| -> Vec<String> {
+        let first = |r: String| r.split(' ').next().unwrap().to_string();
+        imported(core).into_iter().map(first).collect()
+    };
+    assert_eq!(names(&core), ["Another", "Fixed", "Hidden"]);
+
+    let hidden = metadata(&core)
+        .into_iter()
+        .find(|r| r.series.path.ends_with("Hidden"))
+        .unwrap();
+    core.call(Call::ForgetSeries {
+        series: hidden.series.id,
+    })
+    .unwrap();
+    assert_eq!(names(&core), ["Another", "Fixed"]);
+
+    let job = started(&core, Call::Import { path });
+    common::wait_job(&c, job);
+    scan_all(&core, &c);
+    assert_eq!(names(&core), ["Another", "Fixed", "Hidden", "Matched"]);
 }

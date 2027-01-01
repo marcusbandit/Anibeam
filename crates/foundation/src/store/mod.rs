@@ -687,6 +687,37 @@ mod tests {
         );
     }
 
+    /// #2238: a show an earlier import left without its files waits for them, and one a
+    /// scan found gone does not.
+    #[test]
+    fn a_show_an_earlier_import_left_missing_waits_for_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        {
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            migrations::MIGRATIONS
+                .to_version(&mut c, migrations::AWAITS_FILES - 1)
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at, missing_since) VALUES
+                   (1, 1, 'show', '/tv/Restored', 'Restored', 100, 100),
+                   (2, 1, 'show', '/tv/Deleted', 'Deleted', 100, 200),
+                   (3, 1, 'show', '/tv/There', 'There', 100, NULL);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let waiting: Vec<i64> = store
+            .read(|c| {
+                let mut stmt = c.prepare("SELECT id FROM series WHERE awaits_files ORDER BY id")?;
+                let rows = stmt.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap();
+        assert_eq!(waiting, [1]);
+    }
+
     /// #651: a database at the version before finishes taken back keeps all its
     /// history, and the new table starts empty. A finish taken back is cleared by
     /// a later finish of the same episode, never by an earlier one, and the series

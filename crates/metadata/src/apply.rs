@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, params};
 
 use crate::Metadata;
-use crate::fetch::{self, message_of};
+use crate::fetch::{self, Claim, Pick, message_of};
 use crate::link::{self, Link};
 use crate::record;
 use anibeam_contract::i18n::tr;
@@ -254,18 +254,51 @@ pub fn apply_match(
     series: u64,
     target: MatchTarget,
 ) -> Result<u64, CoreError> {
+    start_match(metadata, series, target, None)
+}
+
+/// The same for the match of the show a room plays, which gives way to one the
+/// user picks, also when theirs is still being fetched. `last` is what they had
+/// said of the show when the room took it: nothing is written once they have
+/// said more (#2238).
+pub fn offer_match(
+    metadata: &Arc<Metadata>,
+    series: u64,
+    target: MatchTarget,
+    last: Pick,
+) -> Result<u64, CoreError> {
+    start_match(metadata, series, target, Some(last))
+}
+
+/// The user's last word on the series' match so far.
+pub fn last_pick(metadata: &Metadata, series: u64) -> Pick {
+    metadata.picks.last(series)
+}
+
+fn start_match(
+    metadata: &Arc<Metadata>,
+    series: u64,
+    target: MatchTarget,
+    offered: Option<Pick>,
+) -> Result<u64, CoreError> {
     let folder = folder_name(&metadata.services, series)?;
     if matches!(target, MatchTarget::Tmdb { .. }) && !metadata.net.tmdb.enabled() {
         return Err(CoreError::Unsupported {
             what: tr("core-metadata-apply-tmdb", &[]),
         });
     }
+    let picked = match offered {
+        None => Claim::Picked(metadata.picks.next(series)),
+        Some(last) => Claim::Offered(last),
+    };
+    let under_way = metadata.picks.begin(series);
     let owner = metadata.clone();
     Ok(owner
         .services
         .jobs
         .clone()
         .start(JobKind::ApplyMatch, async move |ctx| {
+            let _under_way = under_way;
             // A MAL target is resolved first, because whether there is an
             // AniList id behind it decides which of the two matches is
             // written. A MAL id AniList has never heard of is still a match
@@ -279,8 +312,12 @@ pub fn apply_match(
                 // TVmaze does not have, or a fetch that never lands, leaves
                 // the series' old match exactly as it was.
                 MatchTarget::Tvmaze { id } => {
-                    fetch::fetch_and_write_tvmaze(&owner, series, id, true, time::now_secs())
-                        .await?;
+                    let written =
+                        fetch::fetch_and_write_tvmaze(&owner, series, id, picked, time::now_secs())
+                            .await?;
+                    if !written {
+                        return Ok(overtaken(&folder));
+                    }
                     crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
@@ -298,8 +335,18 @@ pub fn apply_match(
                 // The same shape as TVmaze's: the title first, then the match
                 // with it, so a miss leaves the old match standing.
                 MatchTarget::Tmdb { kind, id } => {
-                    fetch::fetch_and_write_tmdb(&owner, series, kind, id, true, time::now_secs())
-                        .await?;
+                    let written = fetch::fetch_and_write_tmdb(
+                        &owner,
+                        series,
+                        kind,
+                        id,
+                        picked,
+                        time::now_secs(),
+                    )
+                    .await?;
+                    if !written {
+                        return Ok(overtaken(&folder));
+                    }
                     crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
@@ -323,11 +370,14 @@ pub fn apply_match(
                         // walk, and its own Refresh asks too.
                         let ask = owner.jikan_score(id).await;
                         let now = time::now_secs();
-                        owner
+                        let written = owner
                             .services
                             .store
                             .tx_async(move |tx| {
                                 crate::mal_score::settle(tx, id, &ask, now)?;
+                                if fetch::holds(tx, series, &picked, "mal_id", id)?.is_none() {
+                                    return Ok(false);
+                                }
                                 fetch::write_match_only(
                                     tx,
                                     series,
@@ -336,9 +386,13 @@ pub fn apply_match(
                                     Some(id),
                                     true,
                                     now,
-                                )
+                                )?;
+                                Ok(true)
                             })
                             .await?;
+                        if !written {
+                            return Ok(overtaken(&folder));
+                        }
                         if let Some(card) = card_for(&owner.services, series).await? {
                             ctx.changed(card);
                         }
@@ -362,10 +416,13 @@ pub fn apply_match(
             // this card, so a quarter of a second of "unmatched" behind it is
             // exactly what the step exists to avoid.
             let now = time::now_secs();
-            owner
+            let written = owner
                 .services
                 .store
                 .tx_async(move |tx| {
+                    if fetch::holds(tx, series, &picked, "anilist_id", anilist_id)?.is_none() {
+                        return Ok(false);
+                    }
                     // The series row's `anilist_id` is a foreign key, so the
                     // media row has to exist before it can point at one. A stub
                     // is the honest shape for it: the id is known and nothing
@@ -387,9 +444,13 @@ pub fn apply_match(
                         pasted_mal,
                         true,
                         now,
-                    )
+                    )?;
+                    Ok(true)
                 })
                 .await?;
+            if !written {
+                return Ok(overtaken(&folder));
+            }
             if let Some(card) = card_for(&owner.services, series).await? {
                 ctx.emit(
                     Level::Debug,
@@ -399,24 +460,44 @@ pub fn apply_match(
             }
 
             // Then the record behind the id, which is four provider calls and
-            // the images.
-            fetch::fetch_and_write(&owner, series, anilist_id, None, true, time::now_secs())
-                .await?;
+            // the images. The match can be cleared or another picked meanwhile,
+            // which stands (#2238).
+            let kept = fetch::fetch_and_write(
+                &owner,
+                series,
+                anilist_id,
+                None,
+                Claim::Kept,
+                time::now_secs(),
+            )
+            .await?;
+            if !kept {
+                return Ok(overtaken(&folder));
+            }
             // The row is AniList-keyed, so its `mal_id` is AniList's `idMal`.
             // When the reply carried none, the pasted id is the only MAL id
-            // anybody knows and it stays.
-            if let Some(mal_id) = pasted_mal {
-                owner
-                    .services
-                    .store
-                    .write_async(move |c| {
-                        c.execute(
-                            "UPDATE series SET mal_id = ?2 WHERE id = ?1 AND mal_id IS NULL",
-                            params![series as i64, mal_id as i64],
+            // anybody knows and it stays. The images came after the write above, so
+            // the match can be another by now, or none.
+            let kept: bool = owner
+                .services
+                .store
+                .tx_async(move |tx| {
+                    if let Some(mal_id) = pasted_mal {
+                        tx.execute(
+                            "UPDATE series SET mal_id = ?2
+                             WHERE id = ?1 AND anilist_id = ?3 AND mal_id IS NULL",
+                            params![series as i64, mal_id as i64, anilist_id as i64],
                         )?;
-                        Ok(())
-                    })
-                    .await?;
+                    }
+                    Ok(tx.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND anilist_id = ?2)",
+                        params![series as i64, anilist_id as i64],
+                        |r| r.get(0),
+                    )?)
+                })
+                .await?;
+            if !kept {
+                return Ok(overtaken(&folder));
             }
             if let Some(card) = card_for(&owner.services, series).await? {
                 ctx.changed(card);
@@ -432,6 +513,16 @@ pub fn apply_match(
                 body: EventBody::MatchApplied { series },
             })
         }))
+}
+
+/// The end of a pick whose match the user changed again while it was fetched (#2238).
+fn overtaken(folder: &str) -> Finished {
+    Finished {
+        plain: None,
+        level: Level::Debug,
+        message: format!("{folder} was given another match, or none, meanwhile"),
+        body: EventBody::Notice,
+    }
 }
 
 /// Starts the Refresh job for one series: the same fetch the match ran,
@@ -482,8 +573,10 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         .clone()
         .start(JobKind::Refresh, async move |ctx| {
             let folder = target.folder;
-            let (refreshed, failed) = match fetch_id(&owner, series, id, target.confirmed).await {
-                Ok(()) => {
+            let (refreshed, failed) = match fetch_id(&owner, series, id).await {
+                // The series lost the match, or got another, meanwhile
+                Ok(false) => (0, 0),
+                Ok(true) => {
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
                     }
@@ -506,22 +599,32 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
             images::sweep_after(&owner.net, "a refresh").await;
             crate::imdb::fill_gap(&owner.services);
             Ok(Finished {
-                plain: Some(if failed == 0 {
-                    anibeam_contract::words!("core-metadata-updated", show = &folder)
-                } else {
-                    anibeam_contract::words!("core-metadata-update-failed", show = &folder)
-                }),
+                plain: match (refreshed, failed) {
+                    (0, 0) => None,
+                    (_, 0) => Some(anibeam_contract::words!(
+                        "core-metadata-updated",
+                        show = &folder
+                    )),
+                    _ => Some(anibeam_contract::words!(
+                        "core-metadata-update-failed",
+                        show = &folder
+                    )),
+                },
                 level: if failed == 0 {
                     Level::Info
                 } else {
                     Level::Warn
                 },
-                message: if failed == 0 {
-                    format!("refreshed {folder}")
-                } else {
-                    format!("refresh failed for {folder}")
+                message: match (refreshed, failed) {
+                    (0, 0) => format!("{folder} has another match since, not refreshed"),
+                    (_, 0) => format!("refreshed {folder}"),
+                    _ => format!("refresh failed for {folder}"),
                 },
-                body: EventBody::RefreshFinished { refreshed, failed },
+                body: if refreshed + failed == 0 {
+                    EventBody::Notice
+                } else {
+                    EventBody::RefreshFinished { refreshed, failed }
+                },
             })
         }))
 }
@@ -548,7 +651,7 @@ pub fn backfill_stubs(metadata: &Arc<Metadata>) -> u64 {
 // The walk ------------------------------------------------------------------
 
 const ALL_MATCHED_SQL: &str =
-    "SELECT id, folder_name, anilist_id, tvmaze_id, confirmed, tmdb_kind, tmdb_id FROM series
+    "SELECT id, folder_name, anilist_id, tvmaze_id, tmdb_kind, tmdb_id FROM series
      WHERE anilist_id IS NOT NULL OR (provider = 'tvmaze' AND tvmaze_id IS NOT NULL)
         OR (provider = 'tmdb' AND tmdb_id IS NOT NULL)
      ORDER BY id";
@@ -557,16 +660,16 @@ const ALL_MATCHED_SQL: &str =
 /// the old exports always carried TMDB matches, and nothing fetched them.
 /// A TVmaze show fetched before its cast and stills were kept (#1651) has
 /// no `characters` yet, and is fetched once more to fill them in.
-const STUBS_SQL: &str = "SELECT s.id, s.folder_name, s.anilist_id, NULL, s.confirmed, NULL, NULL
+const STUBS_SQL: &str = "SELECT s.id, s.folder_name, s.anilist_id, NULL, NULL, NULL
      FROM series s JOIN anilist_media m ON m.id = s.anilist_id
      WHERE m.fetched_at IS NULL
      UNION ALL
-     SELECT s.id, s.folder_name, NULL, s.tvmaze_id, s.confirmed, NULL, NULL
+     SELECT s.id, s.folder_name, NULL, s.tvmaze_id, NULL, NULL
      FROM series s
      WHERE s.provider = 'tvmaze' AND s.tvmaze_id IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM tvmaze_shows t WHERE t.id = s.tvmaze_id AND t.characters IS NOT NULL)
      UNION ALL
-     SELECT s.id, s.folder_name, NULL, NULL, s.confirmed, s.tmdb_kind, s.tmdb_id
+     SELECT s.id, s.folder_name, NULL, NULL, s.tmdb_kind, s.tmdb_id
      FROM series s
      WHERE s.provider = 'tmdb' AND s.anilist_id IS NULL AND s.tmdb_id IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM tmdb_titles d WHERE d.kind = s.tmdb_kind AND d.id = s.tmdb_id)
@@ -581,13 +684,9 @@ enum RecordId {
     Tmdb(TmdbKind, u64),
 }
 
-/// The fetch behind either id, writing against `series`.
-async fn fetch_id(
-    metadata: &Metadata,
-    series: u64,
-    id: RecordId,
-    confirmed: bool,
-) -> Result<(), CoreError> {
+/// The fetch behind either id, writing against `series`. False when the series
+/// no longer has that id, and nothing was written.
+async fn fetch_id(metadata: &Metadata, series: u64, id: RecordId) -> Result<bool, CoreError> {
     match id {
         RecordId::Anilist(anilist_id) => {
             fetch::fetch_and_write(
@@ -595,17 +694,17 @@ async fn fetch_id(
                 series,
                 anilist_id,
                 None,
-                confirmed,
+                Claim::Kept,
                 time::now_secs(),
             )
             .await
         }
         RecordId::Tvmaze(show_id) => {
-            fetch::fetch_and_write_tvmaze(metadata, series, show_id, confirmed, time::now_secs())
+            fetch::fetch_and_write_tvmaze(metadata, series, show_id, Claim::Kept, time::now_secs())
                 .await
         }
         RecordId::Tmdb(kind, id) => {
-            fetch::fetch_and_write_tmdb(metadata, series, kind, id, confirmed, time::now_secs())
+            fetch::fetch_and_write_tmdb(metadata, series, kind, id, Claim::Kept, time::now_secs())
                 .await
         }
     }
@@ -616,7 +715,6 @@ struct Candidate {
     series: u64,
     folder: String,
     id: RecordId,
-    confirmed: bool,
 }
 
 /// The body both walks share. `label` names the run in the progress and
@@ -654,8 +752,10 @@ fn start_refresh_walk(
             for (done, c) in work.into_iter().enumerate() {
                 ctx.checkpoint()?;
                 ctx.progress(done as u64, Some(total), &progress_label);
-                match fetch_id(&owner, c.series, c.id, c.confirmed).await {
-                    Ok(()) => {
+                match fetch_id(&owner, c.series, c.id).await {
+                    // It lost the match, or got another, meanwhile
+                    Ok(false) => {}
+                    Ok(true) => {
                         refreshed += 1;
                         if let Some(card) = card_for(&owner.services, c.series).await? {
                             ctx.changed(card);
@@ -721,21 +821,20 @@ fn candidates(
         let anilist_id = r.get::<_, Option<i64>>(2)?;
         let tvmaze_id = r.get::<_, Option<i64>>(3)?;
         let tmdb_kind = r
-            .get::<_, Option<String>>(5)?
+            .get::<_, Option<String>>(4)?
             .and_then(|k| TmdbKind::from_column(&k));
-        let tmdb_id = r.get::<_, Option<i64>>(6)?;
+        let tmdb_id = r.get::<_, Option<i64>>(5)?;
         Ok((
             r.get::<_, i64>(0)? as u64,
             r.get::<_, String>(1)?,
             anilist_id,
             tvmaze_id,
-            r.get::<_, i64>(4)? == 1,
             tmdb_kind.zip(tmdb_id),
         ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (series, folder, anilist_id, tvmaze_id, confirmed, tmdb_id) = row?;
+        let (series, folder, anilist_id, tvmaze_id, tmdb_id) = row?;
         // AniList first: a row that somehow carries both is an AniList
         // match, the way every read takes it.
         let id = match (anilist_id, tvmaze_id, tmdb_id) {
@@ -744,12 +843,7 @@ fn candidates(
             (None, None, Some((kind, id))) if tmdb => RecordId::Tmdb(kind, id as u64),
             _ => continue,
         };
-        out.push(Candidate {
-            series,
-            folder,
-            id,
-            confirmed,
-        });
+        out.push(Candidate { series, folder, id });
     }
     Ok(out)
 }
@@ -848,7 +942,6 @@ struct RefreshTarget {
     id: Option<RecordId>,
     /// The series' MAL id, for a MAL-only match's score (#1654).
     mal_id: Option<u64>,
-    confirmed: bool,
 }
 
 fn refresh_target(
@@ -857,17 +950,21 @@ fn refresh_target(
 ) -> Result<Option<RefreshTarget>, CoreError> {
     Ok(conn
         .query_row(
-            "SELECT folder_name, provider, anilist_id, tvmaze_id, confirmed, tmdb_kind, tmdb_id, mal_id
+            "SELECT folder_name, provider, anilist_id, tvmaze_id, tmdb_kind, tmdb_id, mal_id
              FROM series WHERE id = ?1",
             params![series as i64],
             |r| {
                 let provider: Option<String> = r.get(1)?;
-                let anilist_id = r.get::<_, Option<i64>>(2)?.map(|v| RecordId::Anilist(v as u64));
-                let tvmaze_id = r.get::<_, Option<i64>>(3)?.map(|v| RecordId::Tvmaze(v as u64));
+                let anilist_id = r
+                    .get::<_, Option<i64>>(2)?
+                    .map(|v| RecordId::Anilist(v as u64));
+                let tvmaze_id = r
+                    .get::<_, Option<i64>>(3)?
+                    .map(|v| RecordId::Tvmaze(v as u64));
                 let tmdb_kind = r
-                    .get::<_, Option<String>>(5)?
+                    .get::<_, Option<String>>(4)?
                     .and_then(|k| TmdbKind::from_column(&k));
-                let tmdb_id = r.get::<_, Option<i64>>(6)?;
+                let tmdb_id = r.get::<_, Option<i64>>(5)?;
                 let id = match provider.as_deref() {
                     Some("tvmaze") => tvmaze_id,
                     // An imported TMDB match that also carries an AniList id
@@ -883,8 +980,7 @@ fn refresh_target(
                     folder: r.get(0)?,
                     provider,
                     id,
-                    mal_id: r.get::<_, Option<i64>>(7)?.map(|v| v as u64),
-                    confirmed: r.get::<_, i64>(4)? == 1,
+                    mal_id: r.get::<_, Option<i64>>(6)?.map(|v| v as u64),
                 })
             },
         )

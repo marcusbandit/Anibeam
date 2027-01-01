@@ -37,7 +37,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::Metadata;
 use crate::apply::provider_stopped;
-use crate::fetch::{self, message_of};
+use crate::fetch::{self, Claim, message_of};
 use crate::similarity::best_title_score;
 use anibeam_contract::*;
 use anibeam_foundation::jobs::Finished;
@@ -295,8 +295,8 @@ fn next_candidate(
 
 /// Records that this series was looked at and found nothing, under the
 /// rules of this version of the matcher. False when a scan gave it another
-/// name while `folder` was being searched: that name has had no turn, so
-/// nothing is recorded.
+/// name while `folder` was being searched, which has had no turn, or when the
+/// user cleared its match meanwhile (`clear_match`): nothing is recorded then.
 async fn stamp_attempt(
     services: &Services,
     series: u64,
@@ -309,15 +309,41 @@ async fn stamp_attempt(
         .write_async(move |c| {
             Ok(c.execute(
                 "UPDATE series SET attempted_at = ?2, attempt_version = ?3
-                 WHERE id = ?1 AND folder_name = ?4",
+                 WHERE id = ?1 AND folder_name = ?4
+                   AND (attempted_at IS NULL OR attempt_version IS NOT NULL)",
                 params![series as i64, now, i64::from(AUTO_MATCH_VERSION), folder],
             )? > 0)
         })
         .await
 }
 
-/// What one candidate's turn produced: the provider, the score and the
-/// title, or nothing at all because no hit cleared the bar.
+/// The name of a series that is still on disk, and whether it has a match.
+async fn name_now(services: &Services, series: u64) -> Result<Option<(String, bool)>, CoreError> {
+    services
+        .store
+        .write_async(move |c| {
+            Ok(c.query_row(
+                "SELECT folder_name, provider IS NOT NULL FROM series
+                 WHERE id = ?1 AND missing_since IS NULL",
+                params![series as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+        })
+        .await
+}
+
+/// How one candidate's turn went.
+enum Turn {
+    Matched(Hit),
+    /// No hit cleared the bar.
+    Missed,
+    /// There was a hit, but by the time its record was in the series had
+    /// another name, or a match already (#2238).
+    Overtaken,
+}
+
+/// The match one turn made: the provider, the score and the title.
 struct Hit {
     provider: Provider,
     score: f64,
@@ -328,26 +354,28 @@ struct Hit {
 /// Any error ends the walk for this series: handing the series on to the
 /// next provider would let it claim a series the first one may well have
 /// matched, so TVmaze never grabs an anime during a brief AniList outage.
-/// Only `Ok(None)` means every provider answered with a miss.
+/// Only `Missed` means every provider answered with a miss.
 async fn attempt(
     metadata: &Metadata,
     series: u64,
     folder: &str,
     kind: SeriesKind,
     order: &[Provider],
-) -> Result<Option<Hit>, (Provider, CoreError)> {
+) -> Result<Turn, (Provider, CoreError)> {
+    let last = metadata.picks.last(series);
     for &provider in order {
+        let claim = Claim::Found(folder.to_string(), last.clone());
         let outcome = match provider {
-            Provider::Tvmaze => attempt_tvmaze(metadata, series, folder).await,
-            _ => attempt_anilist(metadata, series, folder, kind).await,
+            Provider::Tvmaze => attempt_tvmaze(metadata, series, folder, claim).await,
+            _ => attempt_anilist(metadata, series, folder, kind, claim).await,
         };
         match outcome {
-            Ok(Some(hit)) => return Ok(Some(hit)),
-            Ok(None) => continue,
+            Ok(Turn::Missed) => continue,
+            Ok(turn) => return Ok(turn),
             Err(e) => return Err((provider, e)),
         }
     }
-    Ok(None)
+    Ok(Turn::Missed)
 }
 
 /// A film title with a trailing standalone `1` or `01` dropped. AniList
@@ -374,7 +402,8 @@ async fn attempt_anilist(
     series: u64,
     folder: &str,
     kind: SeriesKind,
-) -> Result<Option<Hit>, CoreError> {
+    claim: Claim,
+) -> Result<Turn, CoreError> {
     let mut results = metadata.net.anilist.search(folder, RESULTS).await?;
     let mut query = folder.to_string();
     // A first film searched with its number either finds nothing or a later film of
@@ -387,23 +416,26 @@ async fn attempt_anilist(
         query = stripped;
     }
     let Some((media, score)) = pick(&query, kind, &results) else {
-        return Ok(None);
+        return Ok(Turn::Missed);
     };
     let title = matched_title(media);
     let anilist_id = media.id;
     let media = media.clone();
     // An auto-match is never confirmed: the user has not seen it, and only
     // their own pick or an import earns that flag.
-    fetch::fetch_and_write(
+    let written = fetch::fetch_and_write(
         metadata,
         series,
         anilist_id,
         Some(media),
-        false,
+        claim,
         time::now_secs(),
     )
     .await?;
-    Ok(Some(Hit {
+    if !written {
+        return Ok(Turn::Overtaken);
+    }
+    Ok(Turn::Matched(Hit {
         provider: Provider::Anilist,
         score,
         title,
@@ -416,14 +448,19 @@ async fn attempt_tvmaze(
     metadata: &Metadata,
     series: u64,
     folder: &str,
-) -> Result<Option<Hit>, CoreError> {
+    claim: Claim,
+) -> Result<Turn, CoreError> {
     let results = metadata.net.tvmaze.search(folder).await?;
     let Some((show, score)) = pick_show(folder, &results) else {
-        return Ok(None);
+        return Ok(Turn::Missed);
     };
     let title = show.name.clone().unwrap_or_else(|| "?".to_string());
-    fetch::fetch_and_write_tvmaze(metadata, series, show.id, false, time::now_secs()).await?;
-    Ok(Some(Hit {
+    let written =
+        fetch::fetch_and_write_tvmaze(metadata, series, show.id, claim, time::now_secs()).await?;
+    if !written {
+        return Ok(Turn::Overtaken);
+    }
+    Ok(Turn::Matched(Hit {
         provider: Provider::Tvmaze,
         score,
         title,
@@ -487,6 +524,8 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
             skip.extend(seen.iter().copied());
             // A series Find a match is searching right now is that job's (#208)
             skip.extend(recover(&owner.library.state.match_in_flight).iter().copied());
+            // One the user is picking a match for is theirs (#2238)
+            skip.extend(owner.picks.under_way());
             skip.sort_unstable();
             skip.dedup();
             let Some((series, folder, kind)) = owner.services.store.write_async(move |c| next_candidate(c, &skip)).await? else { break };
@@ -498,7 +537,7 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
                 attempt(&owner, series, &folder, kind, &order).await
             };
             match outcome {
-                Ok(Some(hit)) => {
+                Ok(Turn::Matched(hit)) => {
                     matched += 1;
                     let score = hit.score;
                     let title = hit.title;
@@ -510,7 +549,11 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
                         ctx.changed(card);
                     }
                 }
-                Ok(None) => {
+                // It comes round again, unless it has a match by now
+                Ok(Turn::Overtaken) => {
+                    seen.remove(&series);
+                }
+                Ok(Turn::Missed) => {
                     if !stamp_attempt(&owner.services, series, &folder, time::now_secs()).await? {
                         // Renamed under the search: it comes round again by its new name
                         seen.remove(&series);
@@ -571,8 +614,8 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
 /// where the automatic run leaves both alone; a cleared one that still finds
 /// nothing stays cleared, so a later matcher version never picks it up. A
 /// series that has a match is counted and left as it is, one gone from disk
-/// is left out, and one the automatic run is searching right now is left
-/// to it.
+/// is left out, and one that the automatic run is searching or the user is
+/// picking a match for right now is left to that.
 pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
     let owner = metadata.clone();
     metadata.services.jobs.clone().start(JobKind::ApplyMatch, async move |ctx| {
@@ -607,10 +650,10 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
             .await?;
         let mut rows = rows;
         rows.sort_by_key(|row| series.iter().position(|s| *s == row.0));
-        let had = rows.iter().filter(|r| r.3).count() as u64;
-        let busy: Vec<u64> = rows
+        let mut had = rows.iter().filter(|r| r.3).count() as u64;
+        let mut busy: Vec<u64> = rows
             .iter()
-            .filter(|r| !r.3 && !r.4 && owner.library.state.is_matching(r.0))
+            .filter(|r| !r.3 && !r.4 && (owner.library.state.is_matching(r.0) || owner.picks.is_under_way(r.0)))
             .map(|r| r.0)
             .collect();
         let todo: Vec<Row> = rows
@@ -625,12 +668,36 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
         for (series, folder, kind, _, _, cleared) in todo {
             ctx.checkpoint()?;
             ctx.progress(matched + unmatched + failed, Some(total), &folder);
-            let outcome = {
-                let _in_flight = InFlight::begin(&owner.library.state, series);
-                attempt(&owner, series, &folder, kind, &order).await
+            // Named anew by a scan meanwhile, it is searched by that name
+            let mut folder = folder;
+            let outcome = loop {
+                let turn = {
+                    let _in_flight = InFlight::begin(&owner.library.state, series);
+                    attempt(&owner, series, &folder, kind, &order).await
+                };
+                if !matches!(turn, Ok(Turn::Missed | Turn::Overtaken)) {
+                    break Some(turn);
+                }
+                match name_now(&owner.services, series).await? {
+                    None => break None,
+                    Some((_, true)) => {
+                        had += 1;
+                        break None;
+                    }
+                    // The user is picking one themselves
+                    Some(_) if owner.picks.is_under_way(series) => {
+                        busy.push(series);
+                        break None;
+                    }
+                    Some((name, false)) if name != folder => folder = name,
+                    Some(_) => break Some(turn),
+                }
+                ctx.checkpoint()?;
             };
+            // Gone from disk meanwhile, or matched by the user
+            let Some(outcome) = outcome else { continue };
             match outcome {
-                Ok(Some(hit)) => {
+                Ok(Turn::Matched(hit)) => {
                     matched += 1;
                     let label = hit.provider.label();
                     ctx.emit(Level::Debug, format!("Match ({label} {:.2}): {folder} -> {}", hit.score, hit.title), EventBody::Notice);
@@ -641,7 +708,7 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
                         ctx.changed(card);
                     }
                 }
-                Ok(None) => {
+                Ok(Turn::Missed | Turn::Overtaken) => {
                     unmatched += 1;
                     // A cleared match keeps its versionless stamp: a miss
                     // stamped with the version would let the next version's
@@ -668,8 +735,11 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
             images::sweep_after(&owner.net, "match").await;
             crate::imdb::fill_gap(&owner.services);
         }
+        // Every one of them can be gone by now, which leaves nothing to say
+        let counted = matched + unmatched + failed + had + busy.len() as u64;
         Ok(Finished {
-            plain: Some(find_line(matched, unmatched, failed, had, busy.len() as u64, hit_pair, miss_name)),
+            plain: (counted > 0)
+                .then(|| find_line(matched, unmatched, failed, had, busy.len() as u64, hit_pair, miss_name)),
             level: if matched == 0 && unmatched == 0 && failed > 0 { Level::Warn } else { Level::Info },
             message: format!(
                 "Find a match on {} series: {matched} matched, {unmatched} unmatched, {failed} failed, {had} had one, {} being matched",
@@ -736,6 +806,7 @@ fn find_line(
 /// resets, unlike a miss, which always carries the version that made it.
 pub fn clear_match(metadata: &Metadata, series: u64) -> Result<Reply, CoreError> {
     let now = time::now_secs();
+    metadata.picks.clear(series);
     let changed = metadata.services.store.write(move |c| {
         Ok(c.execute(
             "UPDATE series SET provider = NULL, anilist_id = NULL, mal_id = NULL, tmdb_id = NULL, tmdb_kind = NULL,

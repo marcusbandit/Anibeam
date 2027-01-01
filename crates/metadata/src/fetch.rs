@@ -11,17 +11,205 @@
 //! record draws correctly with the network unplugged. ani.zip's episode
 //! details ride along as a side-fetch the way Jikan's titles do (#1036).
 
-use rusqlite::{Connection, Transaction, params};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::Metadata;
 use crate::automatch::AUTO_MATCH_VERSION;
 use crate::record;
 use anibeam_contract::{CoreError, Provider, TmdbKind};
 use anibeam_foundation::store::sql::as_i64;
+use anibeam_foundation::sync::recover;
 use anibeam_net::anilist::{Enrichment, Media};
 use anibeam_net::jikan::JikanEpisodes;
 use anibeam_net::tmdb::Title;
 use anibeam_net::tvmaze::Show;
+
+/// Why a series is given a match. The record takes several requests to fetch,
+/// and the series can change under them, so it is asked again before the write
+/// (#2238).
+#[derive(Clone, Debug)]
+pub enum Claim {
+    /// The user picked it: written, and confirmed, unless another they picked since is
+    /// written, or they cleared the match.
+    Picked(Pick),
+    /// A room plays the show by it: written the same, but never over a match the user
+    /// confirmed, nor once they have picked or cleared one since.
+    Offered(Pick),
+    /// A search for this folder name found it: written while the series goes by
+    /// that name and has no match, unless the user picked or cleared one since.
+    Found(String, Pick),
+    /// A refresh of the match the series has: written while it still has it,
+    /// confirmed or not as it is.
+    Kept,
+}
+
+/// What the user said of the match of each series since the app started.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Picks(Arc<Mutex<HashMap<u64, Said>>>);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Said {
+    /// How often they picked a match or cleared it.
+    times: u64,
+    /// The last of those that is in the library. One that failed never is, so an earlier
+    /// one still comes in.
+    written: u64,
+    /// How many matches are being fetched for it.
+    under_way: usize,
+}
+
+impl Picks {
+    /// The user picks a match for the series.
+    pub(crate) fn next(&self, series: u64) -> Pick {
+        self.of(series, |said| said.times += 1);
+        self.last(series)
+    }
+
+    /// The user clears the match: nothing they picked before is written any more.
+    pub(crate) fn clear(&self, series: u64) {
+        self.of(series, |said| {
+            said.times += 1;
+            said.written = said.times;
+        });
+    }
+
+    pub(crate) fn last(&self, series: u64) -> Pick {
+        Pick {
+            picks: self.clone(),
+            nth: self.of(series, |said| said.times),
+        }
+    }
+
+    /// Notes that a match is being fetched for the series, for as long as the guard lives.
+    pub(crate) fn begin(&self, series: u64) -> UnderWay {
+        self.of(series, |said| said.under_way += 1);
+        UnderWay {
+            picks: self.clone(),
+            series,
+        }
+    }
+
+    pub(crate) fn is_under_way(&self, series: u64) -> bool {
+        self.of(series, |said| said.under_way > 0)
+    }
+
+    /// Every series a match is being fetched for.
+    pub(crate) fn under_way(&self) -> Vec<u64> {
+        let all = recover(&self.0);
+        let busy = all.iter().filter(|(_, said)| said.under_way > 0);
+        busy.map(|(series, _)| *series).collect()
+    }
+
+    fn of<T>(&self, series: u64, f: impl FnOnce(&mut Said) -> T) -> T {
+        f(recover(&self.0).entry(series).or_default())
+    }
+}
+
+pub(crate) struct UnderWay {
+    picks: Picks,
+    series: u64,
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.picks.of(self.series, |said| said.under_way -= 1);
+    }
+}
+
+/// The user's last word on a series' match when a job started.
+#[derive(Clone, Debug)]
+pub struct Pick {
+    picks: Picks,
+    nth: u64,
+}
+
+impl Pick {
+    /// Whether they have said nothing of it since.
+    pub fn is_last(&self, series: u64) -> bool {
+        self.picks.of(series, |said| said.times == self.nth)
+    }
+
+    /// Whether nothing they said later is written.
+    fn stands(&self, series: u64) -> bool {
+        self.picks.of(series, |said| said.written <= self.nth)
+    }
+
+    fn is_written(&self, series: u64) {
+        self.picks.of(series, |said| said.written = self.nth);
+    }
+}
+
+/// Whether the match is confirmed, or None when the claim no longer holds.
+/// `column` is where the series keeps the provider's `id`.
+pub(crate) fn holds(
+    tx: &Transaction,
+    series: u64,
+    claim: &Claim,
+    column: &str,
+    id: u64,
+) -> Result<Option<bool>, CoreError> {
+    if let Claim::Picked(pick) | Claim::Offered(pick) = claim {
+        let is_free = matches!(claim, Claim::Picked(_));
+        let is_in_time = if is_free {
+            pick.stands(series)
+        } else {
+            pick.is_last(series)
+        };
+        let stands = is_in_time
+            && tx.query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1
+                                     AND (?3 OR confirmed = 0 OR {column} = ?2))"
+                ),
+                params![as_i64(series), as_i64(id), is_free],
+                |r| r.get(0),
+            )?;
+        if stands {
+            if is_free {
+                pick.is_written(series);
+            }
+            made_for_what_is_there(tx, as_i64(series))?;
+        }
+        return Ok(stands.then_some(true));
+    }
+    Ok(match claim {
+        Claim::Picked(_) | Claim::Offered(_) => None,
+        Claim::Found(_, pick) if !pick.is_last(series) => None,
+        Claim::Found(name, _) => tx
+            .query_row(
+                "SELECT 0 FROM series WHERE id = ?1 AND folder_name = ?2 AND provider IS NULL",
+                params![as_i64(series), name],
+                |r| r.get(0),
+            )
+            .optional()?,
+        Claim::Kept => tx
+            .query_row(
+                &format!("SELECT confirmed FROM series WHERE id = ?1 AND {column} = ?2"),
+                params![as_i64(series), as_i64(id)],
+                |r| r.get(0),
+            )
+            .optional()?,
+    })
+}
+
+/// The match the user picks is of the files the show has now, so the next scan takes the
+/// folder they are in for the one the match was made with, and an imported show waits for no
+/// other (#2238). A missing show has none and keeps the folder it had.
+fn made_for_what_is_there(tx: &Transaction, series: i64) -> Result<(), CoreError> {
+    tx.execute(
+        "UPDATE series SET files_folder = NULL WHERE id = ?1 AND missing_since IS NULL",
+        params![series],
+    )?;
+    tx.execute(
+        "UPDATE series SET awaits_files = 0
+         WHERE id = ?1 AND EXISTS (SELECT 1 FROM files WHERE series_id = ?1)",
+        params![series],
+    )?;
+    Ok(())
+}
 
 /// The whole record behind `anilist_id`, written against `series`.
 ///
@@ -48,14 +236,16 @@ use anibeam_net::tvmaze::Show;
 /// and the recommendations unconditionally, so writing a build that has no
 /// enrichment would empty both tables for this series; an enrichment that
 /// cannot be had fails the whole call instead.
+///
+/// False, with nothing written, when `claim` no longer holds.
 pub async fn fetch_and_write(
     metadata: &Metadata,
     series: u64,
     anilist_id: u64,
     media: Option<Media>,
-    confirmed: bool,
+    claim: Claim,
     now: i64,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
     let (media, media_raw) = match media {
         Some(media) => (media, None),
         None => {
@@ -126,10 +316,13 @@ pub async fn fetch_and_write(
         _ => None,
     };
 
-    metadata
+    let written = metadata
         .services
         .store
         .tx_async(move |tx| {
+            let Some(confirmed) = holds(tx, series, &claim, "anilist_id", anilist_id)? else {
+                return Ok(false);
+            };
             record::write_media(tx, &write, &raw, now)?;
             // The schedule was just fetched, so the airing refresh has
             // nothing left to owe this row either.
@@ -155,9 +348,13 @@ pub async fn fetch_and_write(
                 row_mal_id,
                 confirmed,
                 now,
-            )
+            )?;
+            Ok(true)
         })
         .await?;
+    if !written {
+        return Ok(false);
+    }
 
     // And its logos from fanart.tv or TheTVDB (#1470, #1576), the same way.
     crate::logos::follow_up(metadata, crate::logos::Show::Anilist(anilist_id));
@@ -184,7 +381,7 @@ pub async fn fetch_and_write(
     // (#1470).
     crate::fallback::follow_up(metadata, anilist_id);
     reread_after_record(metadata, series).await;
-    Ok(())
+    Ok(true)
 }
 
 /// A record of specials or OVAs reads a series' numbered specials as its
@@ -257,9 +454,9 @@ pub async fn fetch_and_write_tvmaze(
     metadata: &Metadata,
     series: u64,
     show_id: u64,
-    confirmed: bool,
+    claim: Claim,
     now: i64,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
     let show = match fetch_show(metadata, show_id).await {
         Ok(show) => show,
         Err(e) => {
@@ -276,14 +473,28 @@ pub async fn fetch_and_write_tvmaze(
         }
     };
     let urls = show_image_urls(&show);
-    metadata
+    let written = metadata
         .services
         .store
         .tx_async(move |tx| {
+            let Some(confirmed) = holds(
+                tx,
+                series,
+                &claim,
+                "provider = 'tvmaze' AND tvmaze_id",
+                show_id,
+            )?
+            else {
+                return Ok(false);
+            };
             write_show(tx, &show, now)?;
-            write_tvmaze_match(tx, series, show_id, confirmed, now)
+            write_tvmaze_match(tx, series, show_id, confirmed, now)?;
+            Ok(true)
         })
         .await?;
+    if !written {
+        return Ok(false);
+    }
     crate::logos::follow_up(metadata, crate::logos::Show::Tvmaze(show_id));
     let mut urls = urls;
     urls.extend(
@@ -295,7 +506,7 @@ pub async fn fetch_and_write_tvmaze(
     );
     metadata.net.images.ensure(&urls).await;
     reread_after_record(metadata, series).await;
-    Ok(())
+    Ok(true)
 }
 
 /// The show behind an id, or the provider's 404 when TVmaze has none.
@@ -463,22 +674,39 @@ pub async fn fetch_and_write_tmdb(
     series: u64,
     kind: TmdbKind,
     id: u64,
-    confirmed: bool,
+    claim: Claim,
     now: i64,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
     let title = fetch_tmdb_title(metadata, kind, id).await?;
     let urls = title.image_urls();
-    metadata
+    let written = metadata
         .services
         .store
         .tx_async(move |tx| {
+            let Some(confirmed) = holds(
+                tx,
+                series,
+                &claim,
+                match kind {
+                    TmdbKind::Movie => "tmdb_kind = 'movie' AND tmdb_id",
+                    TmdbKind::Tv => "tmdb_kind = 'tv' AND tmdb_id",
+                },
+                id,
+            )?
+            else {
+                return Ok(false);
+            };
             write_title(tx, &title, now)?;
-            write_tmdb_match(tx, series, kind, id, confirmed, now)
+            write_tmdb_match(tx, series, kind, id, confirmed, now)?;
+            Ok(true)
         })
         .await?;
+    if !written {
+        return Ok(false);
+    }
     metadata.net.images.ensure(&urls).await;
     reread_after_record(metadata, series).await;
-    Ok(())
+    Ok(true)
 }
 
 /// A TMDB film or series with every season, or the provider error saying
@@ -724,6 +952,45 @@ mod tests {
         // No AniList id before or after is no match kept.
         write(2, Provider::Mal, None, Some(200));
         assert_eq!(row(2), (None, None, 0));
+    }
+
+    /// #2238: a match picked by hand is of the files that are there, one that was found or is
+    /// refreshed of those the show had first. A missing show keeps the folder it had.
+    #[test]
+    fn a_picked_match_is_of_the_files_the_show_has_now() {
+        let mut c = testing::conn();
+        c.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at, missing_since, files_folder) VALUES
+                 (1, 1, 'show', '/tv/A', 'A', 0, NULL, '/tv/A/First'),
+                 (2, 1, 'show', '/tv/B', 'B', 0, 5, '/tv/B/First');",
+        )
+        .unwrap();
+        let tx = c.transaction().unwrap();
+        let folder = |series: i64| -> Option<String> {
+            tx.query_row(
+                "SELECT files_folder FROM series WHERE id = ?1",
+                [series],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        for claim in [
+            Claim::Found("A".to_string(), Picks::default().last(1)),
+            Claim::Kept,
+        ] {
+            holds(&tx, 1, &claim, "anilist_id", 10).unwrap();
+            assert_eq!(folder(1).as_deref(), Some("/tv/A/First"));
+        }
+        for series in [1, 2] {
+            let picked = Claim::Picked(Picks::default().next(series));
+            assert_eq!(
+                holds(&tx, series, &picked, "anilist_id", 10).unwrap(),
+                Some(true)
+            );
+        }
+        assert_eq!(folder(1), None);
+        assert_eq!(folder(2).as_deref(), Some("/tv/B/First"));
     }
 
     #[test]

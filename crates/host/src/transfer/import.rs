@@ -12,7 +12,7 @@
 //! before it committed and fails the job with its own error, rather than
 //! rolling a whole library back over one bad entry.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -288,16 +288,32 @@ async fn import_sources(
 
 /// A series whose path is unknown is created anyway, so its match, its
 /// flag and its history have a home; the scanner fills in the files when
-/// the path appears. Its quick fixes are stored and written onto the files
-/// the library already holds, in the same transaction, so the history
-/// section after it finds every file on its new key. Answers the series
-/// touched, and the ones with a fixed file the library does not hold yet.
+/// the path appears, and until then `awaits_files` keeps it (#2238). Its
+/// quick fixes are stored and written onto the files the library already
+/// holds, in the same transaction, so the history section after it finds
+/// every file on its new key. Answers the series touched, and the ones with
+/// a fixed file the library does not hold yet.
 async fn import_series(
     services: &Services,
     entries: Vec<SeriesEntry>,
     now: i64,
     summary: &mut ImportSummary,
 ) -> Result<(Vec<u64>, Vec<u64>), CoreError> {
+    // Asked before the transaction, which nothing else can write during, and only where the
+    // source is there: a share that is down can take its time over every path.
+    let sources = services.store.read(all_sources)?;
+    let is_there: HashMap<u64, bool> = sources
+        .iter()
+        .map(|(id, path)| (*id, Path::new(path).is_dir()))
+        .collect();
+    let there: Vec<bool> = entries
+        .iter()
+        .map(|entry| {
+            let path = normalise(&entry.path);
+            owning_source(&sources, &path).is_some_and(|id| is_there[&id])
+                && Path::new(&path).exists()
+        })
+        .collect();
     let (touched, unscanned, applied, created, matched, ignored) = services
         .store
         .tx_async(move |tx| {
@@ -307,7 +323,7 @@ async fn import_series(
             let (mut touched, mut created, mut matched, mut ignored) = (Vec::new(), 0u64, 0u64, Vec::new());
             let mut moves = Moves::default();
             let mut unscanned = Vec::new();
-            for (n, entry) in entries.iter().enumerate() {
+            for (n, (entry, is_there)) in entries.iter().zip(&there).enumerate() {
                 let path = normalise(&entry.path);
                 let kind = if entry.kind == "movie" { SeriesKind::Movie } else { SeriesKind::Show };
                 // `series.source_id` is NOT NULL and the longest prefix is
@@ -324,18 +340,24 @@ async fn import_series(
                 let id = match existing {
                     // The file wins on the flag; the row keeps the missing
                     // state it already has, since only a scan can say the
-                    // path came back.
+                    // path came back. One without its path waits for its files
+                    // from here on, as it would had the file created it.
                     Some(id) => {
-                        tx.execute("UPDATE series SET hidden = ?2 WHERE id = ?1", params![id, i64::from(entry.hidden)])?;
+                        tx.execute(
+                            "UPDATE series SET hidden = ?2, awaits_files = CASE WHEN missing_since IS NOT NULL OR ?3 THEN 1 ELSE awaits_files END
+                             WHERE id = ?1",
+                            params![id, i64::from(entry.hidden), !is_there],
+                        )?;
                         id as u64
                     }
                     None => {
                         // The same missing state a scan produces, so the
-                        // same scan attaches the files later.
-                        let missing_since = (!Path::new(&path).exists()).then_some(now);
+                        // same scan attaches the files later. A folder that is
+                        // there may have no video yet, so every new row waits.
+                        let missing_since = (!is_there).then_some(now);
                         tx.execute(
-                            "INSERT INTO series (source_id, kind, path, folder_name, hidden, missing_since, added_at)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                            "INSERT INTO series (source_id, kind, path, folder_name, hidden, missing_since, added_at, awaits_files)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
                             params![source_id as i64, kind.as_str(), path, title, i64::from(entry.hidden), missing_since, now],
                         )?;
                         created += 1;
@@ -385,6 +407,13 @@ async fn import_series(
                         begin_rewatch(tx, OWNER, id, r.season, r.progress, r.began_at)?;
                     }
                 }
+                let is_set = entry.hidden || entry.track_choice.is_some() || entry.episodes_set.is_some() || entry.list.is_some();
+                if is_set {
+                    tx.execute(
+                        &format!("{MADE_FOR_ITS_OWN_FOLDER} AND {NOTHING_OF_ITS_OWN}"),
+                        params![id as i64],
+                    )?;
+                }
                 if apply_fixes(tx, &path, kind, &entry.fixes, now, &mut moves)? {
                     unscanned.push(id);
                 }
@@ -407,6 +436,25 @@ async fn import_series(
     summary.fixes_applied = applied;
     summary.fields_ignored.extend(ignored);
     Ok((touched, unscanned))
+}
+
+/// A show here with no match of the user's and no history.
+const NOTHING_OF_ITS_OWN: &str = "kind = 'show' AND confirmed = 0
+    AND NOT EXISTS (SELECT 1 FROM views WHERE series_id = series.id)
+    AND NOT EXISTS (SELECT 1 FROM completed WHERE series_id = series.id)
+    AND NOT EXISTS (SELECT 1 FROM resume_points WHERE series_id = series.id)";
+
+/// What a document says of a show was made with the files it had there, and those here can be
+/// another's (`Gundam/Wing`, `Gundam/Seed`). So the show keeps it at a split, unless the
+/// folder it goes to is its own first season, and waits for its files from then on: until a
+/// scan has compared them, one with files here is found elsewhere, which is 2 (#2238).
+const MADE_FOR_ITS_OWN_FOLDER: &str = "UPDATE series SET files_folder = path,
+        awaits_files = CASE WHEN awaits_files = 0 AND missing_since IS NULL THEN 2 ELSE awaits_files END
+    WHERE id = ?1 AND kind = 'show'";
+
+fn made_for_its_own_folder(tx: &Transaction, series: i64) -> Result<(), CoreError> {
+    tx.execute(MADE_FOR_ITS_OWN_FOLDER, params![series])?;
+    Ok(())
 }
 
 /// The series' quick fixes, by the file's path in this library. The file
@@ -642,6 +690,7 @@ pub(crate) fn apply_match(
             )?;
         }
     }
+    made_for_its_own_folder(tx, series as i64)?;
     Ok(true)
 }
 
@@ -775,16 +824,28 @@ pub(crate) async fn merge_history(
                     params![id, key, at],
                 )?;
             }
+            // Those with a match or a history of their own go on by the files these were made with.
+            let mut nothing_of_its_own: HashSet<i64> = {
+                let mut stmt = tx.prepare(&format!("SELECT id FROM series WHERE {NOTHING_OF_ITS_OWN}"))?;
+                stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
+            };
+            let mut given = |id: u64, wrote: usize| -> Result<u64, CoreError> {
+                if wrote > 0 && nothing_of_its_own.remove(&(id as i64)) {
+                    made_for_its_own_folder(tx, id as i64)?;
+                }
+                Ok(wrote as u64)
+            };
             let mut views = 0u64;
             for view in &history.views {
                 let (Some(row), Some(at)) = (series.get(&normalise(&view.series)), format::parse_instant(&view.at)) else { continue };
                 let Some(key) = row.entry_key(view.last_episode, view.season, view.file.as_deref()) else { continue };
-                views += tx.execute(
+                let wrote = tx.execute(
                     "INSERT INTO views (series_id, episode_key, at) VALUES (?1, ?2, ?3)
                      ON CONFLICT(profile_id, series_id) DO UPDATE SET episode_key = excluded.episode_key, at = excluded.at
                      WHERE excluded.at > views.at",
                     params![row.id as i64, key, at],
-                )? as u64;
+                )?;
+                views += given(row.id, wrote)?;
             }
             let mut completed = 0u64;
             for entry in &history.completed {
@@ -800,11 +861,12 @@ pub(crate) async fn merge_history(
                 if taken_back {
                     continue;
                 }
-                completed += tx.execute(
+                let wrote = tx.execute(
                     "INSERT INTO completed (series_id, episode_key, at) VALUES (?1, ?2, ?3)
                      ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at WHERE excluded.at > completed.at",
                     params![row.id as i64, key, at],
-                )? as u64;
+                )?;
+                completed += given(row.id, wrote)?;
                 // The finish goes in the watch log once, however often the file comes in.
                 tx.execute(
                     "INSERT INTO watch_log (series_id, episode_key, at, how) SELECT ?1, ?2, ?3, ?4
@@ -816,7 +878,7 @@ pub(crate) async fn merge_history(
             let mut resume = 0u64;
             for entry in &history.resume_points {
                 let Some((id, key, position, duration, at)) = resume_target(&series, entry) else { continue };
-                resume += tx.execute(
+                let wrote = tx.execute(
                     // Finishing an episode takes its resume point away, so one
                     // from before the finish never comes back over it.
                     "INSERT INTO resume_points (series_id, episode_key, position, duration, at)
@@ -826,7 +888,8 @@ pub(crate) async fn merge_history(
                             at = excluded.at
                      WHERE excluded.at > resume_points.at",
                     params![id as i64, key, position, duration, at],
-                )? as u64;
+                )?;
+                resume += given(id, wrote)?;
             }
             Ok(HistoryMerged {
                 views,
