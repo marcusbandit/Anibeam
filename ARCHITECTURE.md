@@ -22,6 +22,7 @@ anibeam/
 ├── assets/                  # Canonical brand logos & icon generators
 ├── site/                    # anibeam.app website, wiki, and installer scripts
 ├── promo/                   # The promo video, drawn by code
+├── marketing/               # Screenshots for use outside the app, with their credits
 ├── scripts/                 # Developer & CI scripts (`local-ci.sh`, `ci/*`)
 ├── docs/                    # Living guides, ADRs, safety audit, and README media
 ├── Casks/                   # Homebrew cask (pinned at root for `brew tap`)
