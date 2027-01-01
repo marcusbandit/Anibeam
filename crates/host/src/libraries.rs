@@ -94,6 +94,44 @@ pub(crate) struct CardsHere {
     pub(crate) ids: HashMap<(u16, u64), Option<u64>>,
 }
 
+/// How long what a host told of its torrents stands while it cannot say: a few polls.
+const TOLD_FOR: Duration = Duration::from_secs(30);
+
+/// What a host's torrent client was doing when last asked. There is one once the host has
+/// answered, if only that it cannot say.
+#[derive(Default)]
+pub(crate) struct TorrentsThere {
+    /// The number of the ask that said `now` (`Libraries::asks`).
+    pub(crate) ask: u64,
+    /// None when the host has not told what it is doing.
+    pub(crate) now: Option<Arc<TorrentsNow>>,
+    /// When it told `now`.
+    pub(crate) at: Option<Instant>,
+    /// When it last answered, if only that it cannot say.
+    pub(crate) heard: Option<Instant>,
+}
+
+fn is_old(told: Instant, at: Instant) -> bool {
+    at.saturating_duration_since(told) > TOLD_FOR
+}
+
+impl TorrentsThere {
+    /// The host answered at `at` that it cannot say. What it told just before still stands,
+    /// as its torrent client may only be starting again.
+    pub(crate) fn cannot_say(&mut self, at: Instant) {
+        self.heard = Some(at);
+        if self.at.is_some_and(|told| is_old(told, at)) {
+            self.now = None;
+            self.at = None;
+        }
+    }
+
+    /// Whether it has not answered for so long, at `at`, that nothing is known of it.
+    pub(crate) fn is_silent(&self, at: Instant) -> bool {
+        self.heard.is_none_or(|heard| is_old(heard, at))
+    }
+}
+
 /// What this core has read of the other Anibeams.
 #[derive(Default)]
 pub struct Libraries {
@@ -110,8 +148,10 @@ pub struct Libraries {
     /// The card here each series of a host is (`targets::cards_here`).
     pub(crate) cards: Mutex<CardsHere>,
     /// What each host's torrent client was doing when last asked, by the host's number and
-    /// under the host's own ids (`targets::torrents`).
-    pub(crate) torrents: Mutex<HashMap<u16, Arc<TorrentsNow>>>,
+    /// under the host's own ids (`targets::torrents`). A host a read did not find has none.
+    pub(crate) torrents: Mutex<HashMap<u16, TorrentsThere>>,
+    /// Numbers the times a host is asked for its torrents, in order.
+    pub(crate) asks: AtomicU64,
     last: Mutex<Option<Instant>>,
     reading: AtomicBool,
     /// A read was asked for, without waiting, while one ran: the running one reads again
@@ -505,7 +545,11 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         .filter_map(|l| host.libraries.base(l.index))
         .map(|b| poster_dir(&host.services.paths.cache_dir, &b))
         .collect();
-    let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
+    let read = Arc::new(read);
+    let before = std::mem::replace(&mut *recover(&host.libraries.read), read.clone());
+    // One that is gone may be downloading something else once it is back. After `read` is
+    // replaced: an answer landing now finds the host gone (`targets::keep_torrents`).
+    recover(&host.libraries.torrents).retain(|index, _| read.iter().any(|l| l.index == *index));
     host.libraries.reading.store(false, Ordering::SeqCst);
     if host.libraries.again.swap(false, Ordering::SeqCst) {
         self::read(host, true);
@@ -1189,13 +1233,30 @@ async fn leave(
 /// The forwarded sessions whose file is remembered at most, for a close kept for later.
 const SESSIONS_KEPT: usize = 64;
 
-/// The error of a call the computer did not answer in time: it may have taken it.
+/// The error of a call the computer did not answer in time, or not to the end: it may have
+/// taken it.
 const LATE: &str = "late";
+
+fn too_late(why: &str) -> CoreError {
+    CoreError::service(
+        "host",
+        LATE,
+        anibeam_contract::i18n::tr("core-host-library-unreachable", &[("error", why.into())]),
+    )
+}
 
 /// Whether an error says the computer was not reached, rather than that it refused or
 /// answered [`LATE`].
 fn unreached(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == "unreachable")
+}
+
+/// Whether the computer sent something back, though it was an error: a refusal, trouble of
+/// its own such as a torrent client that is down, or an answer that could not be read.
+pub(crate) fn answered(e: &CoreError) -> bool {
+    // Its own torrent client may be the one that could not be reached.
+    let of_host = matches!(e, CoreError::Service { service, .. } if service == "host");
+    !(of_host && (unreached(e) || late(e)))
 }
 
 /// Whether an error says the computer took too long to answer: it may have taken the call.
@@ -2208,9 +2269,12 @@ pub(crate) async fn post_path(
             )
         })?;
     let status = answer.status();
-    let body: serde_json::Value = answer
-        .json()
+    // Cut off while it answered, it may have taken the call.
+    let body = answer
+        .bytes()
         .await
+        .map_err(|e| too_late(&anibeam_net::error_shown(e)))?;
+    let body: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;
     if !status.is_success() {
         if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
@@ -2238,16 +2302,7 @@ async fn post_through(
     // for, as a plain request's timeout would not.
     let (status, body) = tokio::time::timeout(wait, sent)
         .await
-        .map_err(|_| {
-            CoreError::service(
-                "host",
-                LATE,
-                anibeam_contract::i18n::tr(
-                    "core-host-library-unreachable",
-                    &[("error", "timed out".into())],
-                ),
-            )
-        })?
+        .map_err(|_| too_late("timed out"))?
         .map_err(|e| CoreError::internal(format!("host call: {e}")))??;
     let body: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;

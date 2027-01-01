@@ -851,6 +851,10 @@ pub struct Series {
     pub mal_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tvmaze_id: Option<u64>,
+    /// Whether its match numbers its episodes within seasons, as TVmaze and TMDB do. An
+    /// older host says so only by [`Series::tvmaze_id`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seasoned: bool,
     /// How many episodes the show has or will have, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_episodes: Option<u32>,

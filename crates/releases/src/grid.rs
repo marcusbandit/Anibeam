@@ -131,7 +131,7 @@ static SEASON_SCRIPT_RE: LazyLock<Regex> =
 
 /// The longest run AniList keeps as one entry: a year of weekly episodes. A longer one (One
 /// Piece, Naruto Shippuuden) is a run its releases cut into seasons of their own.
-const ONE_SEASON: u32 = 52;
+pub const ONE_SEASON: u32 = 52;
 
 /// The show's own names (`Show::names`), or its queries and title when it has none.
 fn own_names(show: &Show) -> Vec<&str> {
@@ -164,7 +164,7 @@ fn names_a_part(names: &[&str]) -> bool {
 }
 
 /// The season one of the show's own names states: "2nd Season", "Season 4", "S2".
-fn stated_season(show: &Show) -> Option<u32> {
+pub fn stated_season(show: &Show) -> Option<u32> {
     own_names(show).into_iter().find_map(facts::season_word)
 }
 
@@ -218,7 +218,7 @@ fn numeral_of(name: &str) -> (Vec<&str>, Option<u32>) {
 
 /// The season the show's own names state, in words (`stated_season`) or by a numeral
 /// (`numeral_of`).
-fn own_season(show: &Show) -> Option<u32> {
+pub fn own_season(show: &Show) -> Option<u32> {
     stated_season(show).or_else(|| own_names(show).into_iter().find_map(|n| numeral_of(n).1))
 }
 
@@ -295,17 +295,22 @@ pub fn search_names(queries: Vec<String>) -> Vec<String> {
 /// release carries every word of one of its names. A later season known by its arc's
 /// name ("Yuukaku-hen", "Ultra Romantic") keeps its releases, which carry that name and
 /// say "Season 3" besides.
-fn another_season(show: &Show, title: &str, theirs: u32, in_words: bool) -> bool {
+pub fn another_season(show: &Show, title: &str, theirs: u32, in_words: bool) -> bool {
     if let Some(ours) = stated_season(show) {
         return in_words && theirs != ours;
     }
-    let names = own_names(show);
     theirs != 1
         && show.anilist
         && (1..=ONE_SEASON).contains(&show.total)
-        && !names.iter().any(|n| season_hint(n))
-        && !names_a_part(&names)
-        && carries_a_name(&words_of(names), title)
+        && !may_be_later(show)
+        && carries_a_name(&words_of(own_names(show)), title)
+}
+
+/// Whether the show's names leave open that it is a later season, by an arc's name or a
+/// mark of a season `own_season` cannot number: `The Final Season`.
+pub fn may_be_later(show: &Show) -> bool {
+    let names = own_names(show);
+    names.iter().any(|n| season_hint(n)) || names_a_part(&names)
 }
 
 /// A release title's words: lower case, without the leading `[group]`, one space between

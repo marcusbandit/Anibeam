@@ -71,6 +71,13 @@ static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// A folder's name with nothing in it but a season, and tags in brackets.
+static ONLY_SEASON: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^\s*(?:season\s*[0-9]{1,2}|[0-9]{1,2}(?:st|nd|rd|th)\s+season)\s*(?:[\[(].*)?$",
+    )
+    .unwrap()
+});
 /// What follows the near end of a span of seasons: `-4`, ` - S04`, ` ~ 3`, `+S2`, ` & 2`,
 /// ` and 2`. Its groups: the space before the joiner, the joiner (none for `and`), the
 /// space after it, a season word or code on the far end, the far end's number.
@@ -194,6 +201,35 @@ pub(crate) fn season_word(title: &str) -> Option<u32> {
     match season_said(title) {
         SeasonSaid::One { season, .. } => Some(season),
         _ => None,
+    }
+}
+
+/// The season a torrent's or a file's name states, and whether it is written out in words.
+/// Of a path, by the last part that states one: `Season 2/03.mkv` is the second. A folder
+/// that is nothing but a season counts as a code there: a library's are named after the TV
+/// listings.
+pub fn season_in_path(path: &str) -> Option<(u32, bool)> {
+    path.rsplit(['/', '\\']).enumerate().find_map(|(up, part)| {
+        let (season, in_words) = season_stated(part)?;
+        Some((season, in_words && !(up > 0 && ONLY_SEASON.is_match(part))))
+    })
+}
+
+/// The season a bare name states, as [`read`] takes it or else in words, and whether it is
+/// in words. A long batch has as many names, so this leaves out what else `read` looks for.
+fn season_stated(name: &str) -> Option<(u32, bool)> {
+    if let Some(c) = SEASON_EPISODE.captures(name) {
+        return Some((c[1].parse().ok()?, false));
+    }
+    match season_said(name) {
+        SeasonSaid::One { season, words } => Some((season, words)),
+        SeasonSaid::Span => None,
+        SeasonSaid::Nothing => {
+            let c = SEASON_PACK.captures(name)?;
+            let is_pack =
+                !BATCH_WORD.is_match(name) && !ranged(name) && !DASH_EPISODE.is_match(name);
+            is_pack.then(|| c[1].parse().ok())?.map(|s| (s, false))
+        }
     }
 }
 
@@ -435,6 +471,46 @@ mod tests {
     fn release(title: &str, size: &str) -> Release {
         serde_json::from_value(serde_json::json!({"title": title, "link": "x", "size": size}))
             .unwrap()
+    }
+
+    #[test]
+    fn a_folder_that_is_only_a_season_follows_the_listings() {
+        assert_eq!(
+            season_in_path("Moon Garden/Season 2/14.mkv"),
+            Some((2, false))
+        );
+        assert_eq!(
+            season_in_path("2nd Season [1080p]\\14.mkv"),
+            Some((2, false))
+        );
+        assert_eq!(
+            season_in_path("Moon Garden Season 2/14.mkv"),
+            Some((2, true))
+        );
+        assert_eq!(
+            season_in_path("Moon Garden 2nd Season - 03"),
+            Some((2, true))
+        );
+        assert_eq!(season_in_path("Season 2"), Some((2, true)));
+    }
+
+    #[test]
+    fn a_season_alone_is_read_as_with_the_other_facts() {
+        for name in [
+            "Moon Garden",
+            "Moon Garden - 03",
+            "Moon Garden S02E03 [1080p].mkv",
+            "Moon Garden S2 - 03",
+            "Moon Garden S02_1080p",
+            "Moon Garden S02_1080p Batch",
+            "Moon Garden S01-S03",
+            "Moon Garden Season 2 (01-12)",
+            "Moon Garden 2nd Season - 03",
+        ] {
+            let season = read_name(name).season.or_else(|| season_word(name));
+            let all = season.map(|season| (season, season_in_words(name)));
+            assert_eq!(season_stated(name), all, "{name}");
+        }
     }
 
     #[test]

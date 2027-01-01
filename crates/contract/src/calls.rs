@@ -442,12 +442,17 @@ pub enum Call {
     // What a host holds of a show and what it is downloading of it, from the last read of
     // its library and the last `ListTargetTorrents`: replies `TargetShow`. One the last
     // read did not find is looked for again, so a page that waits asks again. `series` is
-    // the show's id here, when this library has it.
+    // the show's id here, when this library has it, and `total` how many episodes it runs to.
+    // `format` is AniList's word for what it is (`OVA`), and `seasoned` whether its episodes
+    // are numbered within seasons, as TVmaze and TMDB do.
     TargetHas {
         to: Target,
         series: Option<u64>,
         anilist: Option<u64>,
         names: Vec<String>,
+        total: Option<u32>,
+        format: Option<String>,
+        seasoned: bool,
     },
     // What a host's torrent client is doing, asked of the host now (#1978). Replies `Ok` at
     // once and always ends in one `TargetTorrentsRead`. Not a job: the page polls it while
@@ -1420,12 +1425,15 @@ pub enum Reply {
     /// when `read` is false: the last read did not find the host, so what it has is not
     /// known. `downloading` is the episodes in its unfinished torrents, by the last
     /// `ListTargetTorrents` (#1829); one that has just landed stays in it at 1 until the
-    /// host's library is read with it. Empty before the first such read.
+    /// host's library is read with it. `asked` is false until the host has answered such a
+    /// call since it was found, if only that it cannot say: until then what it is
+    /// downloading is not known.
     TargetShow {
         read: bool,
         series: Option<u64>,
         episodes: Vec<u32>,
         downloading: Vec<EpisodeDownload>,
+        asked: bool,
     },
     /// `ListTorrents` answered to another of the owner's devices, which hears no events.
     Torrents {

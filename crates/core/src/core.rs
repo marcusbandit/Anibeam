@@ -1387,8 +1387,14 @@ impl Core {
                 series,
                 anilist,
                 names,
+                total,
+                format,
+                seasoned,
             } => Ok(host::targets::holds(
-                &self.host, &to, series, anilist, &names,
+                &self.host,
+                &to,
+                series,
+                &host::targets::Asked::new(anilist, names, total, format.as_deref(), seasoned),
             )),
             Call::ListTargetTorrents { to } => Ok(host::targets::torrents(&self.host, to)),
             Call::SendToHost { file, to, copy } => {
