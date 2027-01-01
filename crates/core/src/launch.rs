@@ -57,6 +57,15 @@ pub fn start(core: &Core, slot: &Arc<Slot>) -> Result<(), CoreError> {
         core.services.bus.clone(),
         listener.clone(),
     ));
+    // All of them before the scan, which may be cancelled halfway. It asks for the
+    // shows of a source without this too, so a failure takes nothing else along.
+    if let Err(e) = core.library.doubt_sources() {
+        core.services.bus.warn(
+            Stage::Library,
+            format!("could not doubt the sources: {e}"),
+            EventBody::Notice,
+        );
+    }
     listener.latch(scan::start(&core.library, ScanScope::Launch));
     Ok(())
 }

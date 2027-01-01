@@ -245,6 +245,36 @@ impl Library {
         }
     }
 
+    /// Doubts every source: a drive may have come or gone while Anibeam was closed,
+    /// and what was known of that went with the last run. Called as the app starts.
+    /// Not on a phone, whose one source is a folder of the app's own.
+    pub fn doubt_sources(&self) -> Result<(), CoreError> {
+        if cfg!(phone_os) {
+            return Ok(());
+        }
+        let paths = self.services.store.read(|c| {
+            let mut stmt = c.prepare("SELECT path FROM sources")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<Result<Vec<String>, _>>()?)
+        })?;
+        if let Some(watcher) = self.watcher().as_ref() {
+            for path in &paths {
+                watcher.raise_unseen(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether nobody saw what happened in a source before now: no scan has read it
+    /// since the app started, or nothing watches.
+    pub(crate) fn is_unseen(&self, path: &str) -> bool {
+        self.watcher().as_ref().is_none_or(|w| w.is_unseen(path))
+    }
+
+    pub(crate) fn has_watcher(&self) -> bool {
+        self.watcher().is_some()
+    }
+
     /// A `RemoveSource` can land while a scan is watching its path. It
     /// deletes the row before it drops the watches, so either that drop came
     /// after the scan's watches or the row is gone by now.

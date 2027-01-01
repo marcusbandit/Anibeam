@@ -1065,6 +1065,7 @@ type KnownSeries = (String, Vec<(String, (u64, i64))>);
 /// Whether a folder that came or went is the source (#1701), or for one inside
 /// the source, whether it still holds what is on record there. A folder further
 /// in that is in doubt itself says nothing about this one: its drive may be out.
+/// In a source nobody has seen yet the shows may be anywhere, renamed or moved.
 async fn holds_its_shows(
     library: &Arc<Library>,
     source: &Target,
@@ -1076,8 +1077,10 @@ async fn holds_its_shows(
         .into_iter()
         .map(|(at, _)| at)
         .collect();
+    let unseen = library.is_unseen(&source.path);
     let holds = tokio::task::spawn_blocking(move || {
-        Ok(OnRecord::load(&services, id, &at, &out)?.is_at(&at))
+        let known = OnRecord::load(&services, id, &at, &out)?;
+        Ok(known.is_at(&at) || unseen && known.is_anywhere_in(&at, out))
     });
     holds
         .await
@@ -1177,6 +1180,32 @@ impl OnRecord {
         }
         mostly_there(&self.shows)
     }
+
+    /// Whether they are there when nobody saw what was renamed or moved: at least as many
+    /// episodes as are not, each at its place or, by its size and modified time, at any
+    /// other. What the drive did not give is not gone, and the walk knows what to do then.
+    fn is_anywhere_in(&self, at: &str, out: Vec<String>) -> bool {
+        let (videos, unread) = walk::all_videos(Path::new(at), out);
+        let mut there: HashMap<&str, (u64, i64)> = HashMap::new();
+        there.extend(videos.iter().map(|(path, stamp)| (path.as_str(), *stamp)));
+        let mut known: Vec<_> = self.shows.iter().flat_map(|(_, files)| files).collect();
+        let all = known.len();
+        known.retain(|(path, _)| {
+            there.remove(path.as_str()).is_none() && !unread.iter().any(|u| under(path, u))
+        });
+        let mut others: HashMap<(u64, i64), usize> = HashMap::new();
+        for stamp in there.into_values() {
+            *others.entry(stamp).or_default() += 1;
+        }
+        known.retain(|(_, stamp)| match others.get_mut(stamp) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                false
+            }
+            _ => true,
+        });
+        all > 0 && (all - known.len()) >= known.len()
+    }
 }
 
 /// Whether what is on record in `at`, a folder that was left alone, has just come up
@@ -1239,7 +1268,7 @@ fn known_there(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Without {
     /// Nothing at all, as the mount point of a drive that is out, or for a folder
-    /// inside a source, no video.
+    /// inside a source and at launch, no video.
     Empty,
     Unreadable,
     Other,
@@ -1280,12 +1309,15 @@ async fn is_gone(folder: &str) -> Result<bool, CoreError> {
 
 /// Looks for the shows on record at `folder`, a source's own or one inside it.
 /// The first time they are not there it looks twice: a desktop makes the folder
-/// it mounts a drive on first, and removes it after the drive.
+/// it mounts a drive on first, and removes it after the drive. Not at `launch` for a
+/// source that was unavailable already: it stays so, and a drive that is
+/// mounted a moment later is an event.
 async fn look_for_shows(
     library: &Arc<Library>,
     ctx: &JobCtx,
     source: &Target,
     folder: &str,
+    launch: bool,
 ) -> Result<Found, CoreError> {
     let doubt = library.doubt(folder);
     if holds_its_shows(library, source, folder).await? {
@@ -1296,7 +1328,8 @@ async fn look_for_shows(
         recover(&library.state.refused).remove(folder);
         return Ok(Found::Moved);
     }
-    if !recover(&library.state.refused).contains_key(folder) {
+    let known_away = launch && !source.available;
+    if !known_away && !recover(&library.state.refused).contains_key(folder) {
         tokio::time::sleep(MOUNTING).await;
         ctx.checkpoint()?;
         if library.doubt(folder) != doubt || is_gone(folder).await? {
@@ -1306,11 +1339,11 @@ async fn look_for_shows(
             return Ok(Found::Shows);
         }
     }
-    let (at, inside) = (PathBuf::from(folder), folder != source.path);
+    let (at, videos_only) = (PathBuf::from(folder), launch || folder != source.path);
     let why = tokio::task::spawn_blocking(move || {
         if !mounts::readable(&at) {
             Without::Unreadable
-        } else if walk::names(&at).is_empty() || inside && walk::videos(&at).is_empty() {
+        } else if walk::names(&at).is_empty() || videos_only && walk::videos(&at).is_empty() {
             Without::Empty
         } else {
             Without::Other
@@ -2162,6 +2195,9 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     ..
                 } = plan;
                 let asked = matches!(scope, ScanScope::All | ScanScope::Source(_));
+                // A phone's one source is a folder of the app's own: no drive, and no
+                // Scan button to overrule this with.
+                let launch = matches!(scope, ScanScope::Launch) && !cfg!(phone_os);
                 let total = targets.len() as u64;
 
                 let readings: Vec<(Target, Reading)> = targets
@@ -2231,12 +2267,20 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // and reading that would mark every show missing. A scan
                     // of the whole source that the user asks for takes what is
                     // there. Asked after the watch is in, so the rest of a
-                    // folder still being filled is an event that asks again.
+                    // folder still being filled is an event that asks again. At
+                    // launch it is asked of every source, and without a watcher to
+                    // keep the doubt, of one that is unavailable.
                     let doubt = library.doubt(&path);
-                    if doubt.is_some() && !asked {
-                        match look_for_shows(&library, ctx, &target, &path).await? {
+                    let unwatched = !target.available && !library.has_watcher() && !cfg!(phone_os);
+                    if !asked && (doubt.is_some() || launch || unwatched) {
+                        match look_for_shows(&library, ctx, &target, &path, launch).await? {
                             Found::Shows => {}
                             Found::Without(why) => {
+                                // Said when it went, and nothing has changed since.
+                                if launch && !target.available && why == Without::Empty {
+                                    let mut refused = recover(&library.state.refused);
+                                    refused.insert(path.clone(), why);
+                                }
                                 refuse(&library, ctx, &target, why).await?;
                                 continue;
                             }
@@ -2269,7 +2313,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             .await
                             .map_err(|e| CoreError::internal(e.to_string()))?
                         } else {
-                            let found = look_for_shows(&library, ctx, &target, at).await?;
+                            let found = look_for_shows(&library, ctx, &target, at, launch).await?;
                             if let Found::Without(why) = found {
                                 say_refused(&library, ctx, at, why);
                             }
@@ -4116,6 +4160,32 @@ mod tests {
         assert_eq!(paths, [format!("{path}/Stray")]);
         assert_eq!(library.doubt(&path), None);
         library.stop_watcher();
+        running.shutdown();
+    }
+
+    /// Without a watcher nothing keeps a doubt, so a source that is unavailable is one.
+    #[test]
+    fn without_a_watcher_an_unavailable_source_still_has_to_hold_its_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        library.stop_watcher();
+        let lib = dir.path().join("lib");
+        std::fs::rename(&lib, dir.path().join("away")).unwrap();
+        std::fs::create_dir_all(lib.join("Stray")).unwrap();
+        std::fs::write(lib.join("Stray/Stray - 01.mkv"), b"stray").unwrap();
+        store
+            .tx(|tx| Ok(tx.execute("UPDATE sources SET available = 0", [])?))
+            .unwrap();
+        let before = shows(&store);
+        let stray = lib.join("Stray").to_string_lossy().into_owned();
+        start(&library, ScanScope::Paths(vec![stray]));
+        finish(&library);
+        assert_eq!(shows(&store), before);
+
+        start(&library, ScanScope::Source(1));
+        finish(&library);
+        assert_ne!(shows(&store), before);
         running.shutdown();
     }
 

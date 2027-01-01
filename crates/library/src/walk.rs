@@ -1113,6 +1113,20 @@ pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
         .collect()
 }
 
+/// The same for a whole source, without the folders `alone`, and what of it the drive
+/// did not give.
+#[allow(clippy::type_complexity)]
+pub(crate) fn all_videos(
+    root: &Path,
+    alone: Vec<String>,
+) -> (Vec<(String, (u64, i64))>, Vec<String>) {
+    let mut state = WalkState::new(root);
+    state.alone = alone;
+    let videos = collect_videos_in_subtree(&mut state, root, None);
+    let videos = videos.into_iter().map(|f| (f.path, (f.size, f.mtime)));
+    (videos.collect(), state.unread)
+}
+
 /// Every folder named Movies under the source, never descending into one.
 /// `visited` is this call's own canonical-path memo (root registered up
 /// front), so a symlink loop back to an ancestor is dropped rather than

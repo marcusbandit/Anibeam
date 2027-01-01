@@ -403,6 +403,9 @@ pub struct Watcher {
     /// list, so that a watch installed in between does not answer for the scan.
     doubted: Mutex<HashMap<String, u64>>,
     doubts: AtomicU64,
+    /// Those of the doubted sources that no scan has read since the app started, so
+    /// nobody saw what was renamed in them before.
+    unseen: Mutex<HashSet<String>>,
     /// Those of the doubted folders where only something that is no drive came or went.
     scratch: Mutex<HashSet<String>>,
     /// By source, the folders inside it that something was mounted on. The next
@@ -585,6 +588,7 @@ impl Watcher {
             pending_unwatch: Mutex::new(Vec::new()),
             stale: Mutex::default(),
             doubted: Mutex::default(),
+            unseen: Mutex::default(),
             doubts: AtomicU64::new(0),
             scratch: Mutex::default(),
             inner: Mutex::default(),
@@ -699,6 +703,18 @@ impl Watcher {
         self.doubt_again(path);
     }
 
+    /// The same, for a source as the app starts. Nothing is watched yet, so no watch is
+    /// in doubt with it.
+    pub fn raise_unseen(&self, path: &str) {
+        recover(&self.unseen).insert(path.to_string());
+        self.raise_doubt(path);
+    }
+
+    /// Whether no scan has read a source since the app started.
+    pub fn is_unseen(&self, path: &str) -> bool {
+        recover(&self.unseen).contains(path)
+    }
+
     fn doubt_again(&self, path: &str) {
         let nth = self.doubts.fetch_add(1, Ordering::SeqCst);
         recover(&self.doubted).insert(path.to_string(), nth);
@@ -741,6 +757,7 @@ impl Watcher {
         if doubted.get(path) == Some(&doubt) {
             doubted.remove(path);
             recover(&self.scratch).remove(path);
+            recover(&self.unseen).remove(path);
         }
     }
 
@@ -963,6 +980,7 @@ impl Watcher {
         recover(&self.stale).remove(path);
         recover(&self.doubted).retain(|p, _| !under(p, path));
         recover(&self.scratch).retain(|p| !under(p, path));
+        recover(&self.unseen).remove(path);
         recover(&self.inner).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);
