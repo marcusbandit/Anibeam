@@ -1066,6 +1066,7 @@ get-show-replace-off = オフ。選んだ{ $episodes }のファイルは、す�
 get-show-replace-on = 新しいダウンロードが完了すると、手元の{ $episodes }のファイルはゴミ箱に移動します。
 # $episodes is get-show-episodes
 get-show-replace-on-the-way = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
+get-show-replace-on-the-way-remote = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルは{ $client }が動いているパソコンから完全に削除されます。
 get-show-kind-on-demand = 検索時に起動
 get-show-kind-rss-search = RSS検索
 get-show-kind-rss-feed = RSSフィード
@@ -1143,6 +1144,7 @@ get-show-follow-batch-only = { $group }はここにバッチしかないため�
 # $feed is the release group and its quality
 get-show-follow-on = オン: { $source }の{ $feed }のフィード。新エピソードは現れると自動でダウンロードされます。
 get-show-confirm = { $episodes }は現在ダウンロード中です。置き換えるとそのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
+get-show-confirm-remote = { $episodes }は現在ダウンロード中です。置き換えるとそのダウンロードはキャンセルされ、途中までのファイルは{ $client }が動いているパソコンから完全に削除されます。
 get-show-confirm-go = キャンセルして置き換え
 get-show-state-error = エラー
 get-show-state-files-missing = ファイルがありません
@@ -1385,8 +1387,8 @@ downloads-repair-trying = 短い検索語を試しています
 downloads-sent-to-client = { $title }を{ $client }に送信しました
 # $client is another computer that took it and has not said it is in yet.
 downloads-sent-to-client-adding = { $title }を{ $client }に送信しました。まだ追加処理中です。
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = トレントがダウンロードしたもの
-downloads-files-torrents-remote = トレントがダウンロードしたもの（{ $client }が削除）
 downloads-files-folder-and = { $folder }と{ $torrents }
 downloads-unsubscribe-heading = { $title }の購読を解除しますか?
 downloads-followed-times = { $count }件フォロー中
@@ -1400,6 +1402,7 @@ downloads-unsubscribe-base = フィードとダウンロードルールが{ $cli
 downloads-unsubscribe-complete-heading = 完了した{ $count }作品の購読をすべて解除しますか?
 downloads-unsubscribe-complete-base = フィードとダウンロードルールが{ $client }から削除されます。全エピソードはすでにライブラリにあります。
 downloads-files-folders-and-torrents = フォルダと、トレントがダウンロードしたもの
+downloads-files-their-folders = それぞれのフォルダ
 downloads-subscription-stays = { $base }購読は残ります。
 downloads-cancel-heading = { $title }をキャンセルしますか?
 downloads-cancel-group-base = { $count }件のダウンロードが停止し、{ $client }から削除されます。
@@ -1410,8 +1413,8 @@ downloads-keep-downloading = ダウンロードを続ける
 downloads-remove-heading = { $title }を削除しますか?
 downloads-remove-group-base = { $count }件のトレントが{ $client }から削除されます。下のボックスにチェックしない限り、ファイルは残ります。
 downloads-remove-detail-base = { $count }件のトレントが{ $client }から削除されます。下のボックスにチェックしない限り、ファイルは残ります。
-downloads-remove-broken-heading = ファイルがない{ $count }作品のトレントをすべて削除しますか?
-downloads-remove-broken-base = { $count }件のトレントが{ $client }から削除されます。フォルダが存在しないので、ファイルには触れません。購読は残ります。
+downloads-remove-missing-heading = ファイルがない{ $count }件のトレントを削除しますか?
+downloads-remove-missing-base = { $client }から削除されます。ファイルには触れず、他のトレントや購読は残ります。
 downloads-remove-torrent-heading = このトレントを削除しますか?
 downloads-files-it-downloaded = ダウンロードしたもの
 downloads-cancel-torrent-heading = このダウンロードをキャンセルしますか?
@@ -1571,6 +1574,9 @@ downloads-card-next-span =
     }
 downloads-rules-error = 購読を読み込めませんでした。少し待ってからもう一度お試しください。
 downloads-removing-to-go = 削除中、残り{ $count }件
+downloads-client-switched = トレントクライアントが切り替えられました。
+downloads-client-switched-no-subscription = 購読していません。トレントクライアントが切り替えられました。
+downloads-removals-stopped = ほかの{ $count }件は削除されていません。
 downloads-unsubscribe-all = { $count }件すべての購読を解除
 downloads-unsubscribe = 購読解除
 downloads-no-rules = 購読なし
@@ -2785,7 +2791,8 @@ remove-also-torrents-keep-files =
        *[other] トレント{ $count }件も削除してファイルは残す
     }
 remove-also-trash = { $where }もゴミ箱に移動
-remove-files-default-where = トレントがダウンロードしたもの
+remove-also-delete = { $where }も{ $client }が動いているパソコンから完全に削除
+remove-also-delete-and-trash = { $where }も{ $client }が動いているパソコンから完全に削除し、{ $folder }もゴミ箱に移動
 
 ## NotesSheet
 

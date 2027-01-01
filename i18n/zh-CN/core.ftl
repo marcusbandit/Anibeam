@@ -995,6 +995,9 @@ core-downloads-removed-from-list = 已从列表移除 { $count } 个下载。
 core-downloads-nothing-to-remove = 没有可移除的内容
 core-downloads-removed-show = 已从下载中移除《{ $title }》。
 core-downloads-removed-the-show = 已从下载中移除这部番剧。
+# $title is the show's title
+core-downloads-removed-show-files-stay = 已从下载中移除《{ $title }》。可能早于此次下载的文件会保留。
+core-downloads-removed-the-show-files-stay = 已从下载中移除这部番剧。可能早于此次下载的文件会保留。
 core-downloads-kept-subscription = 《{ $title }》已只保留一个订阅。
 core-downloads-deleted-still-listed = 已删除的文件仍在下载应用中列出。
 core-downloads-feed-url = 订阅源网址必须以 http:// 或 https:// 开头

@@ -1177,6 +1177,9 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = niets om weg te halen
 core-downloads-removed-show = { $title } uit je downloads weggehaald.
 core-downloads-removed-the-show = De serie uit je downloads weggehaald.
+# $title is the show's title
+core-downloads-removed-show-files-stay = { $title } uit je downloads weggehaald. Bestanden die ouder kunnen zijn dan de download blijven staan.
+core-downloads-removed-the-show-files-stay = De serie uit je downloads weggehaald. Bestanden die ouder kunnen zijn dan de download blijven staan.
 core-downloads-kept-subscription = { $title } behoudt één abonnement.
 core-downloads-deleted-still-listed = Gewiste bestanden staan nog in de downloadapp.
 core-downloads-feed-url = de feed-URL moet beginnen met http:// of https://

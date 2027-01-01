@@ -8,7 +8,7 @@ import subprocess
 import time
 
 from kit import Blocked, Failed, check, expect
-from kit.dlbench import drive, PAGE, Bench, keep, kept, tag_js
+from kit.dlbench import drive, FAILED, PAGE, Bench, keep, kept, tag_js
 from kit.qbt import free_port
 from kit.steps import until
 
@@ -42,7 +42,7 @@ def no_client(bed):
             + Bench.search("Mushishi")
             + [{"click": "downloads-download"},
                until(f"{PAGE}.acting === false", 30), {"wait": 1500},
-               keep("action_error", f"{PAGE}.actionError + ' ' + {PAGE}.actionErrorDetail"),
+               keep("action_error", FAILED),
                {"shot": "trouble-client-02-download"}],
             root=b.root, name="client", timeout=600,
         )

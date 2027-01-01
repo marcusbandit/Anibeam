@@ -1099,6 +1099,9 @@ core-downloads-nothing-to-remove = 削除するものはありません
 # $title is the show's title
 core-downloads-removed-show = { $title }をダウンロードから削除しました。
 core-downloads-removed-the-show = 作品をダウンロードから削除しました。
+# $title is the show's title
+core-downloads-removed-show-files-stay = { $title }をダウンロードから削除しました。ダウンロードより前からあった可能性のあるファイルは残ります。
+core-downloads-removed-the-show-files-stay = 作品をダウンロードから削除しました。ダウンロードより前からあった可能性のあるファイルは残ります。
 core-downloads-kept-subscription = { $title }の購読を1つだけ残しました。
 core-downloads-deleted-still-listed = 削除したファイルが、まだダウンロードアプリに表示されています。
 core-downloads-feed-url = フィードのURLはhttp://またはhttps://で始めてください

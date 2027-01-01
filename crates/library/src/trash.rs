@@ -41,6 +41,12 @@ fn clean(path: &str) -> PathBuf {
     PathBuf::from(anibeam_foundation::paths::trim_separators(path.trim()))
 }
 
+/// A path offered for the trash, as it is on the disk: a name may end in a space, and without
+/// it the path is another file's, or the folder's.
+fn exact(path: &str) -> PathBuf {
+    PathBuf::from(anibeam_foundation::paths::trim_separators(path))
+}
+
 fn has_parent_step(p: &Path) -> bool {
     p.components().any(|c| matches!(c, Component::ParentDir))
 }
@@ -57,7 +63,7 @@ pub fn targets(
     let series_paths: Vec<PathBuf> = candidates
         .iter()
         .filter_map(|c| match c {
-            Candidate::Series { path } => Some(clean(path)),
+            Candidate::Series { path } => Some(exact(path)),
             _ => None,
         })
         .collect();
@@ -65,7 +71,7 @@ pub fn targets(
     for c in candidates {
         let (raw, p) = match c {
             Candidate::Torrent { content, .. } | Candidate::Series { path: content } => {
-                (content.as_str(), clean(content))
+                (content.as_str(), exact(content))
             }
         };
         if raw.trim().is_empty() {
@@ -95,7 +101,7 @@ pub fn targets(
                 }
             }
             Candidate::Torrent { save_path, .. } => {
-                if clean(save_path) == p && !series_paths.contains(&p) {
+                if exact(save_path) == p && !series_paths.contains(&p) {
                     return Err(refuse(raw, "core-downloads-refuse-save-folder"));
                 }
             }
@@ -218,6 +224,27 @@ mod tests {
 
     fn s(d: &tempfile::TempDir, p: &str) -> String {
         d.path().join(p).to_string_lossy().into_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_ends_in_a_space_is_never_another_ones() {
+        let d = tree();
+        std::fs::write(d.path().join("dl/Frieren/ "), b"x").unwrap();
+        std::fs::write(d.path().join("dl/one.mkv "), b"x").unwrap();
+        let torrent = |content: String| Candidate::Torrent {
+            content,
+            save_path: s(&d, "dl"),
+        };
+        let offered = [
+            torrent(s(&d, "dl/Frieren/ ")),
+            torrent(s(&d, "dl/one.mkv ")),
+        ];
+        let got = targets(&offered, &[s(&d, "lib")], None).unwrap();
+        assert_eq!(
+            got,
+            [d.path().join("dl/Frieren/ "), d.path().join("dl/one.mkv ")]
+        );
     }
 
     #[test]

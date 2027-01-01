@@ -35,6 +35,9 @@ Item {
     // which episodes are had and which are gaps, and nothing there is replaced, so the plan
     // offers no Replace and sends no episodes to replace or torrents to cancel
     property string hostName: ""
+    // This device's torrent client while it runs on another computer, "" when it runs here:
+    // there a cancelled download's files are deleted for good
+    property string remoteClient: ""
     // What that host holds of this show: { read, series, episodes, downloading }
     property var held: null
     // The host was not read, so what it has is not known: nothing is picked and Get waits
@@ -146,7 +149,7 @@ Item {
         }
         for (var i = 0; i < torrents.length; i++) {
             var t = torrents[i]
-            if ((t.progress || 0) >= 1) continue
+            if (root.gotAll(t)) continue
             var files = t.files || []
             if (files.length) {
                 for (var j = 0; j < files.length; j++) {
@@ -158,9 +161,11 @@ Item {
         }
         return out
     }
+    // Whether a torrent had it all. One checked again reads as less
+    function gotAll(t) { var st = String(t.state || ""); return (t.progress || 0) >= 1 || st === "checkingUP" || (st.indexOf("checking") === 0 && (t.completion_on || 0) > 0) }
     // The torrents of this show that have not finished, in episode order
     function stoppedState(t) { var st = String(t.state || ""); return st.indexOf("paused") === 0 || st.indexOf("stopped") === 0 }
-    readonly property var activeTorrents: torrents.filter(function(t) { return (t.progress || 0) < 1 })
+    readonly property var activeTorrents: torrents.filter(function(t) { return !root.gotAll(t) })
         .sort(function(a, b) { return root.firstEpisode(a) - root.firstEpisode(b) || String(a.name || "").localeCompare(String(b.name || "")) })
     // The lowest episode a torrent carries, from the page, so Activity orders the same way
     property var firstEpisode: function(t) { return 1e9 }
@@ -872,7 +877,7 @@ Item {
         var eps = epsWords(hadPicked)
         if (!replaceOn) return words.t("get-show-replace-off", { episodes: eps })
         var out = words.t("get-show-replace-on", { episodes: eps })
-        if (hadOnTheWay.length) out = [out, words.t("get-show-replace-on-the-way", { count: hadOnTheWay.length, episodes: episodesPhrase(hadOnTheWay) })].join(" ")
+        if (hadOnTheWay.length) out = [out, words.t(remoteClient !== "" ? "get-show-replace-on-the-way-remote" : "get-show-replace-on-the-way", { count: hadOnTheWay.length, episodes: episodesPhrase(hadOnTheWay), client: remoteClient })].join(" ")
         return out
     }
 
@@ -1069,7 +1074,7 @@ Item {
                         msg: "get-show-cancel-all"
                         icon: "x"
                         onClicked: root.cancelAll(cancelAllButton, root.activeTorrents)
-                        Tooltip { msg: "get-show-cancel-all-tip" }
+                        Tooltip { text: words.t(root.remoteClient !== "" ? "activity-column-cancel-all-tip" : "get-show-cancel-all-tip") }
                     }
                 }
             }
@@ -1448,7 +1453,7 @@ Item {
                         Label {
                             objectName: "get-confirm-words"
                             width: parent.width
-                            text: words.t("get-show-confirm", { count: root.hadOnTheWay.length, episodes: root.episodesPhrase(root.hadOnTheWay) })
+                            text: words.t(root.remoteClient !== "" ? "get-show-confirm-remote" : "get-show-confirm", { count: root.hadOnTheWay.length, episodes: root.episodesPhrase(root.hadOnTheWay), client: root.remoteClient })
                             role: "ui"; wrapMode: Text.Wrap
                         }
                         Button { objectName: "get-confirm"; width: parent.width; msg: "get-show-confirm-go"; icon: "trash-2"; primary: true; onClicked: root.go() }
@@ -1682,7 +1687,7 @@ Item {
                             text: busy ? words.t("get-show-cancelling") : words.t("action-cancel")
                             icon: "x"
                             onClicked: root.cancelTorrent(cancelButton, card.t)
-                            Tooltip { msg: "get-show-cancel-tip" }
+                            Tooltip { text: words.t(root.remoteClient !== "" ? "activity-column-cancel-tip" : "get-show-cancel-tip") }
                         }
                     }
                     // The client's own option, per torrent

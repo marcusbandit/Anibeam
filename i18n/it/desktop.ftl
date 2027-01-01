@@ -1363,6 +1363,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } è in download ora: quel download verrà annullato e i suoi file parziali spostati nel cestino.
        *[other] { $episodes } sono in download ora: quei download verranno annullati e i loro file parziali spostati nel cestino.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } è in download ora: quel download verrà annullato e i suoi file parziali eliminati per sempre sul computer su cui gira { $client }.
+       *[other] { $episodes } sono in download ora: quei download verranno annullati e i loro file parziali eliminati per sempre sul computer su cui gira { $client }.
+    }
 get-show-kind-on-demand = Si avvia quando serve a una ricerca
 get-show-kind-rss-search = Ricerca RSS
 get-show-kind-rss-feed = Feed RSS
@@ -1468,6 +1473,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } è in download ora. Sostituirlo annullerà quel download e sposterà i suoi file parziali nel cestino.
        *[other] { $episodes } sono in download ora. Sostituirli annullerà quei download e sposterà i loro file parziali nel cestino.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } è in download ora. Sostituirlo annullerà quel download ed eliminerà i suoi file parziali per sempre sul computer su cui gira { $client }.
+       *[other] { $episodes } sono in download ora. Sostituirli annullerà quei download ed eliminerà i loro file parziali per sempre sul computer su cui gira { $client }.
     }
 get-show-confirm-go = Annulla e sostituisci
 get-show-state-error = Errore
@@ -1754,8 +1764,8 @@ downloads-time-left = { $time } rimasti
 downloads-repair-trying = Provo ricerche più corte
 downloads-sent-to-client = { $title } inviato a { $client }
 downloads-sent-to-client-adding = { $title } inviato a { $client }. Lo sta ancora aggiungendo.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = quello che hanno scaricato i torrent
-downloads-files-torrents-remote = quello che hanno scaricato i torrent, eliminato da { $client }
 downloads-files-folder-and = { $folder } e { $torrents }
 downloads-unsubscribe-heading = Annullare l'iscrizione a { $title }?
 downloads-followed-times = Seguita { $count } volte
@@ -1770,6 +1780,7 @@ downloads-unsubscribe-base = Il suo feed e la sua regola di download verranno ri
 downloads-unsubscribe-complete-heading = Annullare l'iscrizione a tutte le { $count } serie complete?
 downloads-unsubscribe-complete-base = I loro feed e le loro regole di download verranno rimossi da { $client }. Tutti i loro episodi sono già nella tua libreria.
 downloads-files-folders-and-torrents = le loro cartelle e quello che hanno scaricato i loro torrent
+downloads-files-their-folders = le loro cartelle
 downloads-subscription-stays = { $base } L'iscrizione resta.
 downloads-cancel-heading = Annullare { $title }?
 downloads-cancel-group-base =
@@ -1792,8 +1803,16 @@ downloads-remove-detail-base =
         [one] Il suo { $count } torrent verrà rimosso da { $client }; i file restano, a meno che tu non spunti la casella qui sotto.
        *[other] I suoi { $count } torrent verranno rimossi da { $client }; i file restano, a meno che tu non spunti la casella qui sotto.
     }
-downloads-remove-broken-heading = Rimuovere i torrent di tutte le { $count } serie con file mancanti?
-downloads-remove-broken-base = I loro { $count } torrent verranno rimossi da { $client }. Le loro cartelle mancano, quindi nessun file verrà toccato; le iscrizioni restano.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] Rimuovere { $count } torrent i cui file mancano?
+       *[other] Rimuovere { $count } torrent i cui file mancano?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [one] Verrà rimosso da { $client }. Nessun file viene toccato, e gli altri torrent e le iscrizioni restano.
+       *[other] Verranno rimossi da { $client }. Nessun file viene toccato, e gli altri torrent e le iscrizioni restano.
+    }
 downloads-remove-torrent-heading = Rimuovere questo torrent?
 downloads-files-it-downloaded = quello che ha scaricato
 downloads-cancel-torrent-heading = Annullare questo download?
@@ -2014,6 +2033,13 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam non è riuscito a leggere le tue iscrizioni. Riprova tra un attimo.
 downloads-removing-to-go = Rimozione, ne mancano { $count }
+downloads-client-switched = Il client torrent è stato cambiato.
+downloads-client-switched-no-subscription = Iscrizione non fatta: il client torrent è stato cambiato.
+downloads-removals-stopped =
+    { $count ->
+        [one] { $count } altro non è stato rimosso.
+       *[other] { $count } altri non sono stati rimossi.
+    }
 downloads-unsubscribe-all = Annulla tutte e { $count }
 downloads-unsubscribe = Annulla iscrizione
 downloads-no-rules = Nessuna iscrizione
@@ -3306,7 +3332,8 @@ remove-also-torrents-keep-files =
        *[other] Rimuovi anche i suoi { $count } torrent e mantieni i file
     }
 remove-also-trash = Sposta anche { $where } nel cestino
-remove-files-default-where = quello che hanno scaricato i torrent
+remove-also-delete = Elimina anche { $where } per sempre sul computer su cui gira { $client }
+remove-also-delete-and-trash = Elimina anche { $where } per sempre sul computer su cui gira { $client } e sposta { $folder } nel cestino
 
 ## NotesSheet
 

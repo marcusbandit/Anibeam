@@ -38,6 +38,7 @@ pub mod settings;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod watch;
+pub(crate) mod wrote;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2219,20 +2220,25 @@ pub fn remove_show(
             // A client on another machine wrote its files there: they are out
             // of the trash's reach, and its own delete takes them instead.
             let here = settings::files_here(&load_settings(&owner.services).await?);
-            let client_deletes_files = takes_files && takes_torrents && !here;
-            // What the torrents wrote, read before they go, and the series' folder
+            // Not of one it is only checking, though: those may have been there before it.
+            let deletes = takes_files && takes_torrents && !here;
+            let checked: Vec<String> = if deletes {
+                qbt_client(&owner)
+                    .await?
+                    .torrents_named(&hashes)
+                    .await?
+                    .iter()
+                    .filter(|t| wrote::first_check(&t.state, t.completion_on))
+                    .map(|t| t.hash.to_ascii_lowercase())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut left = checked.len() as u64;
+            let client_deletes_files = deletes && checked.len() < hashes.len();
+            // What goes to the trash: the series' folder, and what the torrents wrote outside
+            // it, read before they go
             let mut candidates = Vec::new();
-            if takes_files && here && !hashes.is_empty() {
-                let client = qbt_client(&owner).await?;
-                for t in client.torrents().await? {
-                    if hashes.contains(&t.hash.to_ascii_lowercase()) {
-                        candidates.push(trash::Candidate::Torrent {
-                            content: t.content_path,
-                            save_path: t.save_path,
-                        });
-                    }
-                }
-            }
             let mut sources = Vec::new();
             if takes_files {
                 let (series_path, all_sources) = owner.services.store.read(|c| {
@@ -2252,6 +2258,23 @@ pub fn remove_show(
                     }
                     Ok((path, all))
                 })?;
+                if here && !hashes.is_empty() {
+                    let client = qbt_client(&owner).await?;
+                    for t in client.torrents().await? {
+                        let goes = hashes.contains(&t.hash.to_ascii_lowercase());
+                        let with_series = series_path
+                            .as_ref()
+                            .is_some_and(|p| std::path::Path::new(&t.content_path).starts_with(p));
+                        if goes && !with_series {
+                            // A torrent whose drive is out can have nothing to show for it
+                            reachable(&owner.services, Some(&t.save_path))?;
+                            let wrote = wrote::candidates(&client, &t).await?;
+                            let checking = wrote::first_check(&t.state, t.completion_on);
+                            left += u64::from(checking && wrote.is_empty());
+                            candidates.extend(wrote);
+                        }
+                    }
+                }
                 if let Some(path) = series_path {
                     candidates.push(trash::Candidate::Series { path });
                 }
@@ -2282,11 +2305,20 @@ pub fn remove_show(
             if takes_torrents {
                 // Never the client's own delete-with-files on this machine:
                 // what goes, goes to the trash
-                qbt_client(&owner)
-                    .await?
-                    .delete(&hashes, client_deletes_files)
-                    .await?;
+                let client = qbt_client(&owner).await?;
+                let rest: Vec<String> = hashes
+                    .iter()
+                    .filter(|h| !checked.contains(&h.to_ascii_lowercase()))
+                    .cloned()
+                    .collect();
+                if !rest.is_empty() {
+                    client.delete(&rest, client_deletes_files).await?;
+                }
+                if !checked.is_empty() {
+                    client.delete(&checked, false).await?;
+                }
             }
+            let targets = wrote::as_they_lie(targets).await?;
             if !targets.is_empty() {
                 let paths = targets.clone();
                 tokio::task::spawn_blocking(move || trash::move_to_trash(&paths))
@@ -2324,13 +2356,30 @@ pub fn remove_show(
             };
             Ok(Finished {
                 plain: Some(match &named {
+                    Some(name) if left > 0 => {
+                        anibeam_contract::words!(
+                            "core-downloads-removed-show-files-stay",
+                            title = name
+                        )
+                    }
                     Some(name) => {
                         anibeam_contract::words!("core-downloads-removed-show", title = name)
+                    }
+                    None if left > 0 => {
+                        anibeam_contract::words!("core-downloads-removed-the-show-files-stay")
                     }
                     None => anibeam_contract::words!("core-downloads-removed-the-show"),
                 }),
                 level: Level::Info,
-                message: format!("Removed {title}: {what}"),
+                message: if left > 0 {
+                    format!(
+                        "Removed {title}: {what}. The files of {} stay: the client was still \
+                         checking them, and they can be older than the download",
+                        plural(left, "torrent", "torrents")
+                    )
+                } else {
+                    format!("Removed {title}: {what}")
+                },
                 body: EventBody::ShowRemoved {
                     title,
                     rule,
@@ -3664,11 +3713,20 @@ pub fn set_settings(
             None => {}
         }
     }
+    // The first saved client and no client at all share one key, so a password just saved for
+    // `Auto`, or still used for the same server, does not go with that client
+    let kept = settings::active_password_key(&settings);
+    let address = settings.torrent_url.clone();
     let gone: Vec<String> = before
         .saved_clients
         .iter()
         .filter(|old| !settings.saved_clients.iter().any(|c| c.id == old.id))
-        .map(|old| settings::password_key(&old.id))
+        .map(|old| (settings::password_key(&old.id), &old.url))
+        .filter(|(key, url)| {
+            let used = torrent_password.is_some() || settings::same_address(url, &address);
+            !(used && Some(key) == kept.as_ref())
+        })
+        .map(|(key, _)| key)
         .collect();
     restart(downloads, settings)?;
     // A client taken off the list takes its password with it, once the

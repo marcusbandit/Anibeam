@@ -303,7 +303,7 @@ A subscription whose show has finished airing (or was cancelled) with every epis
 _Avoid_: finished, done, stale
 
 **Unsubscribe**:
-Taking a subscription away: its feed and its download rule always leave the torrent client; ticked, its torrents go too, and ticked again its files go to the trash (which takes the torrents along). Three answers, never more: the rule; the rule and the torrents; the rule, the torrents and the files. Files are never deleted for good, only moved to the trash on their own drive.
+Taking a subscription away: its feed and its download rule always leave the torrent client; ticked, its torrents go too, and ticked again its files go to the trash (which takes the torrents along). Three answers, never more: the rule; the rule and the torrents; the rule, the torrents and the files. Files on this device are never deleted for good, only moved to the trash on their own drive; a torrent client on another computer deletes its own for good.
 _Avoid_: remove RSS, delete subscription
 
 **Downloaded show**:

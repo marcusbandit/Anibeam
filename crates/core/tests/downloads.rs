@@ -142,6 +142,27 @@ fn use_client(core: &Core, id: Option<&str>) -> Result<Reply, CoreError> {
     })
 }
 
+/// The client the core found and no client at all keep their password under one key (#2252).
+#[test]
+fn a_password_typed_for_auto_outlives_the_client_that_goes() {
+    let (_dir, core, _c) = common::open_core();
+    save(&core, settings(), Some("found-pw"));
+    let mut auto = settings();
+    auto.torrent_mode = TorrentMode::Auto;
+    save(&core, auto.clone(), Some("typed-pw"));
+    let st = downloads_status(&core).settings;
+    assert!(st.saved_clients.is_empty() && st.has_torrent_password);
+
+    // With none typed it stays for the same server, and goes with the client for another.
+    save(&core, settings(), Some("found-pw"));
+    save(&core, auto.clone(), None);
+    assert!(downloads_status(&core).settings.has_torrent_password);
+    save(&core, settings(), Some("found-pw"));
+    auto.torrent_url = "http://192.0.2.10:8080".to_string();
+    save(&core, auto, None);
+    assert!(!downloads_status(&core).settings.has_torrent_password);
+}
+
 #[test]
 fn saved_clients_switch_and_keep_their_own_passwords() {
     let (_dir, core, _c) = common::open_core();
@@ -540,7 +561,8 @@ fn remove_show_unsubscribes_and_takes_the_torrents_keeping_the_files() {
 }
 
 /// A client on another machine: its files are its own, so the core trashes
-/// nothing here and has the client delete them with the torrents.
+/// nothing here and has the client delete them with the torrents. It deletes by name, so one it
+/// is still checking for the first time goes without them: they may be from before it.
 #[test]
 fn remove_show_leaves_a_remote_clients_files_to_the_client() {
     let http = FakeHttp::new();
@@ -553,6 +575,16 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
         },
         Some("pw"),
     );
+    http.push_for(
+        "torrents/info?hashes=aa|bb|cc",
+        200,
+        json!([{"hash": "aa", "state": "downloading", "progress": 0.5, "completion_on": -1},
+               {"hash": "bb", "state": "checkingDL", "progress": 0.5, "completion_on": -1},
+               {"hash": "cc", "state": "checkingDL", "progress": 0.5,
+                "completion_on": 1_700_000_000}])
+        .to_string(),
+    );
+    http.push_for("torrents/delete", 200, "");
     http.push_for("torrents/delete", 200, "");
 
     let job = started(
@@ -560,24 +592,34 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
         Call::RemoveShow {
             title: "Frieren".to_string(),
             rule: None,
-            hashes: vec!["aa".to_string()],
+            hashes: ["aa", "bb", "cc"].map(String::from).to_vec(),
             torrents: true,
             files: true,
             series: None,
         },
     );
     let event = common::wait_job(&c, job);
-    let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+    let EventBody::ShowRemoved {
+        hashes, trashed, ..
+    } = &event.body
+    else {
         panic!("{:?}", event.body)
     };
     assert!(trashed.is_empty());
-    let requests = http.requests();
-    assert!(!requests.iter().any(|r| r.url.contains("torrents/info")));
-    let delete = requests
+    assert_eq!(hashes.len(), 3, "all three are gone from the client");
+    let deletes: Vec<_> = http
+        .requests()
         .iter()
-        .find(|r| r.url.contains("torrents/delete"))
-        .expect("the torrents went");
-    assert_eq!(form_of(delete), "hashes=aa&deleteFiles=true");
+        .filter(|r| r.url.contains("torrents/delete"))
+        .map(form_of)
+        .collect();
+    assert_eq!(
+        deletes,
+        [
+            "hashes=aa|cc&deleteFiles=true",
+            "hashes=bb&deleteFiles=false"
+        ]
+    );
 }
 
 /// A file target that holds a library folder refuses the whole removal:
@@ -607,6 +649,12 @@ fn remove_show_refuses_a_library_root_and_removes_nothing() {
         json!([{"hash": "cc", "name": "x", "state": "uploading", "progress": 1.0,
                 "save_path": dir.path().to_string_lossy(), "content_path": lib.to_string_lossy()}])
         .to_string(),
+    );
+    http.push_for(
+        "torrents/files",
+        200,
+        json!([{"name": "lib/Example Show - 01.mkv", "size": 1, "progress": 1.0, "priority": 1}])
+            .to_string(),
     );
     let job = started(
         &core,
@@ -653,6 +701,235 @@ fn remove_show_refuses_a_library_root_and_removes_nothing() {
         }),
         Err(CoreError::Invalid { .. })
     ));
+}
+
+/// Cancelling a download of a show takes what that download wrote (#2252): the older episode
+/// in the same folder stays, whether the torrent saved straight into the folder or is itself
+/// a folder of that name. So does a file the torrent skipped.
+#[test]
+fn cancelling_a_download_keeps_the_rest_of_the_shows_folder() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let lib = std::fs::canonicalize(dir.path()).unwrap().join("lib");
+    let show = lib.join("Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let ep = |n: u32| show.join(format!("Example Show - {n:02}.mkv"));
+    let file = |folder: &str, n: u32, progress: f64, priority: u32| {
+        json!({"name": format!("{folder}Example Show - {n:02}.mkv"), "size": 1,
+               "progress": progress, "priority": priority})
+    };
+
+    for (save_path, folder) in [(&show, ""), (&lib, "Example Show/")] {
+        for n in [1, 2, 12] {
+            std::fs::write(ep(n), b"x").unwrap();
+        }
+        let unfinished = show.join("Example Show - 13.mkv.!qB");
+        std::fs::write(&unfinished, b"x").unwrap();
+        // Another download is fetching the episode this one skips
+        let others = show.join("Example Show - 03.mkv.!qB");
+        std::fs::write(&others, b"x").unwrap();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": "aa", "name": "Example Show", "state": "downloading",
+                    "progress": 0.5, "save_path": save_path.to_string_lossy(),
+                    "content_path": show.to_string_lossy()}])
+            .to_string(),
+        );
+        http.push_for(
+            "torrents/files?hash=aa",
+            200,
+            json!([
+                file(folder, 2, 0.0, 0),
+                file(folder, 3, 0.003, 0),
+                file(folder, 12, 0.5, 1),
+                file(folder, 13, 0.1, 1),
+                // One a person has deleted since keeps none of the others
+                file(folder, 14, 1.0, 1)
+            ])
+            .to_string(),
+        );
+        http.push_for("torrents/delete", 200, "");
+        let job = started(
+            &core,
+            Call::RemoveShow {
+                title: "Example Show".to_string(),
+                rule: None,
+                hashes: vec!["aa".to_string()],
+                torrents: true,
+                files: true,
+                series: None,
+            },
+        );
+        let event = common::wait_job(&c, job);
+        let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+            panic!("{:?}", event.body)
+        };
+        assert_eq!(trashed.len(), 2, "{trashed:?}");
+        assert!(!ep(12).exists() && !unfinished.exists());
+        assert!(ep(1).exists(), "the older episode stays");
+        assert!(ep(2).exists(), "the skipped file was never the torrent's");
+        assert!(others.exists(), "nor was what another download has of one");
+    }
+}
+
+/// A download of one file the client has not finished is on the disk under another name than
+/// the client says (#2252): cancelling it takes that file, and never one that is not its own.
+#[test]
+fn cancelling_an_unfinished_file_takes_what_there_is_of_it() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let show = std::fs::canonicalize(dir.path())
+        .unwrap()
+        .join("lib/Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let older = show.join("Example Show - 01.mkv");
+    let unfinished = show.join("Example Show - 02.mkv.!qB");
+    for f in [&older, &unfinished] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    // The second lost its finished file, and another download is fetching one of that name
+    for (state, progress, completed, goes) in [
+        ("downloading", 0.5, -1, 1),
+        ("missingFiles", 0.0, 1_700_000_000, 0),
+    ] {
+        std::fs::write(&unfinished, b"x").unwrap();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": "aa", "name": "Example Show - 02", "state": state,
+                    "progress": progress, "completion_on": completed,
+                    "save_path": show.to_string_lossy(),
+                    "content_path": show.join("Example Show - 02.mkv").to_string_lossy()}])
+            .to_string(),
+        );
+        http.push_for("torrents/delete", 200, "");
+        let job = started(
+            &core,
+            Call::RemoveShow {
+                title: "Example Show".to_string(),
+                rule: None,
+                hashes: vec!["aa".to_string()],
+                torrents: true,
+                files: true,
+                series: None,
+            },
+        );
+        let event = common::wait_job(&c, job);
+        let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+            panic!("{:?}", event.body)
+        };
+        assert_eq!(trashed.len(), goes, "{trashed:?}");
+        assert_eq!(unfinished.exists(), goes == 0);
+        assert!(older.exists());
+    }
+}
+
+/// A download just added is checked against what its name already has on the disk, and tells how
+/// far the check is as its progress (#2252): cancelled then, it has fetched nothing to take.
+#[test]
+fn cancelling_a_download_still_being_checked_keeps_the_file_that_was_there() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let show = std::fs::canonicalize(dir.path())
+        .unwrap()
+        .join("lib/Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let there = show.join("Example Show - 05.mkv");
+    // Checked again after it had it all, the file is the download's own
+    for (completed, goes) in [(-1, 0), (1_700_000_000, 1)] {
+        std::fs::write(&there, b"x").unwrap();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": "aa", "name": "Example Show - 05", "state": "checkingDL",
+                    "progress": 0.4, "completion_on": completed,
+                    "save_path": show.to_string_lossy(),
+                    "content_path": there.to_string_lossy()}])
+            .to_string(),
+        );
+        http.push_for("torrents/delete", 200, "");
+        let job = started(
+            &core,
+            Call::RemoveShow {
+                title: "Example Show".to_string(),
+                rule: None,
+                hashes: vec!["aa".to_string()],
+                torrents: true,
+                files: true,
+                series: None,
+            },
+        );
+        let event = common::wait_job(&c, job);
+        let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+            panic!("{:?}", event.body)
+        };
+        assert_eq!(trashed.len(), goes, "{trashed:?}");
+        assert_eq!(there.exists(), goes == 0);
+    }
+}
+
+/// The same for a batch: what the check has matched so far was there before it.
+#[test]
+fn cancelling_a_batch_still_being_checked_keeps_the_episodes_that_were_there() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let lib = std::fs::canonicalize(dir.path()).unwrap().join("lib");
+    let show = lib.join("Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let names: Vec<String> = (1..=3)
+        .map(|n| format!("Example Show - {n:02}.mkv"))
+        .collect();
+    for name in &names {
+        std::fs::write(show.join(name), b"x").unwrap();
+    }
+    http.push_for(
+        "torrents/info",
+        200,
+        json!([{"hash": "aa", "name": "Example Show", "state": "checkingDL", "progress": 0.5,
+                "completion_on": -1, "save_path": lib.to_string_lossy(),
+                "content_path": show.to_string_lossy()}])
+        .to_string(),
+    );
+    let listed: Vec<_> = names
+        .iter()
+        .zip([1.0, 0.5, 0.0])
+        .map(|(name, progress)| {
+            json!({"name": format!("Example Show/{name}"), "size": 1, "progress": progress,
+                   "priority": 1})
+        })
+        .collect();
+    http.push_for(
+        "torrents/files?hash=aa",
+        200,
+        serde_json::Value::from(listed).to_string(),
+    );
+    http.push_for("torrents/delete", 200, "");
+    let job = started(
+        &core,
+        Call::RemoveShow {
+            title: "Example Show".to_string(),
+            rule: None,
+            hashes: vec!["aa".to_string()],
+            torrents: true,
+            files: true,
+            series: None,
+        },
+    );
+    let event = common::wait_job(&c, job);
+    let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+        panic!("{:?}", event.body)
+    };
+    assert!(trashed.is_empty(), "{trashed:?}");
+    assert!(names.iter().all(|name| show.join(name).exists()));
 }
 
 /// The words the endpoint can answer go back into the feed's search: the

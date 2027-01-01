@@ -3,16 +3,19 @@
 // go with it. Unsubscribing always takes the feed and its rule; "Also remove the torrents"
 // takes the client's torrents (the files stay); "Also delete the files" moves the files to
 // the trash and takes the torrents with it, so ticking it ticks and locks the first. Without
-// a subscription the base is the torrents and only the files can be added. Nothing is ever
-// deleted for good here: files go to the trash, on their own drive.
+// a subscription the base is the torrents and only the files can be added. Files on this
+// computer go to the trash, on their own drive; a torrent client on another computer deletes
+// its own for good, and `filesText` then says so.
 //
 // Opened through frame.askRemoval(anchor, spec, done). `spec`: { heading, base, rule (bool),
-// torrentCount, canFiles, filesWhere, choices, picked }; `done` gets { torrents,
-// files, picked }. `choices` ({ text } each) is a list to pick one from, such as
-// the subscription of a show that stays while the others go (#1496); `picked` is the one
-// picked first, and Up and Down move it. A click outside, Escape or Cancel closes it
-// without a word; Return confirms.
+// names, torrentCount, canFiles, filesText, filesOn, choices, picked }; `done` gets { torrents,
+// files, picked }. `names` lists what goes when it is several. `choices` ({ text } each) is a
+// list to pick one from, such as the subscription of a show that stays while the others go
+// (#1496); `picked` is the one picked first, and Up and Down move it. With no choices the
+// arrows, Page Up, Page Down, Home and End scroll the names. A click outside,
+// Escape or Cancel closes it without a word; Return confirms.
 import QtQuick
+import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
 
 Item {
@@ -51,6 +54,8 @@ Item {
             var p = anchor.mapToItem(root, 0, 0)
             root.anchorRect = { x: p.x, y: p.y, width: anchor.width, height: anchor.height }
         } else root.anchorRect = null
+        namesWheel.stop()
+        namesPane.contentY = 0
         root.visible = true
         panel.place()
         frame.escapeStack.push("sheet", root)
@@ -84,8 +89,27 @@ Item {
         Keys.onReturnPressed: root.confirm()
         Keys.onEnterPressed: root.confirm()
         Keys.onEscapePressed: root.close()
-        Keys.onUpPressed: if (root.choices.length) root.picked = Math.max(0, root.picked - 1)
-        Keys.onDownPressed: if (root.choices.length) root.picked = Math.min(root.choices.length - 1, root.picked + 1)
+        Keys.onPressed: function(e) {
+            // A Mac's arrows, and the keypad's, come with the keypad flag
+            if ((e.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier) return
+            var k = e.key
+            if (root.choices.length) {
+                if (k !== Qt.Key_Up && k !== Qt.Key_Down) return
+                root.picked = Math.max(0, Math.min(root.choices.length - 1, root.picked + (k === Qt.Key_Up ? -1 : 1)))
+            } else {
+                var paged = namesPane.height - theme.space(10)
+                var to = k === Qt.Key_Down ? namesWheel.target + namesWheel.notch
+                       : k === Qt.Key_Up ? namesWheel.target - namesWheel.notch
+                       : k === Qt.Key_PageDown ? namesWheel.target + paged
+                       : k === Qt.Key_PageUp ? namesWheel.target - paged
+                       : k === Qt.Key_Home ? 0
+                       : k === Qt.Key_End ? namesPane.contentHeight
+                       : undefined
+                if (to === undefined || !namesPane.visible) return
+                namesWheel.scrollTo(to)
+            }
+            e.accepted = true
+        }
         // Below the anchor, or above it when the window ends first; never over it unless
         // neither fits, and always wholly inside the window. Placed again when the height
         // settles: the Column reports its height only once it has laid out, so the first
@@ -101,7 +125,9 @@ Item {
             var top = below + height <= h - edge ? below : above >= edge ? above : h - height - edge
             y = Math.max(edge, top)
         }
-        MouseArea { anchors.fill: parent }   // a press inside stays inside
+        // A press inside stays inside, and so does a scroll: a touchpad's starts with a step of
+        // nothing, which the names leave alone
+        MouseArea { anchors.fill: parent; onWheel: function(w) { w.accepted = true } }
 
         Column {
             id: body
@@ -111,6 +137,20 @@ Item {
             spacing: theme.space(3)
             Label { width: parent.width; text: root.spec.heading || ""; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap }
             Label { width: parent.width; visible: text !== ""; text: root.spec.base || ""; role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
+            // Each one that goes, scrolled when they are many
+            Flickable {
+                id: namesPane
+                objectName: "remove-sheet-names-pane"
+                visible: goes.text !== ""
+                width: parent.width
+                height: Math.min(goes.implicitHeight, theme.space(60))
+                contentHeight: goes.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                QC.ScrollBar.vertical: ThinScrollBar {}
+                WheelStep { id: namesWheel; flick: namesPane }
+                Label { id: goes; objectName: "remove-sheet-names"; width: parent.width - theme.space(3); text: (root.spec.names || []).join("\n"); role: "ui"; color: theme.text; wrapMode: Text.Wrap }
+            }
             Repeater {
                 model: root.choices
                 Pick {
@@ -133,7 +173,7 @@ Item {
                 objectName: "remove-sheet-files"
                 visible: root.canFiles
                 checked: root.files
-                text: words.t("remove-also-trash", { where: root.spec.filesWhere || words.t("remove-files-default-where") })
+                text: root.spec.filesText || ""
                 onToggled: root.files = !root.files
             }
             Item {

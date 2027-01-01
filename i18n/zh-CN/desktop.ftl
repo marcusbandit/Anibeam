@@ -1027,6 +1027,7 @@ get-show-pick-episode = 选择一集
 get-show-replace-off = 已关闭。{ $episodes }的选中文件会被跳过，因为媒体库中已有。开启后可以替换。
 get-show-replace-on = 新文件下载完成后，{ $episodes }的现有文件会移到回收站。
 get-show-replace-on-the-way = { $episodes }正在下载：该下载会被取消，未完成的文件会移到回收站。
+get-show-replace-on-the-way-remote = { $episodes }正在下载：该下载会被取消，未完成的文件会在运行 { $client } 的电脑上被永久删除。
 get-show-kind-on-demand = 搜索需要时启动
 get-show-kind-rss-search = RSS 搜索
 get-show-kind-rss-feed = RSS 订阅源
@@ -1101,6 +1102,7 @@ get-show-follow-pick-group = 请先选择字幕组：一个订阅只追踪一个
 get-show-follow-batch-only = { $group } 在这里只有合集，没有单集订阅源可订阅。
 get-show-follow-on = 开启：在 { $source } 上订阅 { $feed }。新剧集出现后会自动下载。
 get-show-confirm = { $episodes }正在下载。替换会取消该下载，并把未完成的文件移到回收站。
+get-show-confirm-remote = { $episodes }正在下载。替换会取消该下载，并在运行 { $client } 的电脑上永久删除未完成的文件。
 get-show-confirm-go = 取消并替换
 get-show-state-error = 错误
 get-show-state-files-missing = 文件缺失
@@ -1338,8 +1340,8 @@ downloads-time-left = 剩余 { $time }
 downloads-repair-trying = 正在尝试更短的搜索
 downloads-sent-to-client = 已把《{ $title }》发送到 { $client }
 downloads-sent-to-client-adding = 已把《{ $title }》发送到 { $client }，对方仍在添加中。
+downloads-send-said = { $title }：{ $text }
 downloads-files-torrents = 种子下载的内容
-downloads-files-torrents-remote = 种子下载的内容，由 { $client } 删除
 downloads-files-folder-and = { $folder } 和{ $torrents }
 downloads-unsubscribe-heading = 取消订阅《{ $title }》？
 downloads-followed-times = 已追更 { $count } 次
@@ -1353,6 +1355,7 @@ downloads-unsubscribe-base = 它的订阅源和下载规则会从 { $client } �
 downloads-unsubscribe-complete-heading = 取消全部 { $count } 部已完成番剧的订阅？
 downloads-unsubscribe-complete-base = 它们的订阅源和下载规则会从 { $client } 移除。它们的所有剧集都已在媒体库中。
 downloads-files-folders-and-torrents = 它们的文件夹和种子下载的内容
+downloads-files-their-folders = 它们的文件夹
 downloads-subscription-stays = { $base } 订阅会保留。
 downloads-cancel-heading = 取消《{ $title }》？
 downloads-cancel-group-base = 它的 { $count } 个下载会停止，并从 { $client } 移除。
@@ -1363,8 +1366,12 @@ downloads-keep-downloading = 继续下载
 downloads-remove-heading = 移除《{ $title }》？
 downloads-remove-group-base = 它的 { $count } 个种子会从 { $client } 移除；除非勾选下方选项，文件会保留。
 downloads-remove-detail-base = 它的 { $count } 个种子会从 { $client } 移除；除非勾选下方选项，文件会保留。
-downloads-remove-broken-heading = 移除全部 { $count } 部文件缺失番剧的种子？
-downloads-remove-broken-base = 它们的 { $count } 个种子会从 { $client } 移除。它们的文件夹已不存在，所以不会动任何文件；订阅会保留。
+downloads-remove-missing-heading = 移除 { $count } 个文件缺失的种子？
+downloads-remove-missing-base =
+    { $count ->
+        [1] 它会从 { $client } 移除。不会动任何文件，其他种子和订阅会保留。
+       *[other] 它们会从 { $client } 移除。不会动任何文件，其他种子和订阅会保留。
+    }
 downloads-remove-torrent-heading = 移除这个种子？
 downloads-files-it-downloaded = 它下载的内容
 downloads-cancel-torrent-heading = 取消此下载？
@@ -1523,6 +1530,9 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam 无法读取你的订阅，请稍后再试。
 downloads-removing-to-go = 正在移除，还剩 { $count } 个
+downloads-client-switched = 种子客户端已切换。
+downloads-client-switched-no-subscription = 未订阅：种子客户端已切换。
+downloads-removals-stopped = 另有 { $count } 个未移除。
 downloads-unsubscribe-all = 全部取消订阅 { $count } 个
 downloads-unsubscribe = 取消订阅
 downloads-no-rules = 没有订阅
@@ -2702,7 +2712,8 @@ remove-torrents = 移除种子
 remove-also-torrents = 同时移除它的 { $count } 个种子
 remove-also-torrents-keep-files = 同时移除它的 { $count } 个种子并保留文件
 remove-also-trash = 同时将{ $where }移到回收站
-remove-files-default-where = 种子下载的内容
+remove-also-delete = 同时在运行 { $client } 的电脑上永久删除{ $where }
+remove-also-delete-and-trash = 同时在运行 { $client } 的电脑上永久删除{ $where }，并将{ $folder }移到回收站
 
 ## NotesSheet
 

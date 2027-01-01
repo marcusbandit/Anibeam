@@ -25,6 +25,9 @@ use crate::seeding::{Share, is_stopped};
 /// How `CoreError::Service` names this service.
 pub const SERVICE: &str = "qBittorrent";
 
+/// How many info-hashes go in one address: 41 characters each, under 4 KB together.
+const NAMED_AT_ONCE: usize = 90;
+
 pub struct QbtClient {
     /// `http://host:port`, no trailing slash.
     base: String,
@@ -83,18 +86,18 @@ impl QbtClient {
             .unwrap_or_default())
     }
 
-    /// The torrents with these info-hashes, and no others.
+    /// The torrents with these info-hashes, and no others. Asked for in parts, since a proxy
+    /// before the client refuses an address that is too long.
     pub async fn torrents_named(&self, hashes: &[String]) -> Result<Vec<Torrent>, CoreError> {
-        if hashes.is_empty() {
-            return Ok(Vec::new());
+        let mut named = Vec::new();
+        for part in hashes.chunks(NAMED_AT_ONCE) {
+            let r = self
+                .call(&format!("torrents/info?hashes={}", part.join("|")), None)
+                .await?;
+            let v: Value = r.json()?;
+            named.extend(v.as_array().into_iter().flatten().map(torrent));
         }
-        let r = self
-            .call(&format!("torrents/info?hashes={}", hashes.join("|")), None)
-            .await?;
-        let v: Value = r.json()?;
-        Ok(v.as_array()
-            .map(|a| a.iter().map(torrent).collect())
-            .unwrap_or_default())
+        Ok(named)
     }
 
     /// The torrent's magnet link with every tracker it has (`magnet_uri`),
@@ -856,7 +859,7 @@ fn torrent(v: &Value) -> Torrent {
         save_path: text(&v["save_path"]),
         content_path: text(&v["content_path"]),
         added_on: int(&v["added_on"]),
-        completion_on: int(&v["completion_on"]),
+        completion_on: finished_on(int(&v["completion_on"]), int(&v["added_on"])),
         tags: text(&v["tags"]),
         category: text(&v["category"]),
         series_id: None,
@@ -870,6 +873,17 @@ fn torrent(v: &Value) -> Torrent {
         resolution: String::new(),
         provider: String::new(),
         roll: None,
+    }
+}
+
+/// When a torrent finished, -1 for one that never has. Before 5.0 the client gives the clock's
+/// distance from UTC for that, and before 4.2 the largest 32-bit number, so a time ahead of the
+/// add is none.
+fn finished_on(at: i64, added: i64) -> i64 {
+    if at <= 0 || at < added || at == i64::from(u32::MAX) {
+        -1
+    } else {
+        at
     }
 }
 
@@ -912,6 +926,33 @@ mod tests {
 
     fn client(http: &Arc<FakeHttp>) -> QbtClient {
         QbtClient::new("http://localhost:9090/", "me", "pw", http.clone())
+    }
+
+    #[tokio::test]
+    async fn many_torrents_are_asked_for_in_parts() {
+        let http = Arc::new(FakeHttp::new());
+        let hashes: Vec<String> = (0..NAMED_AT_ONCE + 1)
+            .map(|i| format!("{i:040x}"))
+            .collect();
+        let last = &hashes[NAMED_AT_ONCE];
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{ "hash": hashes[0] }]).to_string(),
+        );
+        http.push_for("torrents/info", 200, json!([{ "hash": last }]).to_string());
+        let named = client(&http).torrents_named(&hashes).await.unwrap();
+        assert_eq!(
+            named.iter().map(|t| &t.hash).collect::<Vec<_>>(),
+            [&hashes[0], last]
+        );
+        let sent = http.requests();
+        assert_eq!(sent.len(), 2);
+        assert!(sent.iter().all(|r| r.url.len() < 4096));
+        assert!(sent[1].url.ends_with(&format!("hashes={last}")));
+
+        assert!(client(&http).torrents_named(&[]).await.unwrap().is_empty());
+        assert_eq!(http.requests().len(), 2);
     }
 
     #[tokio::test]
@@ -1012,6 +1053,19 @@ mod tests {
         let sent = http.requests();
         assert!(sent[1].url.ends_with("torrents/pause"));
         assert!(matches!(&sent[1].body, Some(Body::Form(f)) if f[0].1 == "h1|h2"));
+    }
+
+    #[test]
+    fn a_torrent_that_never_finished_has_no_finish_time_on_any_version() {
+        let at = |done: i64| {
+            torrent(&serde_json::json!({"added_on": 1_700_000_000, "completion_on": done}))
+                .completion_on
+        };
+        // 5.0, east and west of UTC before it, and 4.1
+        for never in [-1, -7200, 0, 21600, 4_294_967_295] {
+            assert_eq!(at(never), -1, "{never}");
+        }
+        assert_eq!(at(1_700_000_600), 1_700_000_600);
     }
 
     /// The HTTP client reads a backslash in an http(s) URL as a slash, so the tracker is

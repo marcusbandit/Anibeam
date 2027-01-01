@@ -135,7 +135,8 @@ FocusScope {
     // and its clocks stand still, and `returned(changed)` tells it that it is back, a moment
     // after it is on screen, with whether anything in the core has moved since it was left.
     // A page with no `returned` is kept only while nothing has moved, and one whose `keep` is
-    // false when it is left (a sheet open, a job of its own running) goes at once.
+    // false when it is left (a sheet open, a job of its own running) goes at once. One that is
+    // `underway` stays until it is done, whatever is opened.
     //
     // Which kept page answers a navigation goes by what was asked for. Back, Forward and the
     // rail want the page as it was left. Anything opened with props of its own (a search, a
@@ -170,7 +171,7 @@ FocusScope {
         if (nav.asLeft || !Object.keys(to.props).length || byId.indexOf(to.page) >= 0)
             kept = page.slots.find(function(s) { return s !== old && s.key === key && s.item && (s.item.returned || s.generation === Door.generation()) }) || null
         // The same page asked for again, or a rail page with other props: built anew
-        page.slots.filter(function(s) { return s !== kept && (s.key === key || (s.page === to.page && byId.indexOf(to.page) < 0)) }).forEach(page.drop)
+        page.slots.filter(function(s) { return s !== kept && (s.key === key || (s.page === to.page && byId.indexOf(to.page) < 0)) && !(s.item && s.item.underway === true) }).forEach(page.drop)
         if (old && page.slots.indexOf(old) >= 0) page.leave(old, kept)
         if (kept) page.enter(kept)
         else page.build(to, key)
@@ -587,8 +588,9 @@ FocusScope {
     }
     // A call error as a toast: what happened and what to do, the button that does it
     // (`retry` runs the same thing again, a settings fix opens that tab), and the core's
-    // own message one click away under Details.
-    function fail(e, retry) {
+    // own message one click away under Details. `title` names what it was about, for a failure
+    // told away from the page it belongs to.
+    function fail(e, retry, title) {
         if (!e) return
         var fix = String(e.fix || ""), label = "", act = null
         if (fix === "retry" && retry) { label = words.t("action-try-again"); act = retry }
@@ -597,7 +599,7 @@ FocusScope {
             label = words.t("action-open-settings"); act = function() { frame.go("settings", { tab: tab }) }
         }
         var said = e.plain ? e.plain + (e.next ? " " + e.next : "") : errorText(e), raw = String(e.message || "")
-        frame.toast(said, 8, label, act, raw !== "" && raw !== said ? raw : "")
+        frame.toast(title ? words.t("downloads-send-said", { title: title, text: said }) : said, 8, label, act, raw !== "" && raw !== said ? raw : "")
     }
     // Saves `changes` (preference keys to their new values) over a copy of the current
     // preferences and hands back the reply. A failure goes to fail() with `retry` as its
@@ -1091,6 +1093,7 @@ FocusScope {
                 height: theme.controlHeight
                 Label {
                     id: toastText
+                    objectName: "toast-text"
                     anchors.verticalCenter: parent.verticalCenter
                     leftPadding: theme.space(2)
                     width: Math.min(implicitWidth, toastBox.parent.width - theme.space(toastBox.detail !== "" ? 60 : 40))
@@ -1889,6 +1892,9 @@ FocusScope {
         for (var i = 0; i < downloadsRules.length; i++) if (downloadsRules[i].show && downloadsRules[i].show.complete) n++
         return n
     }
+    // What was sent to the torrent client and has not ended, kept past the page it came from
+    readonly property alias downloadSends: downloadSends
+    DownloadSends { id: downloadSends; toastUp: toastBox.visible }
     // Put off while the removal sheet is up: a fresh list rebuilds what it was opened from
     // Another torrent client is in use: the rules read so far were the last one's
     function forgetDownloadsRules() { downloadsRules = []; downloadsRulesRead = false; downloadsRulesError = "" }

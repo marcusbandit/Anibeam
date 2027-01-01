@@ -1132,10 +1132,17 @@ fn removing_a_show_with_its_files_changes_nothing_while_its_drive_is_out() {
     drive_gone_from(&r, &path, &path);
     r.http.push_for("app/version", 200, "v5.0.0");
     let saves = format!("{path}/New");
-    // By its torrent, then by the library's own show
-    for (hashes, series) in [(vec!["cc".to_string()], None), (vec![], Some(1))] {
+    // By its torrent, also as the client lists it once it has missed the files, then by the
+    // library's own show
+    let cc = || vec!["cc".to_string()];
+    for (hashes, series, state, progress) in [
+        (cc(), None, "uploading", 1.0),
+        (cc(), None, "missingFiles", 0.0),
+        (cc(), None, "stoppedDL", 0.0),
+        (vec![], Some(1), "uploading", 1.0),
+    ] {
         let torrents = json!([{
-            "hash": "cc", "name": "x", "state": "uploading", "progress": 1.0,
+            "hash": "cc", "name": "x", "state": state, "progress": progress,
             "save_path": saves, "content_path": format!("{saves}/x.mkv"),
         }]);
         r.http.push_for("torrents/info", 200, torrents.to_string());

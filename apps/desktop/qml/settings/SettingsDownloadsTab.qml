@@ -14,6 +14,8 @@ SettingsTab {
     footInset: theme.space(36)
     property var status: null
     property var draft: null
+    // The settings the draft was made from: what differs from them is what was changed here
+    property var base: null
     property string passwordText: ""
     property bool passwordTouched: false
     property bool dirty: false
@@ -51,9 +53,64 @@ SettingsTab {
         var r = Door.call("GetDownloads", {})
         if (r.error) { frame.fail(r.error, tab.reload); return }
         tab.status = r.reply.status
-        if (!tab.dirty) tab.draft = JSON.parse(JSON.stringify(r.reply.status.settings))
+        tab.catchUp(r.reply.status.settings)
     }
-    function edit(f) { var d = JSON.parse(JSON.stringify(draft)); f(d); draft = d; dirty = true }
+    function copy(v) { return JSON.parse(JSON.stringify(v)) }
+    function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
+    // The settings changed under the draft, by a client picked on the Downloads page or in the
+    // walkthrough: what was changed here goes on top of what they are now (#2252)
+    function catchUp(now) {
+        if (!tab.dirty || !tab.draft) { tab.draft = tab.copy(now); tab.base = tab.copy(now); return }
+        var next = tab.merged(tab.base || now, tab.copy(tab.draft), tab.copy(now))
+        tab.base = tab.copy(now)
+        if (!next.sameClient) tab.forgetPassword()
+        if (!tab.same(next.settings, tab.draft)) tab.draft = next.settings
+        tab.dirty = tab.passwordTouched || !tab.same(tab.draft, tab.base)
+    }
+    // `mine` was made from `was`, and the settings are `now`: each value changed in `mine` is
+    // kept, the rest are as they are now. The client in use is one choice of its mode, its id
+    // and its login, and the later one stands: `now` when it changed there. The core settling
+    // Auto by itself, on its own client or on the one at the address saved, is nobody's choice:
+    // a client or a login changed in `mine` stands then, and the entry the core made goes.
+    // `sameClient` says a password typed for `mine` is still for the client in use.
+    function merged(was, mine, now) {
+        function pick(key, a, b, c) { return tab.same(b[key], a[key]) ? c[key] : b[key] }
+        // A client added here and another added elsewhere can carry one id
+        mine.saved_clients.forEach(function(c) {
+            if (tab.entryOf(was, c.id) || !tab.entryOf(now, c.id)) return
+            var n = 2
+            while (tab.entryOf(mine, "c" + n) || tab.entryOf(now, "c" + n)) n++
+            if (mine.active_client === c.id) mine.active_client = "c" + n
+            c.id = "c" + n
+        })
+        var out = tab.copy(now), client = ["torrent_mode", "active_client", "torrent_url", "torrent_username", "saved_clients", "rolling"]
+        for (var key in mine) if (client.indexOf(key) < 0) out[key] = pick(key, was, mine, now)
+        if (mine.rolling) {
+            var a = tab.rolling(tab.copy(was)), c = tab.rolling(tab.copy(now)), roll = tab.copy(c)
+            for (var r in mine.rolling) roll[r] = pick(r, a, mine.rolling, c)
+            if (now.rolling || !tab.same(roll, c)) out.rolling = roll
+        }
+        var settled = was.torrent_mode === "Auto" && (now.torrent_mode === "Managed" || (now.torrent_mode === "Existing" && now.torrent_url === was.torrent_url))
+        var own = settled && (tab.passwordTouched || ["torrent_mode", "active_client", "torrent_url", "torrent_username"].some(function(k) { return mine[k] !== was[k] }))
+        var picked = !own && (now.torrent_mode !== was.torrent_mode || now.active_client !== was.active_client)
+        if (!picked) { out.torrent_mode = mine.torrent_mode; out.active_client = mine.active_client }
+        var found = own && now.torrent_mode === "Existing" && !tab.entryOf(was, now.active_client) ? now.active_client : ""
+        out.saved_clients = now.saved_clients.filter(function(c) {
+            return c.id === out.active_client || tab.entryOf(mine, c.id) || (!tab.entryOf(was, c.id) && c.id !== found)
+        }).map(function(c) {
+            var before = tab.entryOf(was, c.id), edited = tab.entryOf(mine, c.id)
+            if (before && edited) ["name", "url", "username"].forEach(function(k) { c[k] = pick(k, before, edited, c) })
+            return c
+        }).concat(mine.saved_clients.filter(function(c) { return !tab.entryOf(was, c.id) }))
+        // The client in use was taken off the list elsewhere
+        if (out.active_client !== "" && !tab.entryOf(out, out.active_client)) { out.torrent_mode = now.torrent_mode; out.active_client = now.active_client; picked = true }
+        var entry = out.torrent_mode === "Existing" ? tab.entryOf(out, out.active_client) : null
+        ;[["torrent_url", "url"], ["torrent_username", "username"]].forEach(function(k) {
+            out[k[0]] = entry ? entry[k[1]] : picked ? now[k[0]] : own && out.torrent_mode !== now.torrent_mode ? mine[k[0]] : pick(k[0], was, mine, now)
+        })
+        return { settings: out, sameClient: out.torrent_mode === mine.torrent_mode && out.active_client === mine.active_client }
+    }
+    function edit(f) { var d = tab.copy(draft); f(d); draft = d; dirty = true }
     // Settings saved before rolling existed carry none; fill the defaults the core reads
     function rolling(d) { if (!d.rolling) d.rolling = { big: true, ahead: 12, over: 30, delete_watched: true, keep_watched: 1 }; return d.rolling }
     function entryOf(d, id) { for (var i = 0; i < d.saved_clients.length; i++) if (d.saved_clients[i].id === id) return d.saved_clients[i]; return null }
@@ -85,6 +142,12 @@ SettingsTab {
     }
     function save() {
         if (!draft) return
+        // On top of the settings as they are at this moment
+        var now = Door.call("GetDownloads", {})
+        if (now.error) { frame.fail(now.error, tab.save); return }
+        tab.status = now.reply.status
+        tab.catchUp(tab.status.settings)
+        if (!dirty) return
         var secrets = {}
         if (passwordTouched) secrets.torrent_password = passwordText
         // Another client makes the subscriptions read so far stale
@@ -127,7 +190,7 @@ SettingsTab {
     }
     Connections {
         target: Door
-        function onDownloadsStatusChanged(status) { tab.status = status; if (!tab.dirty) tab.draft = JSON.parse(JSON.stringify(status.settings)); tab.testing = false }
+        function onDownloadsStatusChanged(status) { tab.status = status; tab.catchUp(status.settings); tab.testing = false }
         function onJobFailed(job, kind, error) { if (tab.isSetup(kind)) tab.setupLabel = ""; if (job === tab.testJob) { tab.testing = false; frame.fail(error, tab.test) } }
         function onJobCancelled(job, kind) { if (tab.isSetup(kind)) tab.setupLabel = ""; if (job === tab.testJob) tab.testing = false }
         function onJobProgress(job, kind, done, total, label) { if (tab.isSetup(kind)) tab.setupLabel = label }
@@ -142,14 +205,16 @@ SettingsTab {
         var kept = frame.settingsDrafts.downloads
         if (!kept) return
         draft = kept.draft
+        base = kept.base
         passwordText = kept.passwordText; passwordTouched = kept.passwordTouched
         dirty = true
         frame.settingsDrafts = Object.assign({}, frame.settingsDrafts, { downloads: null })
+        if (status) catchUp(status.settings)
     }
     Component.onDestruction: {
         if (!dirty) return
         frame.settingsDrafts = Object.assign({}, frame.settingsDrafts, { downloads: {
-            draft: draft, passwordText: passwordText, passwordTouched: passwordTouched } })
+            draft: draft, base: base, passwordText: passwordText, passwordTouched: passwordTouched } })
     }
 
     readonly property string torrentLine: {

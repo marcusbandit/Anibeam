@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from kit import check, expect
-from kit.dlbench import (drive, run_kept, ACTIVITY, FIRST_RUN, reveal, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
+from kit.dlbench import (drive, run_kept, ACTIVITY, FAILED, FIRST_RUN, reveal, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
                          tag_js, watch_js)
 from kit import qbt
 from kit.qbt import Api
@@ -274,8 +274,8 @@ def follow(bed):
             + b.search("Cowboy Bebop")
             + [keep("found", f"{PAGE}.items.length"), {"shot": "follow-01-found"},
                {"click": "downloads-subscribe"},
-               until(f"{PAGE}.acting === false && ({PAGE}.actionError !== '' || {PAGE}.rules.length > 0)", 60),
-               keep("action_error", f"{PAGE}.actionError"), {"wait": 1500}, {"shot": "follow-02-subscribed"},
+               until(f"{PAGE}.acting === false && ({FAILED} !== '' || {PAGE}.rules.length > 0)", 60),
+               keep("action_error", FAILED), {"wait": 1500}, {"shot": "follow-02-subscribed"},
                keep("rules", f"{PAGE}.rules"),
                b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{new.torrent.hash}' && t.progress >= 1 }})", 300),
                keep("torrents", f"{PAGE}.torrents.map(function(t) {{ return t.name }})"),

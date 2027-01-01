@@ -1394,6 +1394,9 @@ core-downloads-nothing-to-remove = nic do usunięcia
 # $title is the show's title
 core-downloads-removed-show = Usunięto { $title } z pobrań.
 core-downloads-removed-the-show = Usunięto serial z pobrań.
+# $title is the show's title
+core-downloads-removed-show-files-stay = Usunięto { $title } z pobrań. Pliki, które mogą być starsze niż pobranie, zostają.
+core-downloads-removed-the-show-files-stay = Usunięto serial z pobrań. Pliki, które mogą być starsze niż pobranie, zostają.
 core-downloads-kept-subscription = { $title } zachowuje jedną subskrypcję.
 core-downloads-deleted-still-listed = Usunięte pliki wciąż są na liście w programie do pobierania.
 core-downloads-feed-url = adres URL kanału musi zaczynać się od http:// lub https://

@@ -1363,6 +1363,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } lädt gerade: Dieser Download wird abgebrochen, und seine Teildateien kommen in den Papierkorb.
        *[other] { $episodes } laden gerade: Diese Downloads werden abgebrochen, und ihre Teildateien kommen in den Papierkorb.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } lädt gerade: Dieser Download wird abgebrochen, und seine Teildateien werden endgültig auf dem Computer gelöscht, auf dem { $client } läuft.
+       *[other] { $episodes } laden gerade: Diese Downloads werden abgebrochen, und ihre Teildateien werden endgültig auf dem Computer gelöscht, auf dem { $client } läuft.
+    }
 get-show-kind-on-demand = Startet, wenn eine Suche es braucht
 get-show-kind-rss-search = RSS-Suche
 get-show-kind-rss-feed = RSS-Feed
@@ -1468,6 +1473,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } lädt gerade. Ersetzen bricht diesen Download ab und verschiebt seine Teildateien in den Papierkorb.
        *[other] { $episodes } laden gerade. Ersetzen bricht diese Downloads ab und verschiebt ihre Teildateien in den Papierkorb.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } lädt gerade. Ersetzen bricht diesen Download ab und löscht seine Teildateien endgültig auf dem Computer, auf dem { $client } läuft.
+       *[other] { $episodes } laden gerade. Ersetzen bricht diese Downloads ab und löscht ihre Teildateien endgültig auf dem Computer, auf dem { $client } läuft.
     }
 get-show-confirm-go = Abbrechen und ersetzen
 get-show-state-error = Fehler
@@ -1754,8 +1764,8 @@ downloads-time-left = noch { $time }
 downloads-repair-trying = Probiere kürzere Suchen
 downloads-sent-to-client = { $title } an { $client } gesendet
 downloads-sent-to-client-adding = { $title } an { $client } gesendet. Es wird noch hinzugefügt.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = was die Torrents geladen haben
-downloads-files-torrents-remote = was die Torrents geladen haben, gelöscht von { $client }
 downloads-files-folder-and = { $folder } und { $torrents }
 downloads-unsubscribe-heading = Abo von { $title } beenden?
 downloads-followed-times = { $count } Mal abonniert
@@ -1770,6 +1780,7 @@ downloads-unsubscribe-base = Sein Feed und seine Downloadregel werden aus { $cli
 downloads-unsubscribe-complete-heading = Abos aller { $count } vollständigen Serien beenden?
 downloads-unsubscribe-complete-base = Ihre Feeds und Downloadregeln werden aus { $client } entfernt. Alle ihre Folgen sind schon in deiner Bibliothek.
 downloads-files-folders-and-torrents = ihre Ordner und was ihre Torrents geladen haben
+downloads-files-their-folders = ihre Ordner
 downloads-subscription-stays = { $base } Das Abo bleibt.
 downloads-cancel-heading = { $title } abbrechen?
 downloads-cancel-group-base =
@@ -1792,8 +1803,16 @@ downloads-remove-detail-base =
         [one] Sein { $count } Torrent wird aus { $client } entfernt; die Dateien bleiben, außer du setzt unten den Haken.
        *[other] Seine { $count } Torrents werden aus { $client } entfernt; die Dateien bleiben, außer du setzt unten den Haken.
     }
-downloads-remove-broken-heading = Die Torrents aller { $count } Serien mit fehlenden Dateien entfernen?
-downloads-remove-broken-base = Ihre { $count } Torrents werden aus { $client } entfernt. Ihre Ordner fehlen, also wird keine Datei angefasst; Abos bleiben.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] { $count } Torrent entfernen, dessen Dateien fehlen?
+       *[other] { $count } Torrents entfernen, deren Dateien fehlen?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [one] Er wird aus { $client } entfernt. Keine Datei wird angefasst, und die anderen Torrents und Abos bleiben.
+       *[other] Sie werden aus { $client } entfernt. Keine Datei wird angefasst, und die anderen Torrents und Abos bleiben.
+    }
 downloads-remove-torrent-heading = Diesen Torrent entfernen?
 downloads-files-it-downloaded = was er geladen hat
 downloads-cancel-torrent-heading = Diesen Download abbrechen?
@@ -2014,6 +2033,13 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam konnte deine Abos nicht lesen. Versuch es gleich nochmal.
 downloads-removing-to-go = Entferne, noch { $count }
+downloads-client-switched = Der Torrent-Client wurde gewechselt.
+downloads-client-switched-no-subscription = Nicht abonniert: Der Torrent-Client wurde gewechselt.
+downloads-removals-stopped =
+    { $count ->
+        [one] { $count } weiterer Eintrag wurde nicht entfernt.
+       *[other] { $count } weitere Einträge wurden nicht entfernt.
+    }
 downloads-unsubscribe-all = Alle { $count } Abos beenden
 downloads-unsubscribe = Abo beenden
 downloads-no-rules = Keine Abos
@@ -3302,7 +3328,8 @@ remove-also-torrents-keep-files =
        *[other] Auch seine { $count } Torrents entfernen und die Dateien behalten
     }
 remove-also-trash = Auch { $where } in den Papierkorb verschieben
-remove-files-default-where = was die Torrents geladen haben
+remove-also-delete = Auch { $where } endgültig auf dem Computer löschen, auf dem { $client } läuft
+remove-also-delete-and-trash = Auch { $where } endgültig auf dem Computer löschen, auf dem { $client } läuft, und { $folder } in den Papierkorb verschieben
 
 ## NotesSheet
 

@@ -344,13 +344,23 @@ pub enum CancelPlan {
 /// How an unfinished torrent gives way to a replacement of `replace`. A
 /// finished torrent is a file to replace, not a download to stop, and so is
 /// a finished file inside an unfinished batch: the batch goes whole only
-/// when none of its files is done. A file whose episode cannot be read
-/// counts as one that is not being replaced.
+/// when none of its files is done, a skipped episode included, since a client
+/// on another machine deletes them all. An empty file reads as done from the
+/// start, and a small one it skips can fill from a piece it shares, so those
+/// do not count. A file whose episode cannot be read
+/// counts as one that is not being replaced. While the client has not read
+/// the progress again, a batch can hold finished files, so it only loses
+/// the replaced ones. A torrent of one file goes when that file is missing,
+/// and stays when it is only being checked.
 pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) -> CancelPlan {
-    if t.progress >= 1.0 || replace.is_empty() {
+    let unread = crate::wrote::unread(&t.state, t.completion_on);
+    if t.progress >= 1.0 || t.state == "checkingUP" || replace.is_empty() {
         return CancelPlan::Nothing;
     }
     if files.len() <= 1 {
+        if unread && t.state != "missingFiles" {
+            return CancelPlan::Nothing;
+        }
         let name = files.first().map(|f| f.name.as_str()).unwrap_or(&t.name);
         let ep = episode_of(name).or_else(|| episode_of(&t.name));
         return match ep {
@@ -366,10 +376,14 @@ pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) 
         .collect();
     // Whole only while nothing of it is finished: a done episode is a playable file, which
     // goes to the trash once its replacement finishes, never before
-    if !wanted.is_empty()
+    if !unread
+        && !wanted.is_empty()
+        && files
+            .iter()
+            .all(|f| f.progress < 1.0 || f.size == 0 || (f.priority == 0 && !is_video(&f.name)))
         && wanted
             .iter()
-            .all(|(i, e)| files[*i].progress < 1.0 && e.is_some_and(|e| replace.contains(&e)))
+            .all(|(_, e)| e.is_some_and(|e| replace.contains(&e)))
     {
         return CancelPlan::Whole;
     }
@@ -737,7 +751,14 @@ async fn cancel_in_flight(
         }
     };
     for t in known {
-        let files = client.files(&t.hash).await.unwrap_or_default();
+        // A batch whose files cannot be read could hold finished ones
+        let files = match client.files(&t.hash).await {
+            Ok(files) => files,
+            Err(e) => {
+                tracing::warn!("{} not cancelled: {e}", t.name);
+                continue;
+            }
+        };
         let plan = cancel_plan(replacing, &t, &files);
         let done = match &plan {
             CancelPlan::Nothing => continue,
@@ -765,23 +786,43 @@ fn plural_files(n: usize) -> String {
 }
 
 /// Takes the torrent out of the client and what it wrote to the trash. The
-/// trash targets are checked first; if they are refused the torrent stays.
+/// trash targets are checked first; if they are refused the torrent stays. A
+/// client on another machine deletes its files itself.
 async fn cancel_whole(
     services: &Services,
     client: &QbtClient,
     t: &Torrent,
 ) -> Result<String, CoreError> {
+    let name = if t.name.is_empty() {
+        "a download"
+    } else {
+        &t.name
+    };
+    let checking = crate::wrote::first_check(&t.state, t.completion_on);
+    let stayed = || {
+        format!(
+            "Cancelled {name}. Its files stay: the client was still checking them, and they can \
+             be older than the download"
+        )
+    };
+    if !crate::settings::files_here(&crate::settings::read(services)?) {
+        client
+            .delete(std::slice::from_ref(&t.hash), !checking)
+            .await?;
+        if checking {
+            return Ok(stayed());
+        }
+        return Ok(format!(
+            "Cancelled {name}, its files deleted on the torrent client"
+        ));
+    }
     let sources = services.store.read(library_sources)?;
     let home = std::env::home_dir();
-    let targets = trash::targets(
-        &[trash::Candidate::Torrent {
-            content: t.content_path.clone(),
-            save_path: t.save_path.clone(),
-        }],
-        &sources,
-        home.as_deref(),
-    )?;
+    crate::reachable(services, Some(&t.save_path))?;
+    let wrote = crate::wrote::candidates(client, t).await?;
+    let targets = trash::targets(&wrote, &sources, home.as_deref())?;
     client.delete(std::slice::from_ref(&t.hash), false).await?;
+    let targets = crate::wrote::as_they_lie(targets).await?;
     let n = targets.len();
     if !targets.is_empty() {
         tokio::task::spawn_blocking(move || trash::move_to_trash(&targets))
@@ -790,15 +831,10 @@ async fn cancel_whole(
                 message: format!("trash: {e}"),
             })??;
     }
-    Ok(format!(
-        "Cancelled {}, {n} {}",
-        if t.name.is_empty() {
-            "a download"
-        } else {
-            &t.name
-        },
-        trash::WHERE
-    ))
+    if checking && n == 0 {
+        return Ok(stayed());
+    }
+    Ok(format!("Cancelled {name}, {n} {}", trash::WHERE))
 }
 
 // The tick ---------------------------------------------------------------------
@@ -1387,6 +1423,42 @@ mod tests {
             ),
             CancelPlan::Whole
         );
+        // 3 was finished and then set to not download: only 2 stops
+        assert_eq!(
+            cancel_plan(
+                &eps(&[2]),
+                &t,
+                &[files[1].clone(), file("S/[G] Show - 03.mkv", 1.0, 0)]
+            ),
+            CancelPlan::Skip(vec![0])
+        );
+        // An empty file, and a small one filled from a shared piece, are nothing to keep
+        let mut empty = file("S/empty.mkv", 1.0, 0);
+        empty.size = 0;
+        assert_eq!(
+            cancel_plan(
+                &eps(&[2]),
+                &t,
+                &[files[1].clone(), empty, file("S/readme.txt", 1.0, 0)]
+            ),
+            CancelPlan::Whole
+        );
+        // With a file missing, a finished batch reads as nothing done
+        let mut again = t.clone();
+        again.state = "missingFiles".to_string();
+        let unread = [
+            file("S/[G] Show - 01.mkv", 0.0, 1),
+            file("S/[G] Show - 02.mkv", 0.0, 1),
+        ];
+        assert_eq!(
+            cancel_plan(&eps(&[1, 2]), &again, &unread),
+            CancelPlan::Skip(vec![0, 1])
+        );
+        again.state = "checkingUP".to_string();
+        assert_eq!(
+            cancel_plan(&eps(&[1, 2]), &again, &unread),
+            CancelPlan::Nothing
+        );
         // Replacing only 2: the rest of the batch goes on, file 2 stops
         let files = vec![
             file("S/[G] Show - 01.mkv", 1.0, 1),
@@ -1413,6 +1485,16 @@ mod tests {
         assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Whole);
         assert_eq!(cancel_plan(&eps(&[4]), &t, &[]), CancelPlan::Nothing);
         assert_eq!(cancel_plan(&eps(&[]), &t, &[]), CancelPlan::Nothing);
+        // Its file is gone, so nothing of it is left to keep
+        t.progress = 0.0;
+        t.completion_on = 1_700_000_000;
+        t.state = "missingFiles".to_string();
+        assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Whole);
+        for checking in ["checkingUP", "checkingDL"] {
+            t.state = checking.to_string();
+            assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Nothing);
+        }
+        t.state = String::new();
         t.progress = 1.0;
         assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Nothing);
         // A name that says no episode is never cancelled

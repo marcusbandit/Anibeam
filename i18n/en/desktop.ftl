@@ -1464,6 +1464,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } is downloading now: that download will be canceled and its partial files will be moved to the trash.
        *[other] { $episodes } are downloading now: those downloads will be canceled and their partial files will be moved to the trash.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } is downloading now: that download will be canceled and its partial files will be deleted for good on the computer { $client } runs on.
+       *[other] { $episodes } are downloading now: those downloads will be canceled and their partial files will be deleted for good on the computer { $client } runs on.
+    }
 get-show-kind-on-demand = Started when a search needs it
 get-show-kind-rss-search = RSS search
 get-show-kind-rss-feed = RSS feed
@@ -1572,6 +1577,11 @@ get-show-confirm =
     { $count ->
         [one] { $episodes } is downloading now. Replacing it will cancel that download and move its partial files to the trash.
        *[other] { $episodes } are downloading now. Replacing them will cancel those downloads and move their partial files to the trash.
+    }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } is downloading now. Replacing it will cancel that download and delete its partial files for good on the computer { $client } runs on.
+       *[other] { $episodes } are downloading now. Replacing them will cancel those downloads and delete their partial files for good on the computer { $client } runs on.
     }
 get-show-confirm-go = Cancel it and replace
 get-show-state-error = Error
@@ -1859,8 +1869,8 @@ downloads-repair-trying = Trying shorter searches
 downloads-sent-to-client = Sent { $title } to { $client }
 # $client is another computer that took it and has not said it is in yet.
 downloads-sent-to-client-adding = Sent { $title } to { $client }. It is still being added.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = what the torrents downloaded
-downloads-files-torrents-remote = what the torrents downloaded, deleted by { $client }
 downloads-files-folder-and = { $folder } and { $torrents }
 downloads-unsubscribe-heading = Unsubscribe from { $title }?
 downloads-followed-times = Followed { $count } times
@@ -1875,6 +1885,7 @@ downloads-unsubscribe-base = Its feed and download rule will be removed from { $
 downloads-unsubscribe-complete-heading = Unsubscribe from all { $count } complete shows?
 downloads-unsubscribe-complete-base = Their feeds and download rules will be removed from { $client }. All of their episodes are already in your library.
 downloads-files-folders-and-torrents = their folders and what their torrents downloaded
+downloads-files-their-folders = their folders
 downloads-subscription-stays = { $base } The subscription stays.
 downloads-cancel-heading = Cancel { $title }?
 downloads-cancel-group-base =
@@ -1897,8 +1908,16 @@ downloads-remove-detail-base =
         [one] Its { $count } torrent will be removed from { $client }; the files stay unless you check the box below.
        *[other] Its { $count } torrents will be removed from { $client }; the files stay unless you check the box below.
     }
-downloads-remove-broken-heading = Remove the torrents of all { $count } shows with files missing?
-downloads-remove-broken-base = Their { $count } torrents will be removed from { $client }. Their folders are missing, so no files will be touched; subscriptions stay.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] Remove { $count } torrent whose files are missing?
+       *[other] Remove { $count } torrents whose files are missing?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [one] It will be removed from { $client }. No files are touched, and the other torrents and subscriptions stay.
+       *[other] They will be removed from { $client }. No files are touched, and the other torrents and subscriptions stay.
+    }
 downloads-remove-torrent-heading = Remove this torrent?
 downloads-files-it-downloaded = what it downloaded
 downloads-cancel-torrent-heading = Cancel this download?
@@ -2120,6 +2139,13 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam could not read your subscriptions. Try again in a moment.
 downloads-removing-to-go = Removing, { $count } to go
+downloads-client-switched = The torrent client was switched.
+downloads-client-switched-no-subscription = Not subscribed: the torrent client was switched.
+downloads-removals-stopped =
+    { $count ->
+        [one] { $count } more was not removed.
+       *[other] { $count } more were not removed.
+    }
 downloads-unsubscribe-all = Unsubscribe all { $count }
 downloads-unsubscribe = Unsubscribe
 downloads-no-rules = No subscriptions
@@ -3574,7 +3600,8 @@ remove-also-torrents-keep-files =
        *[other] Also remove its { $count } torrents and keep the files
     }
 remove-also-trash = Also move { $where } to the trash
-remove-files-default-where = what the torrents downloaded
+remove-also-delete = Also delete { $where } for good on the computer { $client } runs on
+remove-also-delete-and-trash = Also delete { $where } for good on the computer { $client } runs on, and move { $folder } to the trash
 
 ## NotesSheet
 

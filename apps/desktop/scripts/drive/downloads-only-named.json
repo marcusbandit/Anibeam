@@ -1,0 +1,609 @@
+[
+ {
+  "log": "Downloads adds, sends and removes only what it names (#2252). Everything is injected: no torrent client and no source is asked, and what a question takes is read off the queue, which is held"
+ },
+ {
+  "click": "rail-downloads"
+ },
+ {
+  "until": "driver.item.pageReady('downloads') && frame.item.pageItem.status !== null && !frame.item.pageItem.connecting",
+  "timeout": 60000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var s = JSON.parse(JSON.stringify(p.status)); s.save_folder = { path: '/media/anime', from: 'Chosen', here: true }; s.settings.saved_clients = [{ id: 'c1', name: 'Far client', url: 'http://198.51.100.7:8080', username: 'you', has_password: false }, { id: 'c2', name: 'Other', url: 'http://198.51.100.8:8080', username: 'you', has_password: false }]; s.settings.torrent_mode = 'Existing'; s.settings.active_client = 'c1'; s.endpoints = ['one', 'two'].map(function(n) { return { name: n, kind: 'rss', url: 'https://' + n + '.example.com/?q={query}', followable: true, on_demand: null } }); p.status = s; function t(hash, name, progress, state, save, series) { return { hash: hash, name: name, state: state, progress: progress, size: 700000000, dlspeed: 0, upspeed: 0, eta: 0, num_seeds: 1, num_leechs: 0, ratio: 0, save_path: save, content_path: save + '/' + name, added_on: 1, completion_on: progress >= 1 ? 1 : 0, tags: '', category: '', series_id: series, files: [] } } function mkShow(id, title, path, kind) { return { series_id: id, title: title, path: path, kind: kind, poster: '', cubes: '', episodes_on_disk: 1, total_episodes: 12, complete: false, missing: [], status: 'Finished' } } function rule(name, folder, show) { return { name: name, save_path: folder, show: show || null, feed_url: '', query: '', rule_enabled: true, followable: true, torrent_count: 1 } } var a = mkShow(1, 'Example Show', '/media/anime/Example Show', 'Show'), m = {}; [a, mkShow(2, 'Example Film', '/media/films/Example Film.mkv', 'Movie'), mkShow(3, 'Other Film', '/media/films/Other Film.mkv', 'Movie'), mkShow(4, 'Gone Show', '/media/anime/Gone Show', 'Show')].forEach(function(x) { m[x.series_id] = x }); p.shows = m; p.torrents = [t('a1', 'Example Show - 11.mkv', 1, 'uploading', a.path, 1), t('a2', 'Example Show - 12.mkv', 0.4, 'downloading', a.path, 1), t('f1', 'Example Film.mkv', 1, 'uploading', '/media/films', 2), t('f2', 'Other Film.mkv', 1, 'uploading', '/media/films', 3), t('b1', 'Gone Show - 01.mkv', 1, 'missingFiles', m[4].path, 4), t('b2', 'Gone Show - 02.mkv', 1, 'stoppedUP', m[4].path, 4), t('n1', 'New Show - 01.mkv', 1, 'uploading', '/media/anime/New Show', null)]; frame.item.downloadsRules = [rule('Example Show', a.path, a), rule('New Show', '/media/anime/New Show'), rule('Loose One', ''), rule('Loose Two', ''), rule('In One', '/media/shared'), rule('In Two', '/media/shared'), rule('Twice', '/media/anime/Twice'), rule('Twice @one', '/media/anime/Twice 2')]; frame.item.downloadsRulesRead = true; p.connecting = true; p.running = { keys: [], target: { rule: '', hashes: [] }, choice: {} }; p.torrents.length",
+  "expect": 7
+ },
+ {
+  "log": "1: cancelling a show's card stops the unfinished one and takes only its files"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.lens = 'downloaded'; p.askRemoveGroup(null, p.showGroups.filter(function(g) { return g.key === 's1' })[0]); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "driver.item.findItem('remove-sheet-confirm') !== null && driver.item.findItem('remove-sheet-files').checked",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-01-cancel"
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.join(' '), q.choice.files, q.target.series, q.target.rule] }))",
+  "expect": "[[\"a2\",true,-1,\"\"],[\"a1\",false,-1,\"\"]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.askRemoveGroup(null, p.showGroups.filter(function(g) { return g.key === 's1' })[0]); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; Door.torrentsRead(p.torrents.map(function(t) { return t.hash === 'a2' ? Object.assign({}, t, { progress: 1, state: 'uploading' }) : t }), {}, []); JSON.stringify([frame.item.removalOpen, p.torrents.filter(function(t) { return t.hash === 'a2' })[0].progress])",
+  "expect": "[true,0.4]"
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.slice().sort().join(' '), q.choice.files] }))",
+  "expect": "[[\"a1 a2\",false]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running; p.openGroup(p.showGroups.filter(function(g) { return g.key === 's1' })[0]); var said = [p.detail.key, p.isRemoving('g:s1')]; p.running = p.queue[0]; p.queue = []; p.finishRunning(true); said.push(p.detail === null); p.running = had; p.removing = ({}); JSON.stringify(said)",
+  "expect": "[\"s1\",true,true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function t(h, done) { return { hash: h, name: h, state: 'downloading', progress: done, size: 5, series_id: 0 } } p.askCancelTorrents(null, [t('m1', 0.1), t('m2', 0.2), t('m3', 1), Object.assign(t('m4', 0), { state: 'missingFiles' }), Object.assign(t('m5', 0.4), { state: 'checkingDL', completion_on: 1700000000 })]); 1"
+ },
+ {
+  "until": "frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.join(' '), q.choice.files, q.target.series, q.target.rule] }))",
+  "expect": "[[\"m1 m2\",true,-1,\"\"],[\"m3 m4 m5\",false,-1,\"\"]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify([p.queue.length > 0, p.keep])",
+  "expect": "[true,true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function g(t) { return p.groupCancels({ active: 1, torrents: [t] }) } JSON.stringify([g({ progress: 0.4, state: 'checkingUP' }), g({ progress: 0.4, state: 'downloading', completion_on: -1 })])",
+  "expect": "[false,true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running, a = { title: 'Example Show', rule: '', hashes: ['a1', 'a2'], series: -1, rkey: '', tkeys: ['t:a1', 't:a2'], size: 0, folder: '' }; p.enqueue([a], { torrents: true, files: false }); var asked = p.queue[0].client === sends.clientOf(p.status) && p.queue[0].client !== sends.clientNow(); p.running = null; p.startNext(); var said = [asked, p.queue.length, p.running === null, Object.keys(p.removing).length, driver.item.findItem('toast-text').text === words.t('downloads-client-switched') + ' ' + words.t('downloads-removals-stopped', { count: 2 })]; p.running = had; JSON.stringify(said)",
+  "expect": "[true,0,true,0,true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running; p.removing = { 'g:s1': true, 't:a1': true }; p.running = { keys: ['g:s1', 't:a1'], target: { rule: '', hashes: ['a1'] }, choice: {} }; p.finishRunning(true); var said = Object.keys(p.removing).join(); p.running = had; p.removing = ({}); said",
+  "expect": "t:a1"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function at(path) { return p.showFromTorrent({ hash: 'z', name: '[Lumen] Other - 01.mkv', save_path: path, files: [], episode: 1 }).folderName } JSON.stringify([at('/media/anime'), at('/media/anime/Other')])",
+  "expect": "[\"\",\"Other\"]"
+ },
+ {
+  "log": "2: a film's page has that film's torrent, as its card does; a folder of its own names a show's"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.openGroup(p.showGroups.filter(function(g) { return g.key === 's2' })[0]); p.detailTorrents.map(function(t) { return t.hash }).join()",
+  "expect": "f1"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.askRemoveDetail(null); 1",
+  "expect": 1
+ },
+ {
+  "until": "frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.join(' '), q.choice.files, q.target.series, q.target.rule] }))",
+  "expect": "[[\"f1\",false,2,\"\"]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); p.openRule(p.followed.filter(function(r) { return r.name === 'New Show' })[0]); p.detailTorrents.map(function(t) { return t.hash }).join()",
+  "expect": "n1"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); JSON.stringify([p.targetsForRule({ name: 'x', save_path: '/media/films', show: null })[0].hashes, p.targetsForRule({ name: 'x', save_path: '/media/anime', show: null })[0].hashes, p.ruleCount({ name: 'x', save_path: '/media/anime', show: null, torrent_count: 12 }), p.ruleCount(p.followed.filter(function(r) { return r.name === 'Example Show' })[0])])",
+  "expect": "[[],[],0,2]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.torrents, r = p.followed.filter(function(r) { return r.name === 'Twice' })[0]; p.torrents = had.concat(['', ' 2', ' 2'].map(function(n, i) { return Object.assign({}, had[had.length - 1], { hash: 'w' + i, save_path: '/media/anime/Twice' + n }) })); var said = [p.ruleCount(r), p.hashCount(p.targetsForRule(r)), p.ruleFacts(r).indexOf(words.t('downloads-torrents', { count: 1 })) > 0]; p.torrents = had; JSON.stringify(said)",
+  "expect": "[3,3,true]"
+ },
+ {
+  "log": "3: a client on another computer deletes for good, says so, and is never ticked on arrival"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var s = JSON.parse(JSON.stringify(p.status)); s.save_folder.here = false; p.status = s; p.askRemoveGroup(null, p.showGroups.filter(function(g) { return g.key === 's1' })[0]); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "driver.item.findItem('remove-sheet-files').checked",
+  "expect": false
+ },
+ {
+  "eval": "driver.item.findItem('remove-sheet-files').text === words.t('remove-also-delete', { where: words.t('downloads-files-so-far-it'), client: 'Far client' })",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-03-remote-cancel"
+ },
+ {
+  "click": "remove-sheet-cancel"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.askRemoveGroup(null, p.showGroups.filter(function(g) { return g.key === 's4' })[0]); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "driver.item.findItem('remove-sheet-files').text === words.t('remove-also-delete-and-trash', { where: words.t('downloads-files-torrents'), client: 'Far client', folder: '/media/anime/Gone Show' })",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-03-remote-both"
+ },
+ {
+  "click": "remove-sheet-cancel"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var s = JSON.parse(JSON.stringify(p.status)); s.save_folder.here = true; p.status = s; p.filesHere",
+  "expect": true
+ },
+ {
+  "log": "12: rules with no folder, or one they share, are shows of their own; one followed twice is one, and each rule that goes is named"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.followed.map(function(r) { return r.name + (r.twins ? '+' + r.twins.length : '') }).sort().join('|')",
+  "expect": "Example Show|In One|In Two|Loose One|Loose Two|New Show|Twice+1"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.askUnsubscribe(null, p.followed.filter(function(r) { return r.name === 'Twice' })[0]); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "driver.item.findItem('remove-sheet-names').text",
+  "expect": "Twice\nTwice @one"
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-12-unsubscribe"
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.join(' '), q.choice.files, q.target.series, q.target.rule] }))",
+  "expect": "[[\"\",false,-1,\"Twice\"],[\"\",false,-1,\"Twice @one\"]]"
+ },
+ {
+  "eval": "var n = []; for (var i = 1; i < 60; i++) n.push('Example Show ' + i); function open() { frame.item.askRemoval(null, { heading: 'Example', base: '', rule: true, torrentCount: 0, names: n }, function() {}) } open(); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "wheel": "remove-sheet-names-pane",
+  "dy": 0
+ },
+ {
+  "wheel": "remove-sheet-names-pane",
+  "dy": -240
+ },
+ {
+  "until": "driver.item.findItem('remove-sheet-names-pane').contentY > 150",
+  "timeout": 4000
+ },
+ {
+  "key": "end"
+ },
+ {
+  "until": "Math.abs(driver.item.findItem('remove-sheet-names-pane').contentY - (driver.item.findItem('remove-sheet-names-pane').contentHeight - driver.item.findItem('remove-sheet-names-pane').height)) < 1",
+  "timeout": 4000
+ },
+ {
+  "key": "home"
+ },
+ {
+  "until": "driver.item.findItem('remove-sheet-names-pane').contentY === 0",
+  "timeout": 4000
+ },
+ {
+  "key": "pagedown"
+ },
+ {
+  "until": "driver.item.findItem('remove-sheet-names-pane').contentY > 100",
+  "timeout": 4000
+ },
+ {
+  "shot": "named-12-many-names"
+ },
+ {
+  "click": "remove-sheet-cancel"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "frame.item.askRemoval(null, { heading: 'Example', base: '', rule: true, torrentCount: 0, names: ['a', 'b'] }, function() {}); driver.item.findItem('remove-sheet-names-pane').contentY",
+  "expect": 0
+ },
+ {
+  "click": "remove-sheet-cancel"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.torrents; function at(f, id) { return { hash: f, name: f, state: 'uploading', progress: 1, size: 1, save_path: f, series_id: id === undefined ? null : id } } p.torrents = [at('/srv/a/Lone'), at('/srv/a/Lone/Season 2'), at('/srv/b/One'), at('/srv/b/Two')]; var got = [p.ownKey({ name: 'Lone', save_path: '/srv/a/Lone', show: null }), p.ownKey({ name: 'b', save_path: '/srv/b', show: null })]; p.torrents = had; JSON.stringify(got)",
+  "expect": "[\"p/srv/a/Lone\",\"\"]"
+ },
+ {
+  "log": "13: Remove all under Files missing takes the torrents whose files are missing"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.askRemoveBroken(null, p.showGroups.filter(function(g) { return g.broken > 0 })); frame.item.removalOpen",
+  "expect": true
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-13-missing"
+ },
+ {
+  "click": "remove-sheet-confirm"
+ },
+ {
+  "until": "!frame.item.removalOpen",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify(p.queue.map(function(q) { return [q.target.hashes.join(' '), q.choice.files, q.target.series, q.target.rule] }))",
+  "expect": "[[\"b1\",false,-1,\"\"]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
+  "expect": 1
+ },
+ {
+  "log": "4, 5: a send lives in the frame; the show it is from tells its end, any other page a toast that names it"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var A = { title: 'Example Show', query: 'Example Show', seriesId: 1, anilistId: 0, cubes: '', total: 12, folderName: 'Example Show' }, B = Object.assign({}, A, { title: 'Other Show', seriesId: 9, folderName: 'Other Show' }); function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; p.openGet(A); away(90001, { title: A.title, key: p.getKey, download: { items: [{ title: 'x', link: 'x' }], name: 'x', options: {} } }); var first = p.getActing; p.openGet(B); JSON.stringify([first, p.getActing])",
+  "expect": "[true,false]"
+ },
+ {
+  "until": "driver.item.findItem('downloads-get') !== null",
+  "timeout": 8000
+ },
+ {
+  "eval": "var g = driver.item.findItem('downloads-get'); function t(state, done) { return { state: state, progress: 0.4, completion_on: done } } JSON.stringify([t('checkingUP', -1), t('checkingDL', 1700000000), t('checkingDL', -1), t('missingFiles', 1700000000), t('downloading', 1700000000)].map(function(x) { return g.gotAll(x) }))",
+  "expect": "[true,true,false,false,false]"
+ },
+ {
+  "eval": "Door.torrentsAdded(90001, { count: 1, pending: false }); 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify([p.getLine, p.getError, sends.live.length])",
+  "expect": "[\"\",\"\",0]"
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-04-toast"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90002, { title: 'Other Show', key: p.getKey, download: { items: [{ title: 'x', link: 'x' }], name: 'x', options: {} } }); Door.jobFailed(90002, 'Download', no); JSON.stringify([p.getError, p.getFix.label === words.t('action-try-again'), p.getActing])",
+  "expect": "[\"It did not answer.\",true,false]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90003, { title: 'Other Show', key: p.getKey, added: { count: 1, pending: false }, follow: {} }); Door.jobFailed(90003, 'Subscribe', no); p.getError === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' It did not answer.'",
+  "expect": true
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90004, { title: 'Other Show', key: p.getKey, client: 'another', follow: { query: 'x', endpoint: 'one', items: [], name: 'x', wire: '', series: -1 } }); Door.torrentsAdded(90004, { count: 1, pending: false }); JSON.stringify([p.getError === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' ' + words.t('downloads-client-switched-no-subscription'), p.getActing])",
+  "expect": "[true,false]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeGet(); 1",
+  "expect": 1
+ },
+ {
+  "log": "9, 10: a show's list is asked for that show at every source, and a name typed for another is gone"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var A = { title: 'Example Show', query: 'Example Show', seriesId: 1, anilistId: 0, cubes: '', total: 12, folderName: 'Example Show' }, B = Object.assign({}, A, { title: 'Other Show', seriesId: 9, folderName: 'Other Show' }); function rel(n) { return { title: '[Lumen] ' + n, link: 'magnet:?xt=urn:btih:' + n, seeders: 3 } } function found(q, e, n) { return { query: q, endpoint: e, items: n.map(rel), groups: [], facts: n.map(function(x, i) { return { episode: i + 1, batch: false, group: 'Lumen', resolution: '1080p', size_bytes: 1, on_disk: i === 0 } }), show: { series_id: 1, title: 'Example Show', path: '', episodes_on_disk: 1, total_episodes: 12 }, best_fit: { available: false } } } frame.item.downloadsQuery = 'typed before'; p.nameText = 'Old name'; p.openGet(B); p.setResult('one', { state: 'done', items: [], facts: [], query: 'Other Show', search: found('Other Show', 'one', ['a', 'b', 'c']) }); p.nameText = 'Old name'; p.listFromGet('one'); JSON.stringify([p.nameText, p.listQuery, p.adoptedFrom, frame.item.downloadsQuery])",
+  "expect": "[\"\",\"Other Show\",\"one\",\"typed before\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var asked = ''; p.searchMore('two'); p.nameText = 'Mine'; p.listQuery",
+  "expect": "Other Show"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function rel(n) { return { title: '[Lumen] ' + n, link: 'magnet:?xt=urn:btih:' + n, seeders: 3 } } function found(q, e, n) { return { query: q, endpoint: e, items: n.map(rel), groups: [], facts: n.map(function(x, i) { return { episode: i + 1, batch: false, group: 'Lumen', resolution: '1080p', size_bytes: 1, on_disk: i === 0 } }), show: { series_id: 1, title: 'Example Show', path: '', episodes_on_disk: 1, total_episodes: 12 }, best_fit: { available: false } } } var res = Object.assign({}, p.searchResults); res.two = { state: 'done', search: found('Other Show', 'two', ['d']) }; p.searchResults = res; p.adoptFrom('two'); JSON.stringify([p.nameText, p.state.endpoint])",
+  "expect": "[\"Mine\",\"two\"]"
+ },
+ {
+  "log": "11: each row sent from a list has its end told, with its own Try again"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; p.adoptFrom('one'); ['a', 'b', 'c'].forEach(function(n, i) { away(90010 + i, { title: '[Lumen] ' + n, key: p.listKey, links: ['magnet:?xt=urn:btih:' + n], download: { items: [{ title: n, link: n }], name: '', options: null } }) }); Door.jobFailed(90010, 'Download', no); Door.torrentsAdded(90011, { count: 1, pending: false }); Door.jobFailed(90012, 'Download', no); JSON.stringify(p.listEnds.map(function(e) { return [e.title, e.ok, !!e.act] }))",
+  "expect": "[[\"[Lumen] a\",false,true],[\"[Lumen] b\",true,false],[\"[Lumen] c\",false,true]]"
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-11-ends"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var end = p.listEnds[2]; p.dropEnd(end); p.listEnds.map(function(e) { return e.title }).join()",
+  "expect": "[Lumen] a,[Lumen] b"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function end(of, ok) { return { of: of, title: 'T', ok: ok, text: 'x', detail: '', label: '', act: null } } function left() { sends.due = []; sends.live = []; return p.listEnds.map(function(e) { return e.of }).join() } p.listEnds = [end('get:L1', false), end('', false), end('get:L2', true)]; p.sendFromList({ title: 'T', follow: { query: 'x' } }); var a = left(); p.sendFromList({ title: 'T', links: ['L1'], download: { items: [] } }); JSON.stringify([a, left()])",
+  "expect": "[\"get:L1\",\"\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function end(of, ok) { return { of: of, title: 'T', ok: ok, text: 'x', detail: '', label: '', act: null } } sends.live = [{ key: p.listKey }]; p.listEnds = [end('get:L1', false), end('get:L2', true), end('get:L3', false)]; p.sendFromList({ title: 'T', links: ['L1'], download: { items: [] } }); sends.due = []; sends.live = []; p.listEnds.map(function(e) { return e.of }).join()",
+  "expect": "get:L2,get:L3"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.state, up = p.listUp === p.listKey && p.listKey !== ''; p.state = Object.assign({}, had, { items: [] }); var none = p.listUp; p.state = had; JSON.stringify([up, none, p.listUp === p.listKey])",
+  "expect": "[true,\"\",true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; sends.half({ added: { count: 1, pending: false }, subscribed: null, taker: { to: [], name: 'Far client' }, error: { message: 'made up', plain: 'It did not answer.' } }).plain === words.t('downloads-sent-torrents', { count: 1, client: 'Far client' }) + ' It did not answer.'",
+  "expect": true
+ },
+ {
+  "log": "6: a show dismissed is used for nothing, and what opens after Subscribe is the new rule's"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.listEnds = []; var had = p.searchShow !== null && p.onDiskCount === 1; p.showDismissed = true; JSON.stringify([had, p.searchShow, p.onDiskCount, p.missingPicks.length])",
+  "expect": "[true,null,0,0]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.showDismissed = false; 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; away(90020, { title: 'Fresh', key: p.listKey, follow: { query: 'x', endpoint: 'one', items: [], name: 'Fresh', wire: '', series: -1 } }); Door.subscribed(90020, { name: 'Fresh', save_path: '/media/anime/Fresh', feed_url: '', pending: false }); JSON.stringify([p.detail.rule, p.detailShow, p.detailTorrents.length])",
+  "expect": "[\"Fresh\",null,0]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.torrents = p.torrents.concat([Object.assign({}, p.torrents[0], { hash: 'e1', name: 'Fresh - 01.mkv', save_path: '/media/anime/Fresh', series_id: null })]); p.detailTorrents.map(function(t) { return t.hash }).join()",
+  "expect": "e1"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); p.clearSearch(); 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(typed, text) { p.clearSearch(); p.startList('Old', typed); input.text = text; p.runSearch(['one']); return p.listQuery } var said = [ask(true, 'New'), ask(false, 'New'), ask(false, '')]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"New\",\"New\",\"Old\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(state) { p.clearSearch(); p.startList('Old', true); p.searchResults = { one: { state: state, search: { items: [] } } }; input.text = 'New'; return p.listAsked() } var said = ['error', 'idle', 'searching', 'done'].map(ask); p.clearSearch(); p.startList('Old', true); p.searchResults = { one: { state: 'error' } }; input.text = 'New'; p.searchMore('one'); said.push(p.listQuery); p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"New\",\"New\",\"Old\",\"Old\",\"New\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); p.startList('Old', false); input.text = 'Old'; p.runSearch(); var said = [p.listQuery, p.listTyped]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"Old\",true]"
+ },
+ {
+  "log": "7, 8: a magnet's exact name first, nothing picked for a person until it is known, and Film only for what names no episode"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.libCards = [card(1, 'Example Show'), card(2, 'Air'), card(3, 'Shown')]; input.text = mag('[Lumen] Example Show 2nd Season - 05 (1080p).mkv'); p.magnet.show",
+  "expect": "Example Show 2nd Season"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify([p.suggestRows.map(function(r) { return r.key }), p.suggestIndex])",
+  "expect": "[[\"lib1\"],0]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.aniJob = 5; Door.searchFinished(5, [hit(70, 'Fairy Example'), hit(71, 'Example Show 2nd Season')]); JSON.stringify([p.suggestRows.map(function(r) { return r.key }), p.suggestIndex])",
+  "expect": "[[\"ani71\",\"lib1\",\"ani70\"],1]"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "wait": 350
+ },
+ {
+  "shot": "named-07-magnet"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); input.stepped(1); var at = p.suggestKey; p.aniHits = [hit(72, 'Example Show 2nd Season'), hit(71, 'Example Show 2nd Season')]; JSON.stringify([at, p.suggestRows[p.suggestIndex - 1].key])",
+  "expect": "[\"lib1\",\"lib1\"]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); input.text = mag('[Lumen] Unknown Thing - 05 (1080p).mkv'); p.aniJob = 6; Door.jobFailed(6, 'SearchProvider', { message: 'x' }); JSON.stringify([p.aniState, p.suggestIndex, p.suggestCount])",
+  "expect": "[\"failed\",0,1]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); input.text = mag('Example Film (2020) 1080p BluRay.mkv'); var before = p.suggestIndex; p.aniJob = 7; Door.searchFinished(7, [hit(80, p.matchText, 'MOVIE')]); JSON.stringify([before, p.suggestIndex === p.suggestRows.length + 1])",
+  "expect": "[0,true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); input.text = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=' + encodeURIComponent('Unknown Thing BD 1080p'); p.aniJob = 8; Door.jobFailed(8, 'SearchProvider', { message: 'x' }); JSON.stringify([p.aniState, p.suggestIndex, p.suggestCount])",
+  "expect": "[\"failed\",0,1]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; driver.item.findItem('downloads-search').text = ''; 1",
+  "expect": 1
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'), m = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; p.tell({ key: '', magnet: m, refused: true, error: { message: 'x' } }); var back = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: { message: 'x' } }); var kept = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: null }); var gone = input.text; input.text = m; p.tell({ key: '', magnet: m, refused: false, error: null }); JSON.stringify([back, kept, gone, input.text === m])",
+  "expect": "[true,true,\"\",true]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.libCards = [card(5, '例の物語'), Object.assign(card(6, 'Shown'), { match_info: { anilist_id: 70 } })]; input.text = mag('例の物語第2期 - 05'); var held = p.suggestRows.map(function(r) { return r.key }).join(); input.text = mag('Unknown Thing BD 1080p'); p.aniJob = 9; Door.searchFinished(9, [hit(70, 'Shown')]); var near = [p.suggestRows.map(function(r) { return r.key }).join(), p.suggestIndex]; p.aniJob = 10; Door.searchFinished(10, []); JSON.stringify([held, near, p.suggestRows.length, p.suggestIndex])",
+  "expect": "[\"lib5\",[\"lib6\",0],0,1]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.libCards = [card(7, 'Example Film', 'Movie')]; input.text = mag('[Lumen] Example Film - 05 (1080p).mkv'); var alone = p.suggestIndex; p.aniJob = 11; Door.searchFinished(11, [hit(81, 'Example Film')]); JSON.stringify([p.suggestRows.map(function(r) { return r.key }), alone, p.suggestIndex])",
+  "expect": "[[\"lib7\",\"ani81\"],0,2]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); function at(id, title, folder, ani) { var c = card(id, title); c.titles.folder = folder; c.match_info = { anilist_id: ani }; return c } function keys() { return [p.suggestRows.map(function(r) { return r.key }).join(), p.suggestIndex] } p.libCards = [at(9, 'Example Show 2nd Season', 'Example Show', 92), at(8, 'Example Show', 'Example Show S1', 91)]; input.text = mag('[Lumen] Example Show - 05 (1080p).mkv'); var said = [keys()]; p.aniJob = 12; Door.searchFinished(12, [hit(92, 'Example Show 2nd Season'), hit(91, 'Example Show')]); said.push(keys()); p.libCards = p.libCards.slice(0, 1); said.push(keys()); JSON.stringify(said)",
+  "expect": "[[\"lib8,lib9\",1],[\"lib8,lib9\",1],[\"ani91,lib9\",1]]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); input.text = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; 1"
+ },
+ {
+  "until": "frame.item.pageItem.aniState === 'failed'",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify([p.magnetOk, p.suggestIndex, p.showKey({ seriesId: -1, anilistId: 0, title: '例の物語' }) !== p.showKey({ seriesId: -1, anilistId: 0, title: '別の物語' })])",
+  "expect": "[true,0,true]"
+ },
+ {
+  "log": "14: a change waiting in Settings goes on top of the client picked since"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.running = null; frame.item.go('settings', { tab: 'downloads' }); 1",
+  "expect": 1
+ },
+ {
+  "until": "driver.item.findItem('downloads-client-mode') !== null",
+  "timeout": 10000
+ },
+ {
+  "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); function c(id, url) { return { id: id, name: id, url: url, username: 'you', has_password: true } } var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Existing', active_client: 'a', torrent_url: 'http://198.51.100.1:1', torrent_username: 'you', saved_clients: [c('a', 'http://198.51.100.1:1'), c('b', 'http://198.51.100.2:2')], rolling: { big: true, ahead: 12, over: 30, delete_watched: true, keep_watched: 1 } }); var mine = tab.copy(base), now = tab.copy(base); mine.rolling.ahead = 20; tab.use(now, now.saved_clients[1]); var r1 = tab.merged(base, tab.copy(mine), tab.copy(now)); tab.setActive(mine, 'url', 'http://198.51.100.3:3'); mine.torrent_url = 'http://198.51.100.3:3'; var r2 = tab.merged(base, tab.copy(mine), tab.copy(base)), r3 = tab.merged(base, tab.copy(mine), tab.copy(now)); var own = tab.copy(base); tab.use(own, own.saved_clients[1]); var r4 = tab.merged(base, own, tab.copy(base)); function say(r) { return [r.settings.active_client, r.settings.torrent_url, r.settings.saved_clients[0].url, r.settings.rolling.ahead, r.sameClient].join(' ') } JSON.stringify([say(r1), say(r2), say(r3), say(r4)])",
+  "expect": "[\"b http://198.51.100.2:2 http://198.51.100.1:1 20 false\",\"a http://198.51.100.3:3 http://198.51.100.3:3 20 true\",\"b http://198.51.100.2:2 http://198.51.100.3:3 20 false\",\"b http://198.51.100.2:2 http://198.51.100.1:1 12 true\"]"
+ },
+ {
+  "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Auto', active_client: '', torrent_url: 'http://localhost:8080', torrent_username: '', saved_clients: [] }); var now = Object.assign(tab.copy(base), { torrent_mode: 'Managed', torrent_url: 'http://127.0.0.1:1', torrent_username: 'own' }); var mine = Object.assign(tab.copy(base), { torrent_mode: 'Existing', torrent_url: 'http://198.51.100.4:4', torrent_username: 'you' }); function say(r) { return [r.settings.torrent_mode, r.settings.torrent_url, r.settings.torrent_username, r.sameClient].join(' ') } JSON.stringify([say(tab.merged(base, tab.copy(mine), tab.copy(now))), say(tab.merged(base, tab.copy(base), tab.copy(now)))])",
+  "expect": "[\"Existing http://198.51.100.4:4 you true\",\"Managed http://127.0.0.1:1 own false\"]"
+ },
+ {
+  "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); function c(id, url) { return { id: id, name: id, url: url, username: '', has_password: false } } var home = 'http://localhost:8080', away = 'http://198.51.100.5:5'; var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Auto', active_client: '', torrent_url: home, torrent_username: '', saved_clients: [] }); var found = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'default', saved_clients: [c('default', home)] }), own = Object.assign(tab.copy(base), { torrent_mode: 'Managed', torrent_url: 'http://127.0.0.1:1', torrent_username: 'own' }), other = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'c2', torrent_url: away, saved_clients: [c('c2', away)] }); function say(mine, now) { var once = tab.merged(base, tab.copy(mine), tab.copy(now)), r = tab.merged(now, tab.copy(once.settings), tab.copy(now)), s = r.settings; return [s.torrent_mode, s.active_client || '-', s.torrent_url, s.torrent_username || '-', s.saved_clients.map(function(x) { return x.id }).join('+') || '-', once.sameClient && r.sameClient].join(' ') } var typed = Object.assign(tab.copy(base), { torrent_username: 'you' }), mode = Object.assign(tab.copy(base), { torrent_mode: 'Existing' }); JSON.stringify([say(typed, own), say(typed, found), say(mode, found), say(base, found), say(typed, other), say(Object.assign(tab.copy(base), { torrent_mode: 'Managed' }), own)])",
+  "expect": "[\"Auto - http://localhost:8080 you - true\",\"Auto - http://localhost:8080 you - true\",\"Existing - http://localhost:8080 - - true\",\"Existing default http://localhost:8080 - default false\",\"Existing c2 http://198.51.100.5:5 - c2 false\",\"Managed - http://127.0.0.1:1 own - true\"]"
+ },
+ {
+  "log": "Removals go on in the page they were asked on, and a failure says whose it was and what is left"
+ },
+ {
+  "eval": "frame.item.go('downloads'); 1"
+ },
+ {
+  "until": "driver.item.pageReady('downloads')",
+  "timeout": 15000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function one(n) { return { target: { title: n, rule: '', hashes: [n], series: -1 }, choice: { torrents: true, files: false }, keys: [] } } p.running = one('Example Show'); p.runningJob = 90100; p.queue = [one('Other Show'), Object.assign(one('Third Show'), { target: { title: 'Third Show', rule: '', hashes: ['x', 'y'], series: -1 } })]; sends.jobs = { held: p }; frame.item.go('library'); 1"
+ },
+ {
+  "until": "driver.item.pageReady('library')",
+  "timeout": 15000
+ },
+ {
+  "eval": "frame.item.go('downloads', { search: true }); 1"
+ },
+ {
+  "until": "driver.item.pageReady('downloads') && frame.item.downloadSends.page !== frame.item.downloadSends.jobs.held",
+  "timeout": 15000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var held = sends.jobs.held, kept = held ? held.queue.length : -1; Door.jobFailed(90100, 'RemoveShow', { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: '' }); var said = driver.item.findItem('toast-text').text; var after = held ? held.queue.length + (held.running ? 1 : 0) : -1; sends.jobs = {}; JSON.stringify([kept, after, said === words.t('downloads-send-said', { title: 'Example Show', text: 'It did not answer. ' + words.t('downloads-removals-stopped', { count: 3 }) })])",
+  "expect": "[2,0,true]"
+ },
+ {
+  "shot": "named-removals-stopped"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.startList('L', true); p.selected = { L1: true, L2: true }; var s = { title: 'One', key: p.listKey, links: ['L1'], added: { count: 1, pending: false }, subscribed: null, error: null, refused: false, download: {}, follow: null, taker: { to: [], name: 'Far client' } }; p.tell(s); sends.live = [Object.assign({}, s, { key: 'elsewhere' })]; var going = [p.pendingFor('elsewhere'), p.pendingFor(p.listKey), p.pendingFor('')]; sends.live = []; JSON.stringify([Object.keys(p.selected).join(), going])",
+  "expect": "[\"L2\",[true,false,false]]"
+ }
+]
