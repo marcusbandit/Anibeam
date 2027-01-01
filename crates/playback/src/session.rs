@@ -69,6 +69,8 @@ pub struct Session {
     pub episode_key: String,
     /// None for an extra, which has no episode number of its own.
     pub number: Option<f64>,
+    /// The file's own season, 1 for one that names none.
+    pub season: u32,
     pub is_extra: bool,
     pub is_film: bool,
     pub anilist_id: Option<u64>,
@@ -693,6 +695,7 @@ pub fn open_for(
             series: f.series,
             episode_key: f.episode_key.clone(),
             number: (!f.is_extra).then_some(f.number),
+            season: f.season.unwrap_or(1),
             is_extra: f.is_extra,
             is_film,
             anilist_id: s.anilist_id,
@@ -975,7 +978,18 @@ fn mark(playback: &Playback, s: &Session) {
     if hidden {
         return;
     }
-    if let Err(e) = writes::mark_as(&playback.trackers, s.profile, s.series, number) {
+    // A list entry holds one season. An episode of another is only finished
+    // here (#2165), which `complete` does.
+    match writes::counts(&playback.trackers, s.series, s.season) {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(e) => {
+            tracing::debug!("the mark rule read no season for series {}: {e}", s.series);
+            return;
+        }
+    }
+    let season = Some(s.season);
+    if let Err(e) = writes::mark_as(&playback.trackers, s.profile, s.series, number, season) {
         tracing::debug!("the mark rule wrote nothing for series {}: {e}", s.series);
     }
 }
@@ -996,6 +1010,7 @@ fn complete(playback: &Playback, s: &Session) -> Result<(), CoreError> {
     // seconds of forward play, the view rule. A scrub to the credits or a file
     // that ends at once still completes the episode, but adds no finish.
     let watched = s.viewed;
+    let alone = record && s.season == 0 && writes::specials_alone(&playback.trackers, series)?;
     playback.services.store.tx(move |tx| {
         tx.execute(
             "DELETE FROM resume_points WHERE profile_id = ?3 AND series_id = ?1 AND episode_key = ?2",
@@ -1007,7 +1022,7 @@ fn complete(playback: &Playback, s: &Session) -> Result<(), CoreError> {
                  ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
                 params![series as i64, key, now, profile as i64],
             )?;
-            anibeam_trackers::local::finish_rewatch(tx, profile, series, &key, now)?;
+            anibeam_trackers::local::finish_rewatch(tx, profile, series, &key, alone, now)?;
         }
         if record && watched {
             anibeam_library::history::log_finish(
@@ -1159,6 +1174,7 @@ mod tests {
             series: 2,
             episode_key: "3".to_string(),
             number: (!is_extra).then_some(3.0),
+            season: 1,
             is_extra,
             is_film: false,
             anilist_id: Some(1),

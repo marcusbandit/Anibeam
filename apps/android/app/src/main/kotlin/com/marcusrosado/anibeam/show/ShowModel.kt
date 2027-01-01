@@ -256,6 +256,8 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
                     put("series", series)
                     put("progress", target)
                     put("season", season)
+                    // The episode it was set on, which tells an untick from a tick
+                    put("episode", mine.anchor)
                 }
                 if (before != null && kotlin.math.abs(target - before) > 1) {
                     val text = if (target > before) tr("mark-watched-up-to", "episode" to target)

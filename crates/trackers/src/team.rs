@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU16, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use anibeam_contract::Tracker;
+use anibeam_foundation::above::Above;
 use anibeam_foundation::services::Services;
+use anibeam_library::Hosts;
 use anibeam_net::Net;
 
 /// The loopback port both providers redirect back to. Registered on their
@@ -44,6 +46,9 @@ pub struct Trackers {
     pub(crate) signed_out: Mutex<HashSet<(u64, Tracker)>>,
     /// A test's stand-in for the app id a launch retires (#1416), by SHA-256.
     pub retired_mal_sha256: OnceLock<String>,
+    /// Other Anibeams' libraries, as `Library::hosts`: which season a list entry
+    /// holds is read over every device's episodes (#2165).
+    pub hosts: Above<dyn Hosts>,
 }
 
 impl Trackers {
@@ -59,6 +64,7 @@ impl Trackers {
             owed_alarm: Default::default(),
             signed_out: Default::default(),
             retired_mal_sha256: Default::default(),
+            hosts: Above::default(),
         }
     }
 }

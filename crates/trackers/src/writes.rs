@@ -35,8 +35,9 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
 use anibeam_foundation::trust::OWNER;
-use anibeam_library::classifier::parse_episode_key;
-use anibeam_library::history::How;
+use anibeam_library::classifier::{number_key, parse_episode_key};
+use anibeam_library::history::{How, log_finish};
+use anibeam_library::{cards, overlay};
 use anibeam_metadata::apply::card_for;
 use anibeam_metadata::fetch::message_of;
 use anibeam_net::anilist::{
@@ -218,8 +219,16 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
 /// Marks an episode watched on every connected tracker. The number is
 /// floored, since a tracker counts whole episodes and 12.5 is still the
 /// twelfth.
-pub fn mark(trackers: &Arc<Trackers>, series: u64, episode: f64) -> Result<u64, CoreError> {
-    mark_as(trackers, OWNER, series, episode)
+///
+/// An episode of a season the list entry does not hold changes nothing there
+/// (#2165): it is finished on this device, with no job, and answers None.
+pub fn mark(
+    trackers: &Arc<Trackers>,
+    series: u64,
+    episode: f64,
+    season: Option<u32>,
+) -> Result<Option<u64>, CoreError> {
+    mark_as(trackers, OWNER, series, episode, season)
 }
 
 /// [`mark`] on one profile's accounts (#632): another person's player marks
@@ -229,7 +238,8 @@ pub fn mark_as(
     profile: u64,
     series: u64,
     episode: f64,
-) -> Result<u64, CoreError> {
+    season: Option<u32>,
+) -> Result<Option<u64>, CoreError> {
     let target = trackers
         .services
         .store
@@ -243,8 +253,18 @@ pub fn mark_as(
             ),
         ));
     }
-    let episode = episode.floor() as u32;
     let guarded = guard_reach(&trackers.services, &target, true);
+    if let Some(season) = season
+        && !counts(trackers, series, season)?
+    {
+        // No list is asked, so none has to be connected
+        if !matches!(guarded, Err(CoreError::NotConnected { .. })) {
+            guarded?;
+        }
+        finish_here(trackers, profile, series, season, episode)?;
+        return Ok(None);
+    }
+    let episode = episode.floor() as u32;
     if matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
         owed::keep_for_sign_in(trackers, &target, episode, false);
     }
@@ -261,7 +281,7 @@ pub fn mark_as(
     let slot = if finished {
         match trackers.rewatching.hold(profile, series) {
             Ok(slot) => Some(slot),
-            Err(Some(job)) => return Ok(job),
+            Err(Some(job)) => return Ok(Some(job)),
             // The first mark is between taking the slot and starting its
             // job, so there is no job to answer with yet.
             Err(None) => {
@@ -305,6 +325,80 @@ pub fn mark_as(
         },
         slot,
     )
+    .map(Some)
+}
+
+/// Episodes as season and number.
+type Numbered = Vec<(u32, f64)>;
+
+/// The season and number of every episode of a series on every device whose
+/// library is read, as the pages tick them, and the format of its match.
+fn held(trackers: &Trackers, series: u64) -> Result<(Numbered, Option<String>), CoreError> {
+    let images = trackers.services.paths.images_dir();
+    let (ours, card) = trackers.services.store.read(|c| {
+        let card = cards::cards_for(c, &images, &[series])?.pop();
+        Ok((local::episodes(c, series)?, card))
+    })?;
+    let mut theirs = Vec::new();
+    if let (Some(card), Some(hosts)) = (&card, trackers.hosts.get()) {
+        theirs = overlay::held_elsewhere(card, &hosts.libraries());
+    }
+    let episodes = cards::on_every_device(ours, theirs);
+    Ok((episodes, card.and_then(|c| c.format)))
+}
+
+/// Whether any of these is an episode of a season and not a special.
+fn numbered(episodes: &[(u32, f64)]) -> bool {
+    episodes.iter().any(|(s, n)| *s > 0 && *n > 0.0)
+}
+
+/// Whether specials are all that any device has of a series.
+pub fn specials_alone(trackers: &Trackers, series: u64) -> Result<bool, CoreError> {
+    Ok(!numbered(&held(trackers, series)?.0))
+}
+
+/// Whether a write within `season` is about the season the list entry holds.
+pub fn counts(trackers: &Trackers, series: u64, season: u32) -> Result<bool, CoreError> {
+    let (episodes, format) = held(trackers, series)?;
+    Ok(cards::on_the_entry(&episodes, format.as_deref(), season))
+}
+
+/// One episode finished on this device and nowhere else, as [`mark_here`]
+/// finishes several.
+fn finish_here(
+    trackers: &Trackers,
+    profile: u64,
+    series: u64,
+    season: u32,
+    episode: f64,
+) -> Result<(), CoreError> {
+    let services = &trackers.services;
+    let now = time::now_secs();
+    let key = number_key(Some(season), episode);
+    let alone = season == 0 && specials_alone(trackers, series)?;
+    services.store.tx(move |tx| {
+        let who = params![profile as i64, series as i64, key];
+        let before: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM completed
+                 WHERE profile_id = ?1 AND series_id = ?2 AND episode_key = ?3)",
+            who,
+            |r| r.get(0),
+        )?;
+        if !before {
+            log_finish(tx, profile, series, &key, now, How::Marked)?;
+        }
+        tx.execute(
+            "INSERT INTO completed (profile_id, series_id, episode_key, at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
+            params![profile as i64, series as i64, key, now],
+        )?;
+        local::finish_rewatch(tx, profile, series, &key, alone, now)?;
+        Ok(())
+    })?;
+    if profile == OWNER {
+        push_card(services, series, "watched episode set here");
+    }
+    Ok(())
 }
 
 /// How long a film's list must have stood still before watching it again
@@ -314,9 +408,10 @@ const FILM_REWATCH_GAP: i64 = 12 * 3600;
 /// Whether this mark finishes a completed show a second time: the list
 /// says Completed, the episode is the last one, and the first episode was
 /// watched to the end here since the list last changed, so the show was
-/// watched again from its start. A film has no first episode to go by, so
-/// it counts when the list has not changed in twelve hours. Playing only the
-/// last episode again is not a rewatch, a list with no stamp gives no
+/// watched again from its start. That is episode 1 of the first season on
+/// disk, the one the list holds (#2165). A film has no first episode to go
+/// by, so it counts when the list has not changed in twelve hours. Playing
+/// only the last episode again is not a rewatch, a list with no stamp gives no
 /// evidence, and a show with no published total is never finished at all.
 fn finished_again(
     conn: &Connection,
@@ -345,7 +440,11 @@ fn finished_again(
         "SELECT EXISTS (SELECT 1 FROM completed c
              JOIN files f ON f.series_id = c.series_id AND f.episode_key = c.episode_key
              WHERE c.profile_id = ?3 AND c.series_id = ?1 AND f.kind = 'episode'
-               AND f.number >= 1 AND f.number < 2 AND c.at > ?2)",
+               AND f.number >= 1 AND f.number < 2 AND c.at > ?2
+               AND COALESCE(f.season, 1) = COALESCE((
+                   SELECT MIN(COALESCE(season, 1)) FROM files
+                   WHERE series_id = ?1 AND kind = 'episode' AND number > 0
+                     AND COALESCE(season, 1) > 0), 0))",
         params![target.series as i64, updated_at, target.profile as i64],
         |r| r.get(0),
     )?;
@@ -520,7 +619,9 @@ fn cached_id(target: &Targets, main: Tracker) -> Option<(Tracker, u64)> {
 /// or a matched show with no tracker connected) keeps its watched episodes here
 /// instead (#1569): the episodes of `season` up to `progress` are marked
 /// completed on this device and the ones after it are not, at once, with no
-/// job. None then, where a tracker write answers with its job.
+/// job. None then, where a tracker write answers with its job. A count in a
+/// season the list entry does not hold is kept here the same way, whatever is
+/// connected (#2165).
 pub fn set_progress(
     trackers: &Arc<Trackers>,
     series: u64,
@@ -551,12 +652,20 @@ pub fn set_progress_as(
             .store
             .read(|c| local::status(c, profile, series))?
             == Some(ListStatus::Repeating);
-        if rewatching {
+        // A special beside the seasons is no place in them
+        let special = season == Some(0) && !specials_alone(trackers, series)?;
+        if rewatching && !special {
             let now = time::now_secs();
             trackers.services.store.tx(move |tx| {
                 local::begin_rewatch(tx, profile, series, season, progress, now)?;
                 let whole = f64::from(progress);
-                let status = match local::is_last(tx, series, season.unwrap_or(1), whole)? {
+                let status = match local::is_last(
+                    tx,
+                    series,
+                    season.unwrap_or(1),
+                    whole,
+                    season == Some(0),
+                )? {
                     true => ListStatus::Completed,
                     false => ListStatus::Repeating,
                 };
@@ -574,13 +683,15 @@ pub fn set_progress_as(
             progress,
             season.unwrap_or(1),
         )?;
-        let whole = trackers
-            .services
-            .store
-            .read(|c| local::counts_the_entry(c, series, season.unwrap_or(1)))?;
-        if whole {
+        if counts(trackers, series, season.unwrap_or(1))? {
             owed::keep_for_sign_in(trackers, &target, progress, true);
         }
+        return Ok(None);
+    }
+    if let Some(season) = season
+        && !counts(trackers, series, season)?
+    {
+        mark_here(&trackers.services, profile, series, progress, season)?;
         return Ok(None);
     }
     owed::keep_for_sign_in(trackers, &target, progress, true);

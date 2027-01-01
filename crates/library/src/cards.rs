@@ -30,9 +30,9 @@ pub const CUBES_MAX: u32 = 400;
 
 /// The seasons a tracker's progress counts, among episodes given as season and number: the
 /// first one, and a later one whose numbers run on from the seasons before it. Season 0 only
-/// where there is no other and the entry, of `format`, is a special's own: beside a show's
-/// entry the count is of episodes that are not here (#2155). The same rule as
-/// `counts_the_entry` in the trackers crate, which decides what a mark sends.
+/// where there is no other and the entry, of `format`, is not a TV show's: beside one of those
+/// the count is of episodes that are not here (#2155). [`on_the_entry`] is the same rule for
+/// what a mark sends.
 pub(crate) fn counted_seasons(
     episodes: impl Iterator<Item = (u32, f64)>,
     format: Option<&str>,
@@ -56,10 +56,61 @@ pub(crate) fn counted_seasons(
         last = to.max(last);
     }
     if counted.is_empty() {
-        let own = specials && specials_are_episodes(format);
+        let own = specials && format.is_some_and(|f| f != "TV");
         counted.insert(if own { 0 } else { 1 });
     }
     counted
+}
+
+/// Whether a mark within `season` is about what the list entry holds, among every episode the
+/// show has on any device (#2165): a season the entry's count goes through, or one before all
+/// of them. Specials alone go to an entry of any format but TV, one not known included.
+pub fn on_the_entry(episodes: &[(u32, f64)], format: Option<&str>, season: u32) -> bool {
+    let real = episodes.iter().any(|(s, n)| *s > 0 && *n > 0.0);
+    if season == 0 {
+        return !real && format != Some("TV");
+    }
+    let counted = counted_seasons(episodes.iter().copied(), format);
+    !real || counted.contains(&season) || counted.first().is_some_and(|first| season < *first)
+}
+
+/// Every device's episodes of one show, as [`on_the_entry`] reads them: `ours`, this device's
+/// own, and `theirs`, with the season None where the file names none. Such a one may be of any
+/// season, so it says nothing beside episodes of this device's own, and is season 1's without.
+pub fn on_every_device(
+    mut ours: Vec<(u32, f64)>,
+    theirs: impl IntoIterator<Item = (Option<u32>, f64)>,
+) -> Vec<(u32, f64)> {
+    let real = ours.iter().any(|(s, n)| *s > 0 && *n > 0.0);
+    let placed = |(season, n): (Option<u32>, f64)| Some((season.or((!real).then_some(1))?, n));
+    ours.extend(theirs.into_iter().filter_map(placed));
+    ours
+}
+
+/// [`SeriesDetail::on_entry`] of a page whose show has `episodes`, over every device.
+pub(crate) fn seasons_on_entry(detail: &SeriesDetail, episodes: &[(u32, f64)]) -> Vec<u32> {
+    let files = detail.episodes.iter().chain(&detail.unmatched_files);
+    let absent = detail.absent.iter().map(|a| a.season);
+    let rows: BTreeSet<u32> = (files.map(|e| e.season).chain(absent))
+        .map(|season| season.unwrap_or(1))
+        .collect();
+    let format = detail.card.format.as_deref();
+    rows.into_iter()
+        .filter(|season| on_the_entry(episodes, format, *season))
+        .collect()
+}
+
+/// Whether the card's match has an entry on a tracker's list.
+pub(crate) fn has_entry(card: &SeriesCard) -> bool {
+    let m = card.match_info.as_ref();
+    m.is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some())
+}
+
+/// The season a mark on an episode with no file goes with, where that is not `season`: its
+/// number is the list entry's own, and `season` only the newest one on disk (#2165).
+pub(crate) fn counts_in(counted: &BTreeSet<u32>, season: Option<u32>) -> Option<u32> {
+    let apart = !counted.contains(&season.unwrap_or(1));
+    counted.first().copied().filter(|_| apart)
 }
 
 /// Which episodes a tracker's progress says are watched: those of the seasons it counts, from
@@ -747,26 +798,32 @@ impl Snapshot {
     /// What counts as watched for the disk counts and the deletes across the library, where
     /// nobody has looked at the ticks first. A folder with more than one season may be matched
     /// to any of them, so there the tracker's progress counts for nothing and only what was
-    /// finished here does.
+    /// finished here does. So it is with specials alone, but for an entry of specials or OVAs.
     pub fn watched_of(&self, row: &SeriesRow) -> Watched<'_> {
         let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
         let on_disk: BTreeSet<u32> = episodes.map(season_of).collect();
-        let sure = on_disk.len() <= 1;
+        let format = row.media.as_ref().and_then(|m| m.format.as_deref());
+        let specials = on_disk.contains(&0);
+        let sure = on_disk.len() <= 1 && (!specials || specials_are_episodes(format));
         let seasons = sure.then(|| self.counted_seasons(row));
         self.watched_in(row, seasons.unwrap_or_default())
     }
 
-    fn counted_seasons(&self, row: &SeriesRow) -> BTreeSet<u32> {
+    pub(crate) fn counted_seasons(&self, row: &SeriesRow) -> BTreeSet<u32> {
         let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
         let format = row.media.as_ref().and_then(|m| m.format.as_deref());
         counted_seasons(episodes.map(|f| (season_of(f), f.number)), format)
     }
 
-    /// The files of `row` played to the end here.
+    /// The files of `row` played to the end here, in a rewatch under way or before it.
     pub(crate) fn finished_here(&self, row: &SeriesRow) -> HashSet<u64> {
-        let w = self.ticks_of(row);
+        let done = self.completed.get(&row.id).into_iter().flatten();
+        let done: HashSet<&str> = done.map(|(key, _)| key.as_str()).collect();
         let files = self.files_of(row.id).iter();
-        files.filter(|f| w.here(f)).map(|f| f.id).collect()
+        files
+            .filter(|f| f.is_episode && done.contains(f.episode_key.as_str()))
+            .map(|f| f.id)
+            .collect()
     }
 
     fn watched_in(&self, row: &SeriesRow, seasons: BTreeSet<u32>) -> Watched<'_> {
@@ -1259,14 +1316,47 @@ mod tests {
         // Season 3 starts again, and neither a special nor an episode 0 is a start
         assert_eq!(counted(&[(1, 12.0), (2, 13.0), (3, 1.0)]), [1, 2]);
         assert_eq!(counted(&[(0, 1.0), (1, 0.0), (2, 1.0)]), [2]);
-        // Specials alone are counted by a special's own entry, and not by the show's
+        // Specials alone are counted by an entry of their own, and not by a TV show's
         let specials = [(0, 1.0), (0, 2.0)];
         assert_eq!(counted(&specials), [1]);
-        for (format, season) in [("SPECIAL", 0), ("OVA", 0), ("MOVIE", 1)] {
+        for (format, season) in [
+            ("SPECIAL", 0),
+            ("OVA", 0),
+            ("ONA", 0),
+            ("TV_SHORT", 0),
+            ("TV", 1),
+        ] {
             let seasons = counted_seasons(specials.into_iter(), Some(format));
             assert_eq!(seasons, BTreeSet::from([season]), "{format}");
         }
         assert_eq!(counted(&[]), [1]);
+    }
+
+    #[test]
+    fn a_mark_is_on_the_entry_in_the_seasons_it_counts() {
+        let two = [(1, 1.0), (1, 12.0), (2, 1.0), (2, 12.0)];
+        let on = |rows: &[(u32, f64)], season| on_the_entry(rows, Some("TV"), season);
+        assert!(on(&two, 1) && !on(&two, 2) && !on(&two, 0));
+        assert!(on(&two[2..], 2) && on(&two[2..], 1));
+        assert!(on(&[(1, 12.0), (2, 13.0)], 2));
+        // A season with no episode anywhere, and a show with none at all
+        assert!(!on(&two[..2], 2));
+        assert!(on(&[], 1) && on(&[], 2));
+        let specials = [(0, 1.0), (0, 2.0)];
+        for (format, counts) in [(Some("TV"), false), (Some("ONA"), true), (None, true)] {
+            assert_eq!(on_the_entry(&specials, format, 0), counts, "{format:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_elsewhere_that_names_no_season_says_nothing_beside_our_own() {
+        let theirs = [(None, 1.0), (Some(3), 1.0)];
+        let ours = vec![(2, 1.0)];
+        assert_eq!(on_every_device(ours, theirs), [(2, 1.0), (3, 1.0)]);
+        // A special is no season to go by
+        let special = vec![(0, 1.0)];
+        let all = [(0, 1.0), (1, 1.0), (3, 1.0)];
+        assert_eq!(on_every_device(special, theirs), all);
     }
 
     #[test]

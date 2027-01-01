@@ -207,6 +207,7 @@ fn the_same_mark_sent_twice_writes_the_tracker_once() {
     let mark = Call::MarkEpisode {
         series,
         episode: 1.0,
+        season: None,
     };
 
     let (status, reply) = call(&rt, &phone, &once, &mark);

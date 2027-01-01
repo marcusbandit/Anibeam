@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use anibeam_core::host::kept::{self, Kept};
 use anibeam_core::host::reach::{Computer, Reach};
+use anibeam_core::net::{Body, FakeHttp};
 use anibeam_core::*;
 use anibeam_host_api as wire;
 use axum::extract::connect_info::MockConnectInfo;
@@ -480,6 +481,7 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
     let marked = a.call(Call::MarkEpisode {
         series: mine,
         episode: 2.0,
+        season: None,
     });
     assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
     std::thread::sleep(Duration::from_millis(300));
@@ -500,4 +502,405 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
     let sent = marks(&stand.posted());
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].contains("once="), "{sent:?}");
+}
+
+/// A phone with AniList connected and a computer, one show of theirs matched to one entry.
+struct Pair {
+    http: Arc<FakeHttp>,
+    phone: Arc<Core>,
+    computer: Arc<Core>,
+    heard: Arc<anibeam_core::events::Collector>,
+    mine: u64,
+    theirs: u64,
+    _dirs: [common::Dir; 2],
+    _rt: tokio::runtime::Runtime,
+}
+
+/// For [`pair`]: files whose names say no season.
+const NO_SEASON: u32 = 99;
+
+/// The two holding these episodes, given as season and number, with the computer read.
+fn pair(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)]) -> Pair {
+    pair_with(on_phone, on_computer, true)
+}
+
+/// [`pair`], with AniList connected or not.
+fn pair_with(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)], tracker: bool) -> Pair {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let http = FakeHttp::new();
+    let (a_dir, a, a_c) = common::open_core_with_http(http.clone());
+    let (b_dir, b, b_c) = common::open_core();
+    for (dir, core, c, held) in [
+        (&b_dir, &b, &b_c, on_computer),
+        (&a_dir, &a, &a_c, on_phone),
+    ] {
+        let folder = dir.path().join("lib").join("Lumo Vante");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (season, n) in held {
+            let name = match *season {
+                NO_SEASON => format!("Lumo Vante - {n:02}.mkv"),
+                season => format!("Lumo Vante S{season:02}E{n:02}.mkv"),
+            };
+            std::fs::write(folder.join(name), b"x").unwrap();
+        }
+        show(dir.path(), core, c, &[]);
+        fixtures::media(4242, "Lumo Vante")
+            .episodes(24)
+            .insert(core);
+        fixtures::match_series(core, id_of(core, "Lumo Vante"), Some(4242), None);
+    }
+    let (theirs, mine) = (id_of(&b, "Lumo Vante"), id_of(&a, "Lumo Vante"));
+    if tracker {
+        fixtures::connect_tracker(&a, Tracker::Anilist, 42, "atok");
+        fixtures::insert_tracker_entry(&a, "anilist", 4242, 12, "watching", None);
+    }
+    a.set_tailscale_status(Some(ALONE.to_vec()));
+    a.set_host_reach(Stand::new(&rt));
+    a.set_host_libraries(true);
+    a.set_host_computers(vec![Computer {
+        address: serve(&rt, &b),
+        key: "ab12".into(),
+    }]);
+    read(&a, &a_c);
+    Pair {
+        http,
+        phone: a,
+        computer: b,
+        heard: a_c,
+        mine,
+        theirs,
+        _dirs: [a_dir, b_dir],
+        _rt: rt,
+    }
+}
+
+/// These numbers of a season.
+fn run(season: u32, numbers: std::ops::RangeInclusive<u32>) -> Vec<(u32, u32)> {
+    numbers.map(|n| (season, n)).collect()
+}
+
+/// The watched episodes of a season on a core's page.
+fn seen(core: &Core, series: u64, season: u32) -> Vec<u32> {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!()
+    };
+    let rows = detail.episodes.iter();
+    rows.filter(|e| e.watched && e.season == Some(season))
+        .map(|e| e.number as u32)
+        .collect()
+}
+
+fn page(core: &Core, series: u64) -> SeriesDetail {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!()
+    };
+    *detail
+}
+
+fn tick(p: &Pair, season: u32, progress: u32) -> Reply {
+    let call = Call::SetProgress {
+        series: p.mine,
+        progress,
+        season: Some(season),
+        episode: None,
+    };
+    p.phone.call(call).unwrap()
+}
+
+/// The computer still lists its library and plays none of it, and the phone has read so.
+fn stop_streaming(p: &Pair) {
+    let get = p.computer.call(Call::GetPreferences).unwrap();
+    let Reply::Preferences { mut preferences } = get else {
+        panic!()
+    };
+    preferences.stream_over_tailscale = false;
+    let off = Call::SetPreferences { preferences };
+    p.computer.call(off).unwrap();
+    read(&p.phone, &p.heard);
+}
+
+fn wrote(http: &FakeHttp) -> bool {
+    http.requests().into_iter().any(
+        |r| matches!(&r.body, Some(Body::Json(v)) if v.to_string().contains("SaveMediaListEntry")),
+    )
+}
+
+/// The player's button on a later season writes no list, so the computer hears of it from this
+/// device, a tracker connected here or not (#2165).
+#[test]
+fn the_button_on_a_later_season_reaches_the_computer_with_a_tracker_connected() {
+    let both = [run(1, 1..=3), run(2, 1..=3)].concat();
+    let p = pair(&both, &both);
+    let marked = p.phone.call(Call::MarkEpisode {
+        series: p.mine,
+        episode: 2.0,
+        season: Some(2),
+    });
+    assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
+    until(Duration::from_secs(10), || {
+        seen(&p.computer, p.theirs, 2) == [2]
+    })
+    .expect("the finish never reached the computer");
+    assert!(!wrote(&p.http));
+}
+
+/// A tick on a later season is kept for the files here. One that was to change an episode only
+/// the computer holds says so, with no list written and nothing changed there (#2165).
+#[test]
+fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
+    let set = |p: &Pair, progress| {
+        let (series, season) = (p.mine, Some(2));
+        p.phone.call(Call::SetProgress {
+            series,
+            progress,
+            season,
+            episode: None,
+        })
+    };
+    let said = |set: Result<Reply, CoreError>| match set {
+        Err(CoreError::Service { code, .. }) => code == "episode-elsewhere",
+        _ => false,
+    };
+    let p = pair(&run(1, 1..=12), &run(2, 1..=5));
+    assert!(said(set(&p, 3)));
+    assert!(seen(&p.phone, p.mine, 2).is_empty());
+    // Nor on a computer that does not stream, whose rows have no file to play
+    stop_streaming(&p);
+    let page = Call::GetSeries { series: p.mine };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    let there = detail.episodes.iter().filter(|e| e.season == Some(2));
+    assert!(there.clone().count() == 5 && there.clone().all(|e| e.file == 0));
+    assert!(said(set(&p, 3)));
+
+    let mine = [run(1, 1..=12), run(2, 1..=3)].concat();
+    let p = pair(&mine, &run(2, 3..=5));
+    // Episode 3 is on both, 4 on the computer alone
+    assert_eq!(set(&p, 3).unwrap(), Reply::Ok);
+    assert_eq!(set(&p, 1).unwrap(), Reply::Ok);
+    assert!(said(set(&p, 4)));
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3]);
+    assert!(seen(&p.computer, p.theirs, 2).is_empty());
+    assert_eq!(seen(&p.phone, p.mine, 1).len(), 12);
+
+    // One watched there after the episode ticked here is not touched, and unticking it is not
+    // done from here
+    let there = Call::SetProgress {
+        series: p.theirs,
+        progress: 5,
+        season: Some(2),
+        episode: None,
+    };
+    p.computer.call(there).unwrap();
+    read(&p.phone, &p.heard);
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4, 5]);
+    assert!(said(set(&p, 0)));
+    for progress in 1..=3 {
+        assert_eq!(set(&p, progress).unwrap(), Reply::Ok);
+    }
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4, 5]);
+    assert!(said(set(&p, 4)));
+    assert!(!wrote(&p.http));
+
+    // An untick is one with unwatched episodes before it too, and none to end on
+    for (theirs, progress) in [(4..=5, 4), (5..=5, 4)] {
+        let p = pair(&mine, &run(2, theirs));
+        p.computer
+            .call(Call::SetProgress {
+                series: p.theirs,
+                progress: 5,
+                season: Some(2),
+                episode: None,
+            })
+            .unwrap();
+        read(&p.phone, &p.heard);
+        assert!(seen(&p.phone, p.mine, 2).ends_with(&[5]));
+        assert!(said(set(&p, progress)));
+    }
+
+    // Unticking episode 5 there sends the count a tick on 4 here does, so the page names it
+    let mine = [run(1, 1..=12), run(2, 1..=4)].concat();
+    let p = pair(&mine, &run(2, 5..=5));
+    let there = Call::SetProgress {
+        series: p.theirs,
+        progress: 5,
+        season: Some(2),
+        episode: None,
+    };
+    p.computer.call(there).unwrap();
+    read(&p.phone, &p.heard);
+    let on = |episode| {
+        p.phone.call(Call::SetProgress {
+            series: p.mine,
+            progress: 4,
+            season: Some(2),
+            episode: Some(episode),
+        })
+    };
+    assert_eq!(on(4.0).unwrap(), Reply::Ok);
+    assert!(said(set(&p, 3)));
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 5]);
+    assert!(said(on(5.0)));
+}
+
+/// With no match an episode has the season it is listed under, so the computer's takes the
+/// place of the one missing here.
+#[test]
+fn an_episode_the_computer_holds_of_an_unmatched_show_is_listed_once() {
+    let mine = [run(1, 1..=2), run(2, 1..=4), run(2, 6..=6)].concat();
+    let p = pair(&mine, &run(2, 5..=5));
+    fixtures::match_series(&p.phone, p.mine, None, None);
+    let detail = page(&p.phone, p.mine);
+    let there = |e: &&Episode| (e.season, e.number) == (Some(2), 5.0);
+    assert_eq!(detail.episodes.iter().filter(there).count(), 1);
+    assert_eq!(detail.absent, []);
+}
+
+/// Which season the entry holds is read over every device's episodes: season 1 on the computer
+/// keeps season 2 here off the list, and a season numbered on from it goes there.
+#[test]
+fn the_entrys_season_is_read_over_every_device() {
+    let p = pair(&run(2, 1..=12), &run(1, 1..=12));
+    assert_eq!(tick(&p, 2, 4), Reply::Ok);
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4]);
+    assert!(!wrote(&p.http));
+
+    let p = pair(&run(1, 1..=12), &run(2, 13..=24));
+    let set = tick(&p, 2, 13);
+    assert!(matches!(set, Reply::Started { .. }), "{set:?}");
+
+    // Files there that name no season do not make this device's own a later one
+    let p = pair(&run(2, 1..=12), &run(NO_SEASON, 1..=12));
+    let set = tick(&p, 2, 4);
+    assert!(matches!(set, Reply::Started { .. }), "{set:?}");
+    // And the page reads the count the same way, of both
+    fixtures::insert_tracker_entry(&p.phone, "anilist", 4242, 4, "watching", None);
+    let detail = page(&p.phone, p.mine);
+    assert_eq!(detail.on_entry, [1, 2]);
+    for season in [Some(2), None] {
+        let rows = detail.episodes.iter().filter(|e| e.season == season);
+        let ticks: Vec<bool> = rows.map(|e| e.watched).collect();
+        assert_eq!(ticks, [[true; 4], [false; 4], [false; 4]].concat());
+    }
+}
+
+/// A page says which of its seasons are on the entry by every file the show has, one past its
+/// last episode included, as the tick does.
+#[test]
+fn a_page_says_which_seasons_are_on_the_entry() {
+    let two = [run(1, 1..=2), run(2, 3..=4)].concat();
+    let p = pair(&two, &two);
+    assert_eq!(page(&p.phone, p.mine).on_entry, [1, 2]);
+    assert_eq!(page(&p.computer, p.theirs).on_entry, [1, 2]);
+
+    let stray = [two, run(1, 25..=25)].concat();
+    let p = pair(&stray, &stray);
+    for (core, series) in [(&p.phone, p.mine), (&p.computer, p.theirs)] {
+        let detail = page(core, series);
+        assert_eq!(detail.unmatched_files.len(), 1);
+        assert_eq!(detail.on_entry, [1]);
+    }
+    assert_eq!(tick(&p, 2, 3), Reply::Ok);
+    assert!(!wrote(&p.http));
+}
+
+/// A list's rewatch of season 1, which only the computer holds, leaves what was finished of
+/// season 2 here.
+#[test]
+fn a_rewatch_of_a_season_held_elsewhere_leaves_this_one_alone() {
+    let p = pair(&run(2, 1..=6), &run(1, 1..=12));
+    let long_ago = anibeam_core::time::now_secs() - 90 * 86_400;
+    for key in ["S02E01", "S02E02", "S02E03"] {
+        fixtures::insert_completed(&p.phone, p.mine, key, long_ago);
+    }
+    fixtures::insert_tracker_entry(&p.phone, "anilist", 4242, 2, "repeating", None);
+    assert_eq!(seen(&p.phone, p.mine, 1), [1, 2]);
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3]);
+    let page = Call::GetSeries { series: p.mine };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    let next = detail.episodes.iter().find(|e| e.next_up).unwrap();
+    assert_eq!((next.season, next.number), (Some(1), 3.0));
+
+    // With season 1 not to be played from there, no episode of season 2 stands in for it
+    for key in ["S02E04", "S02E05", "S02E06"] {
+        fixtures::insert_completed(&p.phone, p.mine, key, long_ago);
+    }
+    stop_streaming(&p);
+    let page = Call::GetSeries { series: p.mine };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    assert_eq!(seen(&p.phone, p.mine, 2).len(), 6);
+    assert_eq!(detail.next_up, None);
+    assert!(!detail.episodes.iter().any(|e| e.next_up));
+}
+
+/// With no tracker, the player's button on a later season finishes it on both, and a special
+/// only the computer holds is no place in a rewatch kept here.
+#[test]
+fn with_no_tracker_the_button_reaches_the_computer_and_a_special_moves_no_rewatch() {
+    let mine = [run(1, 1..=12), run(2, 1..=3)].concat();
+    let theirs = [run(0, 1..=2), run(2, 1..=3)].concat();
+    let p = pair_with(&mine, &theirs, false);
+    let button = Call::MarkEpisode {
+        series: p.mine,
+        episode: 2.0,
+        season: Some(2),
+    };
+    assert_eq!(p.phone.call(button).unwrap(), Reply::Ok);
+    assert_eq!(seen(&p.phone, p.mine, 2), [2]);
+    until(Duration::from_secs(10), || {
+        seen(&p.computer, p.theirs, 2) == [2]
+    })
+    .expect("the finish never reached the computer");
+
+    for call in [
+        Call::SetListStatus {
+            series: p.mine,
+            status: ListStatus::Completed,
+        },
+        Call::StartRewatch {
+            series: p.mine,
+            episode: 9.0,
+            season: Some(1),
+        },
+    ] {
+        p.phone.call(call).unwrap();
+    }
+    let special = Call::SetProgress {
+        series: p.mine,
+        progress: 2,
+        season: Some(0),
+        episode: None,
+    };
+    assert!(p.phone.call(special).is_err());
+    assert_eq!(seen(&p.phone, p.mine, 1).len(), 8);
+}
+
+/// The last special here is not the end of a rewatch of a show whose seasons are on the computer.
+#[test]
+fn the_last_special_ends_no_rewatch_of_a_season_held_elsewhere() {
+    let p = pair_with(&run(0, 1..=2), &run(1, 1..=3), false);
+    let series = p.mine;
+    let status = |status| Call::SetListStatus { series, status };
+    for call in [
+        status(ListStatus::Completed),
+        status(ListStatus::Repeating),
+        Call::MarkEpisode {
+            series,
+            episode: 2.0,
+            season: Some(0),
+        },
+    ] {
+        p.phone.call(call).unwrap();
+    }
+    assert_eq!(seen(&p.phone, series, 0), [2]);
+    let page = Call::GetSeries { series };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    assert_eq!(detail.card.list_status, Some(ListStatus::Repeating));
 }

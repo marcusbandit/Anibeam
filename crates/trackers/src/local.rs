@@ -90,21 +90,13 @@ pub(crate) fn kept_total(
         .filter(|total| *total > 0))
 }
 
-/// Whether a count within `season` is also the one a match's list entry holds:
-/// it is for the first season on disk, and for a later one whose numbers run
-/// on from the seasons before it.
-pub fn counts_the_entry(conn: &Connection, series: u64, season: u32) -> Result<bool, CoreError> {
-    Ok(conn.query_row(
-        "SELECT NOT EXISTS (
-             SELECT 1 FROM files
-             WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-               AND COALESCE(season, 1) > 0 AND COALESCE(season, 1) < ?2
-               AND number >= (SELECT COALESCE(MIN(number), 0) FROM files
-                              WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-                                AND COALESCE(season, 1) = ?2))",
-        params![series as i64, season],
-        |r| r.get(0),
-    )?)
+/// The season and number of every episode of a series on this device.
+pub(crate) fn episodes(conn: &Connection, series: u64) -> Result<Vec<(u32, f64)>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT COALESCE(season, 1), number FROM files WHERE series_id = ?1 AND kind = 'episode'",
+    )?;
+    let rows = stmt.query_map([series as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// How many episodes of the first season on disk the rewatch on the list kept
@@ -171,12 +163,15 @@ pub fn status(
 /// Whether an episode is the show's last. A folder holding one season goes by
 /// the provider's length where it has one, so one only partly on disk is not
 /// over at its newest file; numbers that all run past it count a longer run.
-/// Anything else goes by the last whole-numbered file.
+/// Anything else goes by the last whole-numbered file. A special is only the
+/// last where `alone` says that no device has anything else
+/// ([`super::writes::specials_alone`]).
 pub fn is_last(
     conn: &Connection,
     series: u64,
     season: u32,
     number: f64,
+    alone: bool,
 ) -> Result<bool, CoreError> {
     let total: Option<u32> = conn
         .query_row(
@@ -189,13 +184,16 @@ pub fn is_last(
         .filter(|total| *total > 0);
     let mut stmt = conn.prepare(
         "SELECT DISTINCT COALESCE(season, 1), number FROM files
-         WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) > 0
+         WHERE series_id = ?1 AND kind = 'episode'
            AND number >= 1 AND number = CAST(number AS INTEGER)
          ORDER BY 1, 2",
     )?;
-    let disk: Vec<(u32, f64)> = stmt
+    let mut disk: Vec<(u32, f64)> = stmt
         .query_map(params![series as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    if !alone {
+        disk.retain(|(season, _)| *season > 0);
+    }
     let (Some(first), Some(last)) = (disk.first(), disk.last()) else {
         return Ok(false);
     };
@@ -207,12 +205,14 @@ pub fn is_last(
 }
 
 /// An episode was finished here. The show's last one ends a rewatch on the
-/// list kept here, the way a mark ends one on a tracker.
+/// list kept here, the way a mark ends one on a tracker. `alone` is as for
+/// [`is_last`].
 pub fn finish_rewatch(
     conn: &Connection,
     profile: u64,
     series: u64,
     episode_key: &str,
+    alone: bool,
     now: i64,
 ) -> Result<(), CoreError> {
     if status(conn, profile, series)? != Some(ListStatus::Repeating) {
@@ -221,7 +221,7 @@ pub fn finish_rewatch(
     let Some((season, number)) = parse_episode_key(episode_key) else {
         return Ok(());
     };
-    if is_last(conn, series, season, number)? {
+    if is_last(conn, series, season, number, alone)? {
         set_status(conn, profile, series, ListStatus::Completed, now)?;
     }
     Ok(())

@@ -174,6 +174,9 @@ pub enum Later {
     Mark {
         series: u64,
         episode: f64,
+        /// The file's own season (#2165). None in a call kept before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        season: Option<u32>,
         /// The id it counts once by (`wire::call_once_path`): the one the first try
         /// carried, which a computer may have taken. None in a call kept before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -925,6 +928,22 @@ pub fn listen(host: &Arc<Host>) {
         .subscribe(Arc::new(Finishes(Arc::downgrade(host))));
 }
 
+/// An episode the player's button finished on this device alone, written back like one played
+/// to its end (#2165): the computer finishes its own file of it and writes no tracker.
+pub fn finished_by_hand(host: &Arc<Host>, series: u64, season: u32, episode: f64) {
+    let file = host.services.store.read(|c| {
+        Ok(c.query_row(
+            "SELECT id FROM files WHERE series_id = ?1 AND kind = 'episode'
+               AND COALESCE(season, 1) = ?2 AND number = ?3 LIMIT 1",
+            rusqlite::params![series as i64, season, episode],
+            |r| r.get::<_, i64>(0),
+        )?)
+    });
+    if let Ok(file) = file {
+        finished_here(host, file as u64);
+    }
+}
+
 /// This device's own `file` finished, written back to each of the owner's named computers
 /// that holds the same show: that computer finishes its own file of the episode. One that is
 /// away gets it through the queue once it answers again.
@@ -994,29 +1013,11 @@ fn finished_here(host: &Arc<Host>, file: u64) {
 /// An episode of this device's own `series` marked watched, written back to each of the
 /// owner's named computers that holds the same show (#1919), through the queue when away.
 /// How many it went to.
-pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) -> usize {
+pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64, season: Option<u32>) -> usize {
     if host.libraries.computers().is_empty() {
         return 0;
     }
-    let ids = host
-        .services
-        .store
-        .read(|c| {
-            Ok(c.query_row(
-                "SELECT anilist_id, mal_id FROM series WHERE id = ?1",
-                [series as i64],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<i64>>(0)?.map(|v| v as u64),
-                        r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
-                    ))
-                },
-            )?)
-        })
-        .ok();
-    let Some((anilist, mal)) = ids else {
-        return 0;
-    };
+    let (anilist, mal) = ids_of(host, series);
     let holders = holders(host, anilist, mal);
     for (index, theirs) in &holders {
         let (index, theirs) = (*index, theirs);
@@ -1026,11 +1027,81 @@ pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) -> usize {
             Later::Mark {
                 series: theirs.id,
                 episode,
+                season,
                 once: Some(once_id()),
             },
         );
     }
     holders.len()
+}
+
+/// Whether another device's library is laid over this one's.
+pub fn any(host: &Host) -> bool {
+    !host.libraries.libraries().is_empty()
+}
+
+/// What to say of a count set in `season` of this device's own show and kept off every list,
+/// when it was to change an episode only another device holds: that one is saved nowhere
+/// (#2165). `page` is as it was drawn when the count was set, on `episode` where that is known.
+pub fn beyond_reach(
+    page: &SeriesDetail,
+    season: u32,
+    progress: u32,
+    episode: Option<f64>,
+) -> Option<CoreError> {
+    let past = f64::from(progress) + 1.0;
+    let rows = page.episodes.iter();
+    let rows = rows.filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0);
+    // A tick leaves what was watched elsewhere after it alone. From a page that does not say
+    // which episode it was set on, a count that ends on an unwatched one is a tick
+    let mut last = rows.clone().filter(|e| e.number.floor() == past - 1.0);
+    let ticked = match episode {
+        Some(episode) => episode < past,
+        None => last.any(|e| !e.watched),
+    };
+    let changed = rows.filter(|e| match ticked {
+        true => e.number < past && !e.watched,
+        false => e.number >= past && e.watched,
+    });
+    // By its places: an episode on a computer that does not stream has no file id
+    let away = changed
+        .filter(|e| e.places.iter().all(|p| p.holder != Holder::Here))
+        .find_map(|e| e.places.first())?;
+    let device = away.device.clone();
+    Some(CoreError::service(
+        "host",
+        "episode-elsewhere",
+        anibeam_contract::i18n::tr("core-episode-elsewhere", &[("device", device.into())]),
+    ))
+}
+
+/// The AniList and MyAnimeList ids of a series here.
+fn ids_of(host: &Host, series: u64) -> (Option<u64>, Option<u64>) {
+    let ids = host.services.store.read(|c| {
+        Ok(c.query_row(
+            "SELECT anilist_id, mal_id FROM series WHERE id = ?1",
+            [series as i64],
+            |r| {
+                Ok((
+                    r.get::<_, Option<i64>>(0)?.map(|v| v as u64),
+                    r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+                ))
+            },
+        )?)
+    });
+    ids.unwrap_or_default()
+}
+
+/// The show these ids name in a host's library.
+fn series_of(
+    library: &HostLibrary,
+    anilist: Option<u64>,
+    mal: Option<u64>,
+) -> Option<&wire::Series> {
+    let same = |s: &&wire::Series| {
+        (anilist.is_some() && s.anilist_id == anilist) || (mal.is_some() && s.mal_id == mal)
+    };
+    library.snapshot.series.iter().find(same)
 }
 
 /// The owner's named computers read now that hold the show these ids name, and their
@@ -1045,15 +1116,12 @@ fn holders(host: &Host, anilist: Option<u64>, mal: Option<u64>) -> Vec<(u16, wir
         .iter()
         .map(Computer::id)
         .collect();
-    let same = |s: &wire::Series| {
-        (anilist.is_some() && s.anilist_id == anilist) || (mal.is_some() && s.mal_id == mal)
-    };
     host.libraries
         .libraries()
         .iter()
         .filter(|l| l.own && named.contains(&l.id))
         .filter_map(|l| {
-            let series = l.snapshot.series.iter().find(|s| same(s))?;
+            let series = series_of(l, anilist, mal)?;
             Some((l.index, series.clone()))
         })
         .collect()
@@ -1064,32 +1132,38 @@ fn holders(host: &Host, anilist: Option<u64>, mal: Option<u64>) -> Vec<(u16, wir
 fn hand_back(host: &Arc<Host>, index: u16, what: Later) {
     let host = host.clone();
     host.services.handle.clone().spawn(async move {
-        let once = what.once().map(str::to_string);
-        let sent = match &what {
-            Later::Mark {
-                series, episode, ..
-            } => {
-                let call = Call::MarkEpisode {
-                    series: *series,
-                    episode: *episode,
-                };
-                post_once(&host, index, &call, once.as_deref(), CALL_FOR)
-                    .await
-                    .map(|_| ())
-            }
-            Later::Leave {
-                file,
-                position,
-                reason,
-                ..
-            } => leave(&host, index, *file, *position, *reason, once.as_deref()).await,
-        };
-        match sent {
+        match deliver(&host, index, &what).await {
             Err(e) if again(&host, index, &e) => queue(&host, index, what),
             Err(e) => tracing::debug!("host libraries: a write back to host {index}: {e}"),
             Ok(()) => {}
         }
     });
+}
+
+/// One kept call carried out on a computer.
+async fn deliver(host: &Arc<Host>, index: u16, what: &Later) -> Result<(), CoreError> {
+    let once = what.once();
+    let call = match what {
+        Later::Mark {
+            series,
+            episode,
+            season,
+            ..
+        } => Call::MarkEpisode {
+            series: *series,
+            episode: *episode,
+            season: *season,
+        },
+        Later::Leave {
+            file,
+            position,
+            reason,
+            ..
+        } => return leave(host, index, *file, *position, *reason, once).await,
+    };
+    post_once(host, index, &call, once, CALL_FOR)
+        .await
+        .map(|_| ())
 }
 
 /// Sends a computer that just answered the calls kept for it, in order, and forgets each
@@ -1121,31 +1195,12 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
     host.services.handle.clone().spawn(async move {
         let mut left = mine.into_iter();
         while let Some(q) = left.next() {
-            let once = q.what.once().map(str::to_string);
-            let sent = match &q.what {
-                Later::Mark {
-                    series, episode, ..
-                } => {
-                    let call = Call::MarkEpisode {
-                        series: *series,
-                        episode: *episode,
-                    };
-                    post_once(&host, index, &call, once.as_deref(), CALL_FOR)
-                        .await
-                        .map(|_| ())
-                }
-                Later::Leave {
-                    file,
-                    position,
-                    reason,
-                    ..
-                } => leave(&host, index, *file, *position, *reason, once.as_deref()).await,
-            };
-            if let Err(e) = sent {
+            if let Err(e) = deliver(&host, index, &q.what).await {
                 tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
                 // Refused, or taken too late to say: without an id to count it once by,
                 // sent again it could count twice.
-                if !(unreached(&e) || (late(&e) && once.is_some() && takes_once(&host, index))) {
+                let once = q.what.once().is_some();
+                if !(unreached(&e) || (late(&e) && once && takes_once(&host, index))) {
                     continue;
                 }
                 // Back in front, in order, for the next time it answers.
@@ -2050,12 +2105,17 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             send(host, index, call, |_, _, _| {});
             Some(Ok(Reply::Ok))
         }
-        Call::MarkEpisode { series, episode } => {
+        Call::MarkEpisode {
+            series,
+            episode,
+            season,
+        } => {
             let ours = *series;
             let (index, series) = remote(*series)?;
             let call = Call::MarkEpisode {
                 series,
                 episode: *episode,
+                season: *season,
             };
             // The host's job runs on the host, so its number means nothing here: the
             // mark went over, and that is the answer. A named computer that is not reached,
@@ -2073,6 +2133,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                         Later::Mark {
                             series,
                             episode: *episode,
+                            season: *season,
                             once: Some(once),
                         },
                     );

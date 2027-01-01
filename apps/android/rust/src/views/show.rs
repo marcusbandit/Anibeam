@@ -546,7 +546,9 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
     let first: Vec<Row> = rows.iter().take(WINDOW).cloned().collect();
     let seasons: std::collections::HashSet<u32> =
         rows.iter().filter_map(|r| r.mark).map(|m| m.1).collect();
-    let before = track.watched.filter(|_| seasons.len() <= 1);
+    let one = seasons.len() <= 1;
+    let on = seasons.iter().all(|s| detail.on_entry.contains(s));
+    let before = track.watched.filter(|_| one && on);
     Show {
         id: card.id,
         title: card.title.clone(),
@@ -1047,9 +1049,10 @@ fn list(detail: &SeriesDetail) -> Listed {
     }
     for a in &detail.absent {
         let number_f = f64::from(a.number);
+        let listed = a.listed_in.or(a.season);
         keyed.push((
-            (order(a.season), number_f),
-            a.season,
+            (order(listed), number_f),
+            listed,
             Row {
                 k: 'a',
                 file: 0,
@@ -1547,7 +1550,7 @@ pub(crate) mod tests {
             "rewatch_count": null, "site_url": null,
             "progress": {"watched": watched, "total": count, "estimate": false, "on_disk": count},
             "next_up": 1000 + u64::from(watched) + 1,
-            "episodes": episodes, "extras": [], "unmatched_files": [], "characters": [],
+            "episodes": episodes, "extras": [], "unmatched_files": [], "on_entry": [1], "characters": [],
             "recommendations": [], "has_graph": false,
         }))
         .unwrap()

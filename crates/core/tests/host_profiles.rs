@@ -182,6 +182,7 @@ fn each_person_on_the_tailnet_sees_their_own_progress() {
         &Call::MarkEpisode {
             series,
             episode: 2.0,
+            season: None,
         },
     );
     assert_eq!(status, 422);
@@ -428,6 +429,7 @@ fn a_person_on_the_tailnet_connects_their_own_tracker() {
         &Call::MarkEpisode {
             series,
             episode: 2.0,
+            season: None,
         },
     );
     assert_eq!(status, 200, "{reply}");

@@ -266,6 +266,7 @@ fn lowered_progress_stays_lowered_after_both_pull() {
             series: 1,
             progress: 1,
             season: None,
+            episode: None,
         })
         .unwrap(),
         Reply::Ok
@@ -333,6 +334,7 @@ fn a_count_takes_back_only_finishes_this_computer_has() {
         series: 1,
         progress: 1,
         season: None,
+        episode: None,
     })
     .unwrap();
     assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);

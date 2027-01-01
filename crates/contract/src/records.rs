@@ -448,7 +448,12 @@ pub struct EpisodeVersion {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AbsentEpisode {
     pub number: u32,
+    /// The season a mark on it goes with.
     pub season: Option<u32>,
+    /// The season it is listed under, where that is not `season`: the newest one on
+    /// disk, beside a list entry that holds another (#2165).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed_in: Option<u32>,
     pub code: String,
     pub title: Option<String>,
     #[serde(default, with = "crate::moment::opt")]
@@ -613,6 +618,10 @@ pub struct SeriesDetail {
     pub schedule_notes: Vec<ScheduleNote>,
     pub extras: Vec<Extra>,
     pub unmatched_files: Vec<Episode>,
+    /// The seasons with a row on this page whose mark goes to the list entry, on any device
+    /// holding the show. A mark in any other is kept on this device (#2165).
+    #[serde(default)]
+    pub on_entry: Vec<u32>,
     pub characters: Vec<Person>,
     pub recommendations: Vec<Recommendation>,
     pub has_graph: bool,

@@ -108,12 +108,16 @@ FocusScope {
     // job runs, and the outcome settles it.
     property bool tracked: false
     property real markJob: -1
+    // The episode last marked, for a retry: its outcome names no season
+    property var lastMark: null
     // An episode streamed from another computer (#1778): its session is that computer's,
     // so Watch together, which needs a session here, is not offered
     readonly property bool fromHost: !!session && session.session >= hostIds
     readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
     property real episodeNumber: -1
+    // The file's own season, which a mark goes with (#2165); null when it names none
+    property var episodeSeason: null
     // The number the core marks this file as: a file past the matched count is no episode of
     // the list above and still has one
     property real fileNumber: -1
@@ -140,13 +144,14 @@ FocusScope {
         seriesTitles = card.titles || {}
         var ep = d.reply.detail.episodes.find(function(e) { return e.file === session.file })
         episodeNumber = ep ? ep.number : -1
+        episodeSeason = ep ? ep.season ?? null : null
         var stray = ep ? null : (d.reply.detail.unmatched_files || []).find(function(e) { return e.file === session.file })
         fileNumber = ep ? ep.number : stray ? stray.number : -1
         tracked = !!ep && ep.cube === "w"
         var next = session.next ? d.reply.detail.episodes.find(function(e) { return e.file === session.next }) : null
         nextEpisode = next ? { number: next.number, title: next.title || "" } : null
         asksRewatch = !!ep && (d.reply.detail.asks_rewatch || []).indexOf(session.file) >= 0
-        rewatchOf = asksRewatch && props.rewatchAsked !== session.series ? { number: ep.number, season: ep.season || null } : null
+        rewatchOf = asksRewatch && props.rewatchAsked !== session.series ? { number: ep.number, season: ep.season ?? null } : null
     }
     // An episode of a show already finished may be a rewatch (#1915): the card over the
     // picture asks, once for a run of episodes. Null with nothing to ask, or once it went.
@@ -782,20 +787,26 @@ FocusScope {
     }
     function markWatched() {
         if (!canMark) return
-        page.markEpisode(session.series, episodeNumber)
+        page.markEpisode(session.series, episodeNumber, episodeSeason)
     }
-    // The series and episode are kept, so a retry marks the one that failed, not the one
+    // The series, episode and season are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
-    function markEpisode(series, episode) {
+    function markEpisode(series, episode, season) {
+        lastMark = { series, episode, season }
+        var call = { series, episode, season: season ?? null }
         // A host's episode is marked over the network: the window does not wait on it (#1778)
         if (series >= hostIds
-            && frame.callAsync("MarkEpisode", { series, episode }, function(r) { page.markDone(r, series, episode) }, page) >= 0) return
-        markDone(Door.call("MarkEpisode", { series, episode }), series, episode)
+            && frame.callAsync("MarkEpisode", call, function(r) { page.markDone(r, series, episode, season) }, page) >= 0) return
+        markDone(Door.call("MarkEpisode", call), series, episode, season)
     }
-    function markDone(r, series, episode) {
-        if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
-        else if (page.session && series === page.session.series && episode === page.episodeNumber) {
-            // A host's episode is marked on the host, with no job here to follow (#1778)
+    function markDone(r, series, episode, season) {
+        // No job, so no outcome will ask for it
+        if (!r.reply || r.reply.job === undefined) lastMark = null
+        if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode, season) })
+        else if (page.session && series === page.session.series && episode === page.episodeNumber
+                 && (season ?? null) === (page.episodeSeason ?? null)) {
+            // A host's episode is marked on the host, and one the list entry does not hold is
+            // finished on this device: no job here to follow (#1778, #2165)
             if (r.reply && r.reply.job !== undefined) markJob = r.reply.job
             else tracked = true
         }
@@ -829,10 +840,13 @@ FocusScope {
         // A list that did not answer (not a refusal) gets Try again, which marks the same
         // episode again
         var failed = list.some(function(o) { return !o.ok && !o.reason })
-        page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(series, episode) } : null)
+        var again = lastMark && lastMark.series === series && Math.floor(lastMark.episode) === episode ? lastMark
+                  : { series, episode, season: episode === Math.floor(fileNumber) ? episodeSeason : null }
+        if (again === lastMark) lastMark = null
+        page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(again.series, again.episode, again.season) } : null)
         // The episode before can be tracked once this one is already open (a skipped ending
         // opens the next in seconds), and its outcome says nothing about this one
-        if (episode !== Math.floor(fileNumber)) return
+        if (episode !== Math.floor(fileNumber) || (again.season ?? null) !== (episodeSeason ?? null)) return
         markJob = -1
         if (!list.some(function(o) { return o.ok })) return
         tracked = true

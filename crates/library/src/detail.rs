@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::Value;
 
-use crate::cards::{is_film, next_up, upcoming};
+use crate::cards::{self, is_film, next_up, upcoming};
 use crate::classifier;
 use crate::labels;
 use crate::snapshot::{FileRow, MediaRow, Rerun, SeriesRow, Snapshot, season_of};
@@ -260,6 +260,7 @@ impl Snapshot {
         let rewatch = self.rewatch_since(row);
         // One the list says is under way goes on from the list's own count.
         let rerun = self.rerun(row);
+        let seen_over = self.rerun_seasons(row);
         let (last, progress) = match (rewatch, rerun) {
             (Some(r), _) => (self.last_completed_after(id, r.after), Some(0)),
             (None, Some(r)) => {
@@ -328,8 +329,10 @@ impl Snapshot {
                     && rewatch.is_none_or(|r| {
                         !(here || tracked) || self.resume_written_since(id, &f.episode_key, r.began)
                     })
-                    // On Rewatching the ones after it read unwatched, so there every point is
+                    // On Rewatching the ones after it read unwatched, so there every point is,
+                    // in the seasons the rewatch is of
                     && rerun
+                        .filter(|_| seen_over.as_ref().is_none_or(|s| s.contains(&season_of(f))))
                         .and_then(|r| r.began)
                         .is_none_or(|at| self.resume_written_since(id, &f.episode_key, at)),
                 watched: here || tracked,
@@ -362,6 +365,9 @@ impl Snapshot {
         let season = self
             .card_season(row)
             .or_else(|| episodes.last().and_then(|f| f.season));
+        let counts_in = cards::has_entry(&card)
+            .then(|| cards::counts_in(&self.counted_seasons(row), season))
+            .flatten();
         let airing = self.airing_of(row);
         // Every aired episode with no file here, a watched one included: watched elsewhere is
         // still not on this device (#156). Its cube stays watched, so it reads as tracked.
@@ -378,7 +384,8 @@ impl Snapshot {
                 let detail = zip.episode(season, f64::from(number));
                 AbsentEpisode {
                     number,
-                    season,
+                    season: counts_in.or(season),
+                    listed_in: counts_in.and(season),
                     code: labels::episode_code(season, f64::from(number)),
                     title: detail
                         .and_then(|d| d.title.clone())
@@ -457,7 +464,7 @@ impl Snapshot {
             .map(|f| f.id)
             .collect();
 
-        let detail = SeriesDetail {
+        let mut detail = SeriesDetail {
             banner: row.banner_path.clone(),
             // Plain text in paragraphs for every shell. AniList's description is HTML;
             // TVmaze's summary was made plain when it was stored, and a second pass would
@@ -532,6 +539,7 @@ impl Snapshot {
                 .filter(|f| unmatched.contains(&f.id))
                 .map(|f| episode(f))
                 .collect(),
+            on_entry: Vec::new(),
             characters: self.characters(conn, media)?,
             recommendations: self.recommendations(conn, row.anilist_id)?,
             has_graph: row
@@ -560,6 +568,8 @@ impl Snapshot {
                 .map(|v| v != 0),
             card,
         };
+        let held: Vec<(u32, f64)> = (episodes.iter().map(|f| (season_of(f), f.number))).collect();
+        detail.on_entry = cards::seasons_on_entry(&detail, &held);
         Ok(Some((detail, stills_coming)))
     }
 

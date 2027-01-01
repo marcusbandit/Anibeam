@@ -466,6 +466,18 @@ fn host_series<'a>(
         .collect()
 }
 
+/// The season and number of every episode of this card's series that a host holds, on
+/// whichever: what [`cards::on_every_device`] lays beside this device's own. The season is None
+/// where the file there names none.
+pub fn held_elsewhere(card: &SeriesCard, hosts: &[HostLibrary]) -> Vec<(Option<u32>, f64)> {
+    let theirs = host_series(card, hosts);
+    theirs
+        .iter()
+        .flat_map(|(_, s)| &s.episodes)
+        .map(|e| (e.season, e.number))
+        .collect()
+}
+
 /// Lays the host libraries over one local series' page: each episode says where it
 /// lives, and an episode only a host holds joins the rows in its place, out of the
 /// aired episodes with no file. `finished` is this device's files that were played to the end
@@ -481,21 +493,61 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     let card = &detail.card;
     let theirs = host_series(card, hosts);
     // The seasons the tracker counts are read over every device's episodes, so the ticks are
-    // the same whichever host is read first (#2155)
-    let ours = detail.episodes.iter().map(|e| (e.season, e.number));
+    // the same whichever host is read first (#2155), and the ones a mark is judged by (#2165)
+    let ours = detail.episodes.iter().chain(&detail.unmatched_files);
+    let ours = ours.map(|e| (e.season.unwrap_or(1), e.number)).collect();
     let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
-    let all = ours.chain(host_rows.map(|e| (e.season, e.number)));
+    let all = cards::on_every_device(ours, held_elsewhere(card, hosts));
     let mut tracked = Tracked {
         progress: card.watched,
         film: card.kind == SeriesKind::Movie,
         total: card.total_episodes.filter(|_| !card.total_is_estimate),
-        seasons: cards::counted_seasons(
-            all.map(|(season, n)| (season.unwrap_or(1), n)),
-            card.format.as_deref(),
-        ),
+        seasons: cards::counted_seasons(all.iter().copied(), card.format.as_deref()),
     };
+    let first = tracked.seasons.first().copied();
+    // The rows with no file go by the same seasons, where the match has a list entry
+    if cards::has_entry(card) {
+        for a in &mut detail.absent {
+            let listed = a.listed_in.or(a.season);
+            let counts_in = cards::counts_in(&tracked.seasons, listed);
+            (a.season, a.listed_in) = (counts_in.or(listed), counts_in.and(listed));
+        }
+    }
+    // Rows there with no season are drawn as season 1's, and a mark on them goes to the entry
+    if host_rows.clone().any(|e| e.season.is_none()) {
+        tracked.seasons.insert(1);
+    }
+    // The seasons a rewatch under way goes over, read the same way: of the entry's own, and one
+    // kept on this device of all but the specials. A finish in any other stands (#2165).
+    let again = card.list_status == Some(ListStatus::Repeating);
+    let numbered = detail.episodes.iter().map(|e| (e.season, e.number));
+    let mut numbered = numbered.chain(host_rows.clone().map(|e| (e.season, e.number)));
+    let beside = numbered.any(|(s, n)| n > 0.0 && s != Some(0));
+    let apart = |season: u32| match card.watched {
+        _ if !again => false,
+        Some(_) => !tracked.seasons.contains(&season),
+        None => season == 0 && beside,
+    };
+    let outside: BTreeSet<u32> = (detail.episodes.iter().map(|e| e.season))
+        .chain(host_rows.map(|e| e.season))
+        .map(|s| s.unwrap_or(1))
+        .filter(|s| apart(*s))
+        .collect();
+    if card.watched.is_some() {
+        // Only the entry's first season starts a rewatch of it
+        let rows = &detail.episodes;
+        detail.asks_rewatch.retain(|f| {
+            let row = rows.iter().find(|e| e.file == *f);
+            row.is_none_or(|e| Some(e.season.unwrap_or(1)) == first)
+        });
+    }
     let mut unticked = false;
     for e in &mut detail.episodes {
+        if !e.watched && outside.contains(&e.season.unwrap_or(1)) && finished.contains(&e.file) {
+            e.watched = true;
+            e.cube = "l".to_string();
+            unticked = true;
+        }
         // A host holds the season before this one, so the tracker's progress is not for it
         if e.cube == "w" && !tracked.covers(e.season.unwrap_or(1), e.number) {
             e.watched = finished.contains(&e.file);
@@ -552,19 +604,29 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             .cmp(&slot(b.season, b.number).0)
             .then(a.number.total_cmp(&b.number))
     });
-    next_across(detail, unticked);
+    next_across(detail, unticked, &outside);
+    detail.on_entry = cards::seasons_on_entry(detail, &all);
 }
 
 /// What plays next once a host's rows are in: the first unwatched row that plays after
 /// the last one watched, when that is a host's row ahead of what this device's own read
 /// picked. Episode 1 watched here and 2 on the host plays 2, not 1 again. With `unticked`
 /// this device's own pick was made from ticks that are gone, so its own row may be next too.
-fn next_across(detail: &mut SeriesDetail, unticked: bool) {
+/// What was watched in the seasons `outside` a rewatch is no place in it.
+fn next_across(detail: &mut SeriesDetail, unticked: bool, outside: &BTreeSet<u32>) {
     let rows = &detail.episodes;
-    let after = rows.iter().rposition(|e| e.watched).map_or(0, |i| i + 1);
+    let got_to = |e: &Episode| e.watched && !outside.contains(&e.season.unwrap_or(1));
+    let after = rows.iter().rposition(got_to).map_or(0, |i| i + 1);
     // A pick made again skips a file still being written, as the first one did
     let plays = |e: &Episode| e.file != 0 && !(unticked && e.downloading.is_some());
     let Some(at) = (after..rows.len()).find(|&i| !rows[i].watched && plays(&rows[i])) else {
+        // Nothing left to play, and the pick was of a season the rewatch does not go over
+        for e in detail.episodes.iter_mut().filter(|e| e.next_up) {
+            if e.watched && outside.contains(&e.season.unwrap_or(1)) {
+                e.next_up = false;
+                detail.next_up = None;
+            }
+        }
         return;
     };
     if split(rows[at].file).is_none() && !unticked {
@@ -573,7 +635,7 @@ fn next_across(detail: &mut SeriesDetail, unticked: bool) {
     let local = detail
         .next_up
         .and_then(|f| rows.iter().position(|e| e.file == f));
-    if local.is_some_and(|l| l < at) {
+    if local.is_some_and(|l| l < at && !rows[l].watched) {
         return;
     }
     detail.next_up = Some(rows[at].file);
@@ -620,7 +682,10 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
             synopsis: None,
         })
         .collect();
-    Some(SeriesDetail {
+    let held: Vec<(u32, f64)> = (s.episodes.iter())
+        .map(|e| (e.season.unwrap_or(1), e.number))
+        .collect();
+    let mut detail = SeriesDetail {
         progress: ProgressLine {
             watched: card.watched,
             total: card.total_episodes,
@@ -650,6 +715,7 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         schedule_notes: Vec::new(),
         extras: Vec::new(),
         unmatched_files: Vec::new(),
+        on_entry: Vec::new(),
         characters: Vec::new(),
         recommendations: Vec::new(),
         has_graph: false,
@@ -660,7 +726,9 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         backdrop: None,
         logo_choice: None,
         card,
-    })
+    };
+    detail.on_entry = cards::seasons_on_entry(&detail, &held);
+    Some(detail)
 }
 
 /// A host's own series page, read from it (#1979), in this core's ids: every series and
@@ -670,7 +738,7 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
 /// copy this core keeps, and the rest are what `copy` has of them (#2008), by the host's
 /// path. None when the host no longer lists the series.
 pub fn from_host_detail(
-    detail: SeriesDetail,
+    mut detail: SeriesDetail,
     id: u64,
     hosts: &[HostLibrary],
     now: SystemTime,
@@ -682,6 +750,12 @@ pub fn from_host_detail(
     let thin = host_card(host, host.series(sid)?, now)?;
     let ours = |id: u64| remote(index, id);
     let file = |id: u64| ours(id).filter(|_| split(id).is_none());
+    // An older host does not say which seasons are on the entry
+    if detail.on_entry.is_empty() {
+        let files = detail.episodes.iter().chain(&detail.unmatched_files);
+        let held: Vec<_> = files.map(|e| (e.season.unwrap_or(1), e.number)).collect();
+        detail.on_entry = cards::seasons_on_entry(&detail, &held);
+    }
     // Listed in full, so a field added later is a decision here and not a leak.
     let SeriesDetail {
         mut card,
@@ -707,6 +781,7 @@ pub fn from_host_detail(
         schedule_notes,
         extras,
         unmatched_files,
+        on_entry,
         characters,
         recommendations,
         has_graph,
@@ -803,6 +878,7 @@ pub fn from_host_detail(
         schedule_notes,
         extras,
         unmatched_files: unmatched_files.into_iter().filter_map(row).collect(),
+        on_entry,
         characters: characters
             .into_iter()
             .map(|mut p| {
@@ -1021,6 +1097,7 @@ mod tests {
         detail.absent = vec![AbsentEpisode {
             number: 2,
             season: None,
+            listed_in: None,
             code: "EP 2".into(),
             title: None,
             air_date: None,
@@ -1046,6 +1123,40 @@ mod tests {
         assert!(detail.absent.is_empty(), "episode 2 is on the host now");
         // Nothing watched yet: this device's own episode 1 stays next.
         assert_eq!(detail.next_up, None);
+    }
+
+    #[test]
+    fn a_row_with_no_file_is_the_entrys_season_whoever_holds_it() {
+        // Season 2 here and season 1 on the host, on one entry: 11 is of season 1
+        let mut theirs = wire_series(10, "Show", Some(5), &[1.0, 11.0]);
+        theirs.episodes.iter_mut().for_each(|e| e.season = Some(1));
+        let hosts = [host(1, "desk", vec![theirs])];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 1);
+        detail.episodes = vec![Episode {
+            file: 7,
+            season: Some(2),
+            places: Vec::new(),
+            ..detail.episodes[0].clone()
+        }];
+        let absent = |number| AbsentEpisode {
+            number,
+            season: Some(2),
+            listed_in: None,
+            code: format!("S02E{number}"),
+            title: None,
+            air_date: None,
+            cube: "g".into(),
+            still: None,
+            synopsis: None,
+        };
+        detail.absent = vec![absent(11), absent(12)];
+        overlay_detail(&mut detail, &hosts, &HashSet::new());
+        let left: Vec<_> = detail.absent.iter().collect();
+        assert_eq!(left.len(), 1, "the host holds S01E11");
+        let (season, listed_in) = (left[0].season, left[0].listed_in);
+        assert_eq!((left[0].number, season, listed_in), (12, Some(1), Some(2)));
     }
 
     /// This device's list is at the end of season 1. A host's rows of season 2 are not

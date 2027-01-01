@@ -233,6 +233,137 @@ fn a_show_first_watched_elsewhere_goes_on_where_the_rewatch_is() {
     assert!(http.requests().is_empty());
 }
 
+/// A special beside the seasons is no place in a rewatch kept here: ticking
+/// one leaves the rewatch where it is, and one watched before stays watched.
+#[test]
+fn a_special_leaves_the_rewatch_kept_here_where_it_is() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let (series, files) = library(&core);
+    for n in 1..=3 {
+        let path = format!("/lib/Bebop/S00E{n:02}.mkv");
+        fixtures::insert_file(&core, series, &path, f64::from(n), Some(0), "episode", 0);
+    }
+    let long_ago = anibeam_core::time::now_secs() - 30 * DAY;
+    for n in 1..=12 {
+        fixtures::insert_completed(&core, series, &n.to_string(), long_ago);
+    }
+    fixtures::insert_completed(&core, series, "S00E01", long_ago);
+    for call in [
+        Call::SetListStatus {
+            series,
+            status: ListStatus::Completed,
+        },
+        Call::StartRewatch {
+            series,
+            episode: 9.0,
+            season: None,
+        },
+    ] {
+        core.call(call).unwrap();
+    }
+    let seen = || {
+        let d = detail(&core, series);
+        let special = |e: &&Episode| e.season == Some(0) && e.watched;
+        let specials = d.episodes.iter().filter(special).count();
+        (specials, watched(&d) - specials, d.next_up)
+    };
+    assert_eq!(seen(), (1, 8, Some(files[8])));
+    for (progress, specials) in [(2, 2), (3, 3), (0, 0)] {
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season: Some(0),
+            episode: None,
+        })
+        .unwrap();
+        let (ticked, place, _) = seen();
+        assert_eq!((ticked, place), (specials, 8));
+    }
+    assert_eq!(
+        detail(&core, series).card.list_status,
+        Some(ListStatus::Repeating)
+    );
+}
+
+/// A folder of nothing but specials is rewatched like any other: it goes on
+/// from the special asked for, and its last one ends it.
+#[test]
+fn a_rewatch_of_specials_ends_at_the_last() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Example Show");
+    for n in 1..=6 {
+        let path = format!("/lib/Show/Example Show S00E{n:02}.mkv");
+        fixtures::insert_file(&core, series, &path, f64::from(n), Some(0), "episode", 0);
+    }
+    let status = |status| Call::SetListStatus { series, status };
+    core.call(status(ListStatus::Completed)).unwrap();
+    let again = Call::StartRewatch {
+        series,
+        episode: 3.0,
+        season: Some(0),
+    };
+    core.call(again).unwrap();
+    for (progress, status) in [(4, ListStatus::Repeating), (6, ListStatus::Completed)] {
+        assert_eq!(
+            detail(&core, series).card.list_status,
+            Some(ListStatus::Repeating)
+        );
+        let season = Some(0);
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season,
+            episode: None,
+        })
+        .unwrap();
+        assert_eq!(detail(&core, series).card.list_status, Some(status));
+    }
+}
+
+/// The player's button on the show's last episode ends a rewatch kept here, in
+/// a later season too, as playing it to the end does (#2165).
+#[test]
+fn the_players_button_on_the_last_episode_ends_the_rewatch() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Example Show");
+    for (season, n) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+        let path = format!("/lib/Show/Example Show S{season:02}E{n:02}.mkv");
+        fixtures::insert_file(
+            &core,
+            series,
+            &path,
+            f64::from(n),
+            Some(season),
+            "episode",
+            0,
+        );
+    }
+    fixtures::media(4242, "Example Show")
+        .episodes(2)
+        .insert(&core);
+    fixtures::match_series(&core, series, Some(4242), None);
+    let status = |status| Call::SetListStatus { series, status };
+    core.call(status(ListStatus::Completed)).unwrap();
+    let again = Call::StartRewatch {
+        series,
+        episode: 1.0,
+        season: Some(2),
+    };
+    core.call(again).unwrap();
+    for (episode, status) in [(1.0, ListStatus::Repeating), (2.0, ListStatus::Completed)] {
+        let season = Some(2);
+        core.call(Call::MarkEpisode {
+            series,
+            episode,
+            season,
+        })
+        .unwrap();
+        assert_eq!(detail(&core, series).card.list_status, Some(status));
+    }
+}
+
 /// With no tracker the list kept here holds the rewatch: where it began, what
 /// is finished from then on, and a count set by hand, which leaves the first
 /// watch's history alone. The last episode completes the show again.
@@ -267,6 +398,7 @@ fn the_list_kept_here_holds_a_rewatch() {
         series,
         progress: 6,
         season: None,
+        episode: None,
     })
     .unwrap();
     assert_eq!(detail(&core, series).next_up, Some(files[6]));
@@ -279,7 +411,7 @@ fn the_list_kept_here_holds_a_rewatch() {
     for (key, status) in [("11", ListStatus::Repeating), ("12", ListStatus::Completed)] {
         core.store()
             .write(move |c| {
-                anibeam_core::trackers::local::finish_rewatch(c, 1, series, key, now + 9)
+                anibeam_core::trackers::local::finish_rewatch(c, 1, series, key, false, now + 9)
             })
             .unwrap();
         assert_eq!(detail(&core, series).card.list_status, Some(status));
@@ -376,6 +508,7 @@ fn a_rewatch_knows_its_season() {
             series,
             progress,
             season: Some(season),
+            episode: None,
         })
         .unwrap();
         detail(&core, series).card.list_status
@@ -405,7 +538,7 @@ fn a_show_partly_on_disk_is_not_over_at_its_newest_file() {
     }
     let last = |number: f64| {
         core.store()
-            .read(|c| anibeam_core::trackers::local::is_last(c, series, 1, number))
+            .read(|c| anibeam_core::trackers::local::is_last(c, series, 1, number, false))
             .unwrap()
     };
     assert!(last(5.0));

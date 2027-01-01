@@ -488,7 +488,8 @@ fn page(detail: &SeriesDetail) -> Page {
         aired.push(n);
         mark(n, e.air_date.map(to_secs), false);
     }
-    for a in detail.absent.iter().filter(|a| ours(a.season)) {
+    let absent = detail.absent.iter();
+    for a in absent.filter(|a| ours(a.listed_in.or(a.season))) {
         top = top.max(a.number);
         aired.push(a.number);
         mark(a.number, a.air_date.map(to_secs), false);

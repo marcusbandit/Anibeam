@@ -476,6 +476,7 @@ core-target-away = { $device } 目前没有响应。
 # $device is the other computer's name
 core-edit-not-yours = { $device } 属于其他人，所以无法从这里更改这部番剧。
 core-edit-not-taken = { $device } 暂不接受来自这台设备的更改。请在 { $device } 上更新 Anibeam。
+core-episode-elsewhere = 只在 { $device } 上的剧集无法从这里标记。
 core-target-no-downloads = { $device } 不接受来自这台设备的下载。
 core-target-no-films = { $device } 需要更新版本的 Anibeam 才能下载电影。
 core-target-downloads-sent =

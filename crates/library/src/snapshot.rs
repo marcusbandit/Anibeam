@@ -14,6 +14,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
 
 use crate::cards::aired_and_scheduled;
+use crate::classifier::parse_episode_key;
 use crate::schedule::{self, NoteRow};
 use crate::sidecar::sidecars_of;
 use anibeam_contract::*;
@@ -1106,7 +1107,8 @@ impl Snapshot {
     }
 
     /// The episodes a rewatch counts as seen again before anything was
-    /// finished in it. An episode 0 or a special is in no count.
+    /// finished in it. An episode 0 is in no count, and a special only in a
+    /// rewatch of specials.
     pub(crate) fn seen_again<'a>(
         &'a self,
         row: &SeriesRow,
@@ -1117,22 +1119,47 @@ impl Snapshot {
         self.files_of(row.id).iter().filter(move |f| {
             let at = season_of(f);
             f.is_episode
-                && at > 0
+                && (at > 0 || season == 0)
                 && f.number >= 1.0
                 && (at < season || (at == season && f.number < progress + 1.0))
         })
     }
 
+    /// The seasons a rewatch under way goes over, None with none under way. A
+    /// tracker's is of the seasons its entry holds, and one kept here is of
+    /// every season but the specials beside them (#2165).
+    pub(crate) fn rerun_seasons(&self, row: &SeriesRow) -> Option<BTreeSet<u32>> {
+        self.rerun(row)?;
+        if self.tracker(row).is_some() {
+            return Some(self.counted_seasons(row));
+        }
+        let files = self.files_of(row.id).iter();
+        let numbered = files.filter(|f| f.is_episode && f.number > 0.0);
+        let mut seasons: BTreeSet<u32> = numbered.map(season_of).collect();
+        if seasons.len() > 1 {
+            seasons.remove(&0);
+        }
+        Some(seasons)
+    }
+
     /// The keys of the episodes finished here. On a rewatch only the ones
-    /// it has got to: what an earlier watch finished is to be seen again.
+    /// it has got to: what an earlier watch finished is to be seen again. A
+    /// finish in a season the rewatch does not go over stands.
     pub(crate) fn done_keys(&self, row: &SeriesRow) -> HashSet<&str> {
         let rerun = self.rerun(row);
+        let seasons = self.rerun_seasons(row);
+        let apart = |key: &str| {
+            let season = parse_episode_key(key).map(|(season, _)| season);
+            seasons
+                .as_ref()
+                .is_some_and(|held| season.is_some_and(|s| !held.contains(&s)))
+        };
         let mut done: HashSet<&str> = self
             .completed
             .get(&row.id)
             .into_iter()
             .flatten()
-            .filter(|(_, at)| rerun.is_none_or(|r| *at > r.since))
+            .filter(|(key, at)| rerun.is_none_or(|r| *at > r.since) || apart(key))
             .map(|(key, _)| key.as_str())
             .collect();
         if let Some(r) = rerun.filter(|_| self.tracker(row).is_none()) {

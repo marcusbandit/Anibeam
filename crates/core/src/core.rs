@@ -180,6 +180,9 @@ impl Core {
         library
             .hosts
             .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
+        trackers
+            .hosts
+            .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
         releases
             .searcher
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::releases::Searcher>);
@@ -721,13 +724,19 @@ impl Core {
                     });
                 }
             }
-            Call::MarkEpisode { series, episode } => {
-                return writes::mark_as(&self.trackers, profile, *series, *episode).map(started);
+            Call::MarkEpisode {
+                series,
+                episode,
+                season,
+            } => {
+                return writes::mark_as(&self.trackers, profile, *series, *episode, *season)
+                    .map(started_or_ok);
             }
             Call::SetProgress {
                 series,
                 progress,
                 season,
+                ..
             } => {
                 return writes::set_progress_as(
                     &self.trackers,
@@ -1082,22 +1091,50 @@ impl Core {
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
             Call::GetTrackerNotice => accounts::notice(&self.services),
             Call::DismissTrackerNotice => accounts::dismiss_notice(&self.services),
-            Call::MarkEpisode { series, episode } => {
-                let marked = writes::mark(&self.trackers, series, episode);
+            Call::MarkEpisode {
+                series,
+                episode,
+                season,
+            } => {
+                let marked = writes::mark(&self.trackers, series, episode, season);
                 // With no tracker here, the owner's computers holding the show mark it on
                 // theirs (#1919). One that wrote here is the same account, written once.
                 if let Err(CoreError::NotConnected { .. }) = &marked
-                    && crate::host::libraries::marked_here(&self.host, series, episode) > 0
+                    && crate::host::libraries::marked_here(&self.host, series, episode, season) > 0
                 {
                     return Ok(Reply::Ok);
                 }
-                marked.map(started)
+                // Finished on this device alone, no list carries it to them (#2165)
+                if let (Ok(None), Some(season)) = (&marked, season) {
+                    crate::host::libraries::finished_by_hand(&self.host, series, season, episode);
+                }
+                marked.map(started_or_ok)
             }
             Call::SetProgress {
                 series,
                 progress,
                 season,
-            } => writes::set_progress(&self.trackers, series, progress, season).map(started_or_ok),
+                episode,
+            } => {
+                // A count kept off the list is saved for the files here. One that was to
+                // change an episode only another device holds says so (#2165), to a page
+                // of this device: another's shows none of a third one's episodes
+                let mut missed = None;
+                if let Some(season) = season
+                    && here
+                    && crate::host::libraries::any(&self.host)
+                    && !writes::counts(&self.trackers, series, season)?
+                {
+                    let page = reads::get_series(&self.library, series, frames::Reach::Continue)?;
+                    let Reply::SeriesDetail { detail } = page else {
+                        return Err(CoreError::internal("the page's reply was not one"));
+                    };
+                    missed =
+                        crate::host::libraries::beyond_reach(&detail, season, progress, episode);
+                }
+                let set = writes::set_progress(&self.trackers, series, progress, season)?;
+                missed.map_or_else(|| Ok(started_or_ok(set)), Err)
+            }
             Call::SetScore { series, score } => {
                 writes::set_score(&self.trackers, series, score).map(started_or_ok)
             }

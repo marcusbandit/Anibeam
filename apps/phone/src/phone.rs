@@ -590,7 +590,7 @@ pub fn series(
     }
     for a in &detail.absent {
         lines.push((
-            (a.season.unwrap_or(1), f64::from(a.number)),
+            (a.listed_in.or(a.season).unwrap_or(1), f64::from(a.number)),
             EpisodeLine {
                 code: a.code.clone().into(),
                 title: a

@@ -1888,7 +1888,7 @@ impl App {
 
     /// An episode's mark, the desktop's cube click: a watched one marks it and every one after
     /// it unwatched, any other marks it and every one before it watched. The season goes
-    /// along, since a show with no tracker keeps its marks per season.
+    /// along, since a list entry holds one and marks kept here are kept per season.
     fn mark(&mut self, number: f32, season: i32, watched: bool) {
         let (Some(Open::Phone(series)), Some(core)) = (self.open, crate::local::core()) else {
             return;
@@ -1900,8 +1900,13 @@ impl App {
             whole
         };
         let season = u32::try_from(season).unwrap_or(1).max(1);
-        let before = self.detail.as_ref().and_then(|d| d.card.watched);
-        self.set_progress(core, series, target, season, before);
+        // Only the list entry's own count is a way back
+        let before = self
+            .detail
+            .as_ref()
+            .and_then(|d| d.card.watched.filter(|_| d.on_entry.contains(&season)));
+        let set_on = Some(f64::from(number));
+        self.set_progress(core, series, target, season, set_on, before);
     }
 
     fn set_progress(
@@ -1910,6 +1915,7 @@ impl App {
         series: u64,
         target: u32,
         season: u32,
+        set_on: Option<f64>,
         before: Option<u32>,
     ) {
         if self.mark_busy {
@@ -1923,6 +1929,7 @@ impl App {
                     series,
                     progress: target,
                     season: Some(season),
+                    episode: set_on,
                 });
                 let _ = slint::invoke_from_event_loop(move || {
                     with_app(|app| {
@@ -1959,7 +1966,7 @@ impl App {
         };
         self.show_mark();
         if let Some(core) = crate::local::core() {
-            self.set_progress(core, series, before, season, None);
+            self.set_progress(core, series, before, season, None, None);
         }
     }
 
@@ -2388,14 +2395,14 @@ fn load_poster(id: u64, path: String) {
     });
 }
 
-/// Each streamable file of the other device's, with its episode number.
-fn remote_numbers(cache: &Cache) -> HashMap<u64, f64> {
+/// Each streamable file of the other device's, with its episode number and season.
+fn remote_numbers(cache: &Cache) -> crate::player::RemoteNumbers {
     cache
         .snapshot
         .series
         .iter()
         .flat_map(|s| s.episodes.iter())
-        .filter_map(|e| Some((e.file?, e.number)))
+        .filter_map(|e| Some((e.file?, (e.number, e.season))))
         .collect()
 }
 
