@@ -19,14 +19,14 @@
 //! with the same history whichever came up first. Nothing is polled.
 //!
 //! The two libraries live in different folders, so a series here is found
-//! for a series there by its provider id, or else by its kind and folder
-//! name when exactly one series here has them. The history then merges by
-//! the export's own rules: the newer of each view, completed episode and
+//! for a series there by its provider id, or else by its show's folder and
+//! the part of the show it is, when exactly one series here has them
+//! (`same`). The history then merges by the export's own rules: the newer of each view, completed episode and
 //! resume point wins. A match comes over only onto a series here the person
 //! has not confirmed one for; two confirmed matches that differ are two
 //! different shows, and nothing merges between them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -38,11 +38,12 @@ use rusqlite::Connection;
 use tokio::task::JoinHandle;
 
 use crate::Host;
-use crate::place::Onto;
+use crate::place::{self, Onto, Spot};
+use crate::same::{self, Here, Landing};
 use crate::transfer::format::{
-    self, Completed, Document, History, MatchEntry, ResumeEntry, SeriesEntry, View,
+    self, Completed, Document, History, MatchEntry, PlaceEntry, ResumeEntry, SeriesEntry, View,
 };
-use crate::transfer::{export, file_name, import};
+use crate::transfer::{export, import};
 use crate::{peers, trust};
 use anibeam_contract::*;
 use anibeam_foundation::events::Signal;
@@ -91,6 +92,16 @@ pub(crate) fn documented(services: &Services, sent: bool) -> Result<Document, Co
         }
         if !sent && !confirmed.contains(&series.path) {
             series.match_ = None;
+        }
+    }
+    if !sent {
+        let shelves = place::shelves(services, None)?;
+        let mut places: HashMap<&str, PlaceEntry> = shelves
+            .iter()
+            .filter_map(|s| Some((s.local.path.as_str(), same::place_entry(&Spot::of(s))?)))
+            .collect();
+        for series in &mut doc.series {
+            series.place = places.remove(series.path.as_str());
         }
     }
     Ok(doc)
@@ -215,112 +226,90 @@ pub(crate) fn locals(conn: &Connection) -> Result<Vec<Local>, CoreError> {
     Ok(rows)
 }
 
-/// The store's `kind` for the document's: `movie` is a film, and anything
-/// else a show, the way an import reads it.
-fn kind_column(kind: &str) -> &'static str {
-    if kind == "movie" { "movie" } else { "show" }
-}
-
 /// The last segment of a path written on any system, `/` or `\`.
 pub(crate) fn last_segment(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-/// Which series here each series there is, by its path there: the one
-/// series here of its kind that shares a provider id with it, else the one of
-/// its kind and folder name, when no other series there has that name too.
-/// Several here with its id are told apart by the folder name. A series whose
-/// match here is confirmed and differs from its match there is another show,
-/// and maps to nothing.
-pub(crate) fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usize> {
-    let name_of = |e: &SeriesEntry| last_segment(&normalise(&e.path)).to_string();
-    let mut names_there: HashMap<(&'static str, String), usize> = HashMap::new();
-    for entry in remote {
-        *names_there
-            .entry((kind_column(&entry.kind), name_of(entry)))
-            .or_default() += 1;
-    }
-    let mut out = HashMap::new();
-    for entry in remote {
-        let kind = kind_column(&entry.kind);
-        let name = name_of(entry);
-        let ids = entry.match_.as_ref().map(Ids::of).unwrap_or_default();
-        let same_kind = |i: usize| here[i].kind == kind;
-        let by_name = |among: &mut dyn Iterator<Item = usize>| -> Option<usize> {
-            if names_there.get(&(kind, name.clone())) != Some(&1) {
-                return None;
-            }
-            let hits: Vec<usize> = among
-                .filter(|&i| same_kind(i) && file_name(&here[i].path) == name)
-                .collect();
-            (hits.len() == 1).then(|| hits[0])
-        };
-        let by_id: Vec<usize> = (0..here.len())
-            .filter(|&i| same_kind(i) && !ids.none() && here[i].ids.shared(&ids))
-            .collect();
-        let found = match by_id.len() {
-            1 => Some(by_id[0]),
-            0 => by_name(&mut (0..here.len())).filter(|&i| {
-                // Both sides chose a match and they differ: not the same show.
-                !here[i].at_odds(entry)
-            }),
-            _ => by_name(&mut by_id.iter().copied()),
-        };
-        if let Some(i) = found {
-            out.insert(normalise(&entry.path), i);
-        }
-    }
-    out
-}
-
-/// A file there under the series path there, as the same path under the
-/// series path here: a season folder there stays a season folder here,
-/// joined with the separator of the system here. A path that climbs out of
-/// the series is no file of it, and neither is one with a part that names
-/// a root, a drive or a parent here, which a push would follow out of it.
-fn moved(file: &str, there: &str, here: &str) -> Option<String> {
+/// The names from a series there to one of its files. A path that climbs out of
+/// the series is no file of it, and neither is one with a part that names a
+/// root, a drive or a parent here, which a push would follow out of it.
+pub(crate) fn segments_below(file: &str, there: &str) -> Option<Vec<String>> {
     let file = normalise(file);
     let rest = file.strip_prefix(there)?;
     if !rest.starts_with(['/', '\\']) {
         return None;
     }
-    let mut out = PathBuf::from(here);
-    for segment in rest
-        .split(['/', '\\'])
+    rest.split(['/', '\\'])
         .filter(|s| !s.is_empty() && *s != ".")
-    {
-        let mut parts = Path::new(segment).components();
-        if !matches!(
-            (parts.next(), parts.next()),
-            (Some(Component::Normal(_)), None)
-        ) {
-            return None;
+        .map(|segment| {
+            let mut parts = Path::new(segment).components();
+            matches!(
+                (parts.next(), parts.next()),
+                (Some(Component::Normal(_)), None)
+            )
+            .then(|| segment.to_string())
+        })
+        .collect()
+}
+
+/// Names under a folder here, joined with the separator of the system here.
+pub(crate) fn joined(here: &str, below: &[String]) -> String {
+    let mut out = PathBuf::from(here);
+    out.extend(below);
+    out.to_string_lossy().into_owned()
+}
+
+/// The seasons a history has rows of, by series, 1 for a row that names none.
+fn seasons_of(history: &History) -> HashMap<String, BTreeSet<u32>> {
+    let mut out: HashMap<String, BTreeSet<u32>> = HashMap::new();
+    let views = history
+        .views
+        .iter()
+        .map(|v| (&v.series, v.season, v.file.is_none()));
+    let completed = history
+        .completed
+        .iter()
+        .chain(&history.removed)
+        .map(|c| (&c.series, c.season, c.file.is_none()));
+    let resume = history.resume_points.iter().filter_map(|r| match r {
+        ResumeEntry::Series { series, season, .. } => Some((series, *season, true)),
+        ResumeEntry::File { .. } => None,
+    });
+    for (series, season, numbered) in views.chain(completed).chain(resume) {
+        if numbered {
+            out.entry(normalise(series))
+                .or_default()
+                .insert(season.unwrap_or(1));
         }
-        out.push(segment);
     }
-    Some(out.to_string_lossy().into_owned())
+    out
 }
 
 /// The history there, rewritten onto the paths of the series here; what
 /// belongs to no series here is left out.
-fn translate(history: History, paths: &HashMap<String, String>) -> History {
-    let series = |there: &str| paths.get(&normalise(there)).cloned();
-    let file_of = |there_series: &str, file: Option<String>| -> Option<Option<String>> {
-        match file {
-            None => Some(None),
-            Some(f) => {
-                let here = series(there_series)?;
-                Some(Some(moved(&f, &normalise(there_series), &here)?))
+fn translate(history: History, landings: &HashMap<String, Landing>, here: &Here) -> History {
+    // The series, season and file a row there has here.
+    let land = |there: &str, season: Option<u32>, file: Option<String>| {
+        let there = normalise(there);
+        let landing = landings.get(&there)?;
+        let (i, season, file) = match file {
+            None => {
+                let (i, season) = landing.numbered(season)?;
+                (i, season, None)
             }
-        }
+            Some(file) => {
+                let (i, file) = landing.file(&file, &there, here)?;
+                (i, season, Some(file))
+            }
+        };
+        Some((here.path(i).to_string(), season, file))
     };
     let views = history
         .views
         .into_iter()
         .filter_map(|mut v| {
-            let file = file_of(&v.series, v.file.take())?;
-            v.series = series(&v.series)?;
-            v.file = file;
+            (v.series, v.season, v.file) = land(&v.series, v.season, v.file.take())?;
             Some(v)
         })
         .collect();
@@ -328,9 +317,7 @@ fn translate(history: History, paths: &HashMap<String, String>) -> History {
         entries
             .into_iter()
             .filter_map(|mut c| {
-                let file = file_of(&c.series, c.file.take())?;
-                c.series = series(&c.series)?;
-                c.file = file;
+                (c.series, c.season, c.file) = land(&c.series, c.season, c.file.take())?;
                 Some(c)
             })
             .collect()
@@ -342,20 +329,23 @@ fn translate(history: History, paths: &HashMap<String, String>) -> History {
         .into_iter()
         .filter_map(|entry| match entry {
             ResumeEntry::Series {
-                series: there,
+                series,
                 episode,
                 season,
                 position,
                 duration,
                 at,
-            } => Some(ResumeEntry::Series {
-                series: series(&there)?,
-                episode,
-                season,
-                position,
-                duration,
-                at,
-            }),
+            } => {
+                let (series, season, _) = land(&series, season, None)?;
+                Some(ResumeEntry::Series {
+                    series,
+                    episode,
+                    season,
+                    position,
+                    duration,
+                    at,
+                })
+            }
             ResumeEntry::File {
                 file,
                 position,
@@ -364,19 +354,19 @@ fn translate(history: History, paths: &HashMap<String, String>) -> History {
             } => {
                 // The longest series path there that holds the file.
                 let normal = normalise(&file);
-                let (there, here) = paths
-                    .iter()
-                    .filter(|(there, _)| {
+                let there = landings
+                    .keys()
+                    .filter(|there| {
                         normal == **there
                             || normal
                                 .strip_prefix(there.as_str())
                                 .is_some_and(|r| r.starts_with(['/', '\\']))
                     })
-                    .max_by_key(|(there, _)| there.len())?;
+                    .max_by_key(|there| there.len())?;
                 let file = if normal == *there {
-                    here.clone()
+                    land(there, None, None)?.0
                 } else {
-                    moved(&normal, there, here)?
+                    land(there, None, Some(normal))?.2?
                 };
                 Some(ResumeEntry::File {
                     file,
@@ -420,9 +410,26 @@ pub async fn merge(services: &Services, mut doc: Document) -> Result<Merged, Cor
         }
     }
     // A read, on the writer the async side has, so no runtime thread blocks.
-    let here = services.store.write_async(|c| locals(c)).await?;
-    let mapping = map(&doc.series, &here);
-    merge_mapped(services, doc, here, mapping).await
+    let shelves = services
+        .store
+        .write_async(|c| place::shelves_of(c, None))
+        .await?;
+    let here = Here::of(&shelves);
+    let rows = doc.history.as_ref().map(seasons_of).unwrap_or_default();
+    let landings = same::map(&doc.series, &rows, &here);
+    let locals: Vec<Local> = shelves.iter().map(|s| s.local.clone()).collect();
+    // Only onto series here with none confirmed.
+    let adopt: Vec<(u64, MatchEntry)> = doc
+        .series
+        .iter()
+        .filter_map(|entry| {
+            let local = &locals[landings.get(&normalise(&entry.path))?.matched?];
+            let wanted = entry.match_.clone()?;
+            (!local.confirmed).then_some((local.id, wanted))
+        })
+        .collect();
+    let history = doc.history.map(|h| translate(h, &landings, &here));
+    merge_here(services, adopt, history, &locals).await
 }
 
 /// Merges the history of one episode sent here onto the episode it was placed on (#1779),
@@ -512,31 +519,6 @@ fn onto_episode(history: History, local: &Local, onto: &Onto) -> History {
             .collect(),
         extra: HashMap::new(),
     }
-}
-
-async fn merge_mapped(
-    services: &Services,
-    doc: Document,
-    here: Vec<Local>,
-    mapping: HashMap<String, usize>,
-) -> Result<Merged, CoreError> {
-    let paths: HashMap<String, String> = mapping
-        .iter()
-        .map(|(there, &i)| (there.clone(), here[i].path.clone()))
-        .collect();
-
-    // Only onto series here with none confirmed.
-    let adopt: Vec<(u64, MatchEntry)> = doc
-        .series
-        .iter()
-        .filter_map(|entry| {
-            let local = &here[*mapping.get(&normalise(&entry.path))?];
-            let wanted = entry.match_.clone()?;
-            (!local.confirmed).then_some((local.id, wanted))
-        })
-        .collect();
-    let history = doc.history.map(|h| translate(h, &paths));
-    merge_here(services, adopt, history, &here).await
 }
 
 /// Writes matches and history already on the paths here. The matches go first, so a
@@ -778,13 +760,17 @@ pub fn pull_back(host: &Arc<Host>, from: IpAddr) -> Option<JoinHandle<()>> {
     Some(handle.spawn(async move { pull_if_due(&host, &base).await }))
 }
 
+/// The two sides of a merge, made up for a test.
 #[cfg(test)]
-mod tests {
+pub(crate) mod made {
     use super::*;
+    use crate::place::{Held, Shelf};
+    use anibeam_library::classifier::classify;
+    use anibeam_library::walk::extract_season_number;
     use serde_json::json;
-    use std::path::Path;
 
-    fn entry(kind: &str, path: &str, anilist: Option<u64>) -> SeriesEntry {
+    /// A series there as an older version sends it: nothing but its path and match.
+    pub(crate) fn entry(kind: &str, path: &str, anilist: Option<u64>) -> SeriesEntry {
         serde_json::from_value(json!({
             "kind": kind,
             "path": path,
@@ -793,78 +779,77 @@ mod tests {
         .unwrap()
     }
 
-    fn local(id: u64, path: &str, anilist: Option<u64>, confirmed: bool) -> Local {
-        Local {
-            id,
-            kind: "show".into(),
-            path: path.into(),
-            ids: Ids {
-                anilist,
-                ..Ids::default()
+    /// A series here in the library folder `source`, with files named by their path under
+    /// it and read as a scan reads them.
+    pub(crate) fn shelf(
+        id: u64,
+        source: &str,
+        folder: &str,
+        name: &str,
+        files: &[&str],
+        anilist: Option<u64>,
+        confirmed: bool,
+    ) -> Shelf {
+        let path = joined(source, &[folder.to_string()]);
+        let film = folder.ends_with(".mkv");
+        let files = files
+            .iter()
+            .map(|file| {
+                let mut read = classify(file.rsplit('/').next().unwrap());
+                let folders = || path.split('/').chain(file.split('/')).rev().skip(1);
+                read.season = read
+                    .season
+                    .or_else(|| folders().find_map(extract_season_number));
+                Held {
+                    path: Path::new(&path).join(file),
+                    extra: read.extra.is_some(),
+                    number: Some(read.number),
+                    season: read.season,
+                }
+            })
+            .collect();
+        Shelf {
+            local: Local {
+                id,
+                kind: if film { "movie" } else { "show" }.into(),
+                path,
+                ids: Ids {
+                    anilist,
+                    ..Ids::default()
+                },
+                confirmed,
             },
-            confirmed,
+            name: name.into(),
+            source: source.into(),
+            available: true,
+            missing: false,
+            files,
         }
     }
+}
 
-    #[test]
-    fn a_series_there_is_found_here_by_its_id_then_by_its_folder_never_by_a_guess() {
-        let here = vec![
-            local(1, "/home/user/anime/Frieren", Some(154587), true),
-            local(2, "/home/user/anime/Show", None, false),
-            local(3, "/home/user/anime/Twice", None, false),
-            local(4, "/home/user/other/Twice", None, false),
-        ];
-        let there = vec![
-            entry("series", "D:\\Anime\\Sousou no Frieren", Some(154587)),
-            entry("series", "/mnt/media/Show", Some(1)),
-            entry("series", "/mnt/media/Twice", None),
-            entry("movie", "/mnt/media/Show", None),
-            entry("series", "/mnt/media/Elsewhere", None),
-        ];
-        let found = map(&there, &here);
-        assert_eq!(found.get("D:\\Anime\\Sousou no Frieren"), Some(&0));
-        assert_eq!(found.get("/mnt/media/Show"), Some(&1));
-        assert!(!found.contains_key("/mnt/media/Twice"), "two folders here");
-        assert!(!found.contains_key("/mnt/media/Elsewhere"));
-        assert_eq!(found.len(), 2, "{found:?}");
+#[cfg(test)]
+mod tests {
+    use super::made::{entry, shelf};
+    use super::*;
+    use serde_json::json;
+    use std::path::Path;
 
-        // Two confirmed matches that differ are two shows; unconfirmed here,
-        // the folder still finds it and its match can come over.
-        let confirmed = vec![local(1, "/a/Show", Some(10), true)];
-        assert!(map(&[entry("series", "/b/Show", Some(20))], &confirmed).is_empty());
-        let unsure = vec![local(1, "/a/Show", Some(10), false)];
-        assert_eq!(
-            map(&[entry("series", "/b/Show", Some(20))], &unsure).len(),
-            1
-        );
-
-        // A folder name two series there share decides nothing.
-        let twice = vec![local(1, "/home/user/Twice", None, false)];
-        let there = vec![
-            entry("series", "/mnt/a/Twice", None),
-            entry("series", "/mnt/b/Twice", None),
-        ];
-        assert!(map(&there, &twice).is_empty());
-
-        // An id only finds a series of the same kind.
-        let show = vec![local(1, "/srv/anime/Show", Some(7), true)];
-        assert!(map(&[entry("movie", "/m/Film.mkv", Some(7))], &show).is_empty());
-
-        // Two series here with the id are told apart by the folder.
-        let two = vec![
-            local(1, "/srv/anime/Show", Some(7), true),
-            local(2, "/home/user/Show [BD]", Some(7), true),
-        ];
-        let found = map(&[entry("series", "/mnt/Show [BD]", Some(7))], &two);
-        assert_eq!(found.get("/mnt/Show [BD]"), Some(&1));
+    fn landings(there: &[SeriesEntry], here: &Here) -> HashMap<String, Landing> {
+        same::map(there, &HashMap::new(), here)
     }
 
     #[test]
     fn history_lands_on_the_paths_here() {
-        let paths = HashMap::from([
-            ("C:\\Anime\\Show".to_string(), "/home/user/Show".to_string()),
-            ("/m/Film.mkv".to_string(), "/home/user/Film.mkv".to_string()),
-        ]);
+        let shelves = [
+            shelf(1, "/home/user", "Show", "Show", &[], None, false),
+            shelf(2, "/home/user", "Film.mkv", "Film", &[], None, false),
+        ];
+        let ours = Here::of(&shelves);
+        let there = [
+            entry("series", "C:\\Anime\\Show", None),
+            entry("movie", "/m/Film.mkv", None),
+        ];
         let at = json!("2026-11-01T10:00:00Z");
         let history = History {
             views: vec![
@@ -910,7 +895,7 @@ mod tests {
             ],
             extra: HashMap::new(),
         };
-        let here = translate(history, &paths);
+        let here = translate(history, &landings(&there, &ours), &ours);
         assert_eq!(here.views.len(), 1);
         assert_eq!(here.views[0].series, "/home/user/Show");
         // The scanner here joins with the separator of the system here, so
@@ -941,6 +926,9 @@ mod tests {
 
     #[test]
     fn a_file_keeps_its_season_folder_here_and_never_climbs_out() {
+        let moved = |file: &str, there: &str, here: &str| {
+            segments_below(file, there).map(|below| joined(here, &below))
+        };
         let here = Path::new("/srv/anime/Show")
             .join("Season 1")
             .join("Show - 01.mkv")
@@ -965,7 +953,9 @@ mod tests {
             Some(here.as_str())
         );
 
-        let paths = HashMap::from([("/m/Show".to_string(), "/srv/anime/Show".to_string())]);
+        let shelves = [shelf(1, "/srv/anime", "Show", "Show", &[], None, false)];
+        let ours = Here::of(&shelves);
+        let there = [entry("series", "/m/Show", None)];
         let history = History {
             views: vec![],
             completed: vec![],
@@ -978,7 +968,7 @@ mod tests {
             }],
             extra: HashMap::new(),
         };
-        let landed = translate(history, &paths);
+        let landed = translate(history, &landings(&there, &ours), &ours);
         assert!(
             matches!(&landed.resume_points[..], [ResumeEntry::File { file, .. }] if *file == here),
             "{:?}",

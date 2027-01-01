@@ -546,3 +546,153 @@ fn what_is_dated_in_the_future_is_not_merged() {
     assert_eq!(pull(&rt, &a, &base).completed, 1);
     assert_eq!(completed(&a)[1], ("2".to_string(), soon));
 }
+
+/// A library with two episodes in each of these folders, scanned in.
+fn library(folders: &[&str]) -> (common::Dir, Arc<Core>) {
+    let (dir, core, c) = common::open_core();
+    for folder in folders {
+        let folder = dir.path().join("lib").join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        for n in 1..=2 {
+            std::fs::write(folder.join(format!("Episode - {n:02}.mkv")), b"x").unwrap();
+        }
+    }
+    core.call(Call::AddSource {
+        path: dir.path().join("lib").to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    common::wait_for(
+        &c,
+        |e| matches!(e.body, EventBody::ScanFinished { .. }),
+        std::time::Duration::from_secs(10),
+    );
+    (dir, core)
+}
+
+/// The id of the series in this folder of the library.
+fn series(core: &Core, folder: &str) -> u64 {
+    let end = std::path::Path::new("lib").join(folder);
+    core.store()
+        .read(|c| {
+            let mut stmt = c.prepare("SELECT id, path FROM series")?;
+            let all = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(all)
+        })
+        .unwrap()
+        .into_iter()
+        .find(|(_, path)| std::path::Path::new(path).ends_with(&end))
+        .map(|(id, _)| id as u64)
+        .unwrap_or_else(|| panic!("no series in {folder}"))
+}
+
+fn finish(core: &Core, folder: &str, key: &str, at: i64) {
+    let id = series(core, folder);
+    exec(
+        core,
+        &format!(
+            "INSERT INTO completed (series_id, episode_key, at) VALUES ({id}, '{key}', {at});"
+        ),
+    );
+}
+
+/// The finished episodes of the series in this folder.
+fn finished(core: &Core, folder: &str) -> Vec<String> {
+    let id = series(core, folder) as i64;
+    core.store()
+        .read(move |c| {
+            let mut stmt = c.prepare(
+                "SELECT episode_key FROM completed WHERE series_id = ?1 ORDER BY episode_key",
+            )?;
+            let keys = stmt
+                .query_map([id], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            Ok(keys)
+        })
+        .unwrap()
+}
+
+/// #2172: each computer has one show in season folders, and not the same one. Nothing of
+/// one lands on the other: no finish, no last viewed episode, no resume point, no match,
+/// and an episode taken back on one stays finished on the other.
+#[test]
+fn a_season_folder_is_never_taken_for_another_shows() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_a_dir, a) = library(&["Moon Garden/Season 1", "Moon Garden/Season 2"]);
+    let (_b_dir, b) = library(&["Paper Comet/Season 1", "Paper Comet/Season 2"]);
+    finish(&a, "Moon Garden/Season 2", "S02E01", 1700000100);
+    finish(&b, "Paper Comet/Season 2", "S02E02", 1700000100);
+    let id = series(&b, "Paper Comet/Season 2");
+    exec(
+        &b,
+        &format!(
+            "UPDATE series SET provider = 'tvmaze', tvmaze_id = 21, confirmed = 1 WHERE id = {id};
+             INSERT INTO views (series_id, episode_key, at) VALUES ({id}, 'S02E02', 1700000200);
+             INSERT INTO resume_points (series_id, episode_key, position, duration, at)
+                 VALUES ({id}, 'S02E02', 600, 1400, 1700000200);
+             INSERT INTO history_removed (series_id, episode_key, at) VALUES ({id}, 'S02E01', 1700000300);"
+        ),
+    );
+    let (base_a, base_b) = (serve(&rt, &a), serve(&rt, &b));
+    for (core, base) in [(&a, &base_b), (&b, &base_a)] {
+        let merged = pull(&rt, core, base);
+        assert!(!merged.any(), "{merged:?}");
+    }
+    assert_eq!(finished(&a, "Moon Garden/Season 2"), ["S02E01"]);
+    assert_eq!(finished(&b, "Paper Comet/Season 2"), ["S02E02"]);
+}
+
+/// #2172: season folders with common names, two shows of them on both computers, and no
+/// match anybody confirmed. Each season gets its own history, a take-back included.
+#[test]
+fn shows_in_season_folders_of_common_names_sync() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let folders = [
+        "Moon Garden/Season 1",
+        "Moon Garden/Season 2",
+        "Paper Comet/Season 1",
+        "Paper Comet/Season 2",
+    ];
+    let (_a_dir, a) = library(&folders);
+    let (_b_dir, b) = library(&folders);
+    finish(&b, "Moon Garden/Season 1", "1", 1700000100);
+    finish(&b, "Moon Garden/Season 2", "S02E01", 1700000200);
+    finish(&b, "Paper Comet/Season 2", "S02E02", 1700000300);
+    let (base_a, base_b) = (serve(&rt, &a), serve(&rt, &b));
+    assert_eq!(pull(&rt, &a, &base_b).completed, 3);
+    assert_eq!(finished(&a, "Moon Garden/Season 1"), ["1"]);
+    assert_eq!(finished(&a, "Moon Garden/Season 2"), ["S02E01"]);
+    assert!(finished(&a, "Paper Comet/Season 1").is_empty());
+    assert_eq!(finished(&a, "Paper Comet/Season 2"), ["S02E02"]);
+
+    a.call(Call::SetProgress {
+        series: series(&a, "Moon Garden/Season 2"),
+        progress: 0,
+        season: Some(2),
+    })
+    .unwrap();
+    assert!(finished(&a, "Moon Garden/Season 2").is_empty());
+    assert_eq!(pull(&rt, &b, &base_a).removed, 1);
+    assert!(finished(&b, "Moon Garden/Season 2").is_empty());
+    assert_eq!(finished(&b, "Moon Garden/Season 1"), ["1"]);
+    assert_eq!(finished(&b, "Paper Comet/Season 2"), ["S02E02"]);
+}
+
+/// #2172: one season folder on disk is the series `Show`, two are a series each. The one
+/// meets its season in both directions, and leaves the other season alone.
+#[test]
+fn a_lone_season_folder_meets_its_season_of_two() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_a_dir, a) = library(&["Moon Garden/Season 2"]);
+    let (_b_dir, b) = library(&["Moon Garden/Season 1", "Moon Garden/Season 2"]);
+    finish(&a, "Moon Garden", "S02E01", 1700000100);
+    finish(&b, "Moon Garden/Season 1", "1", 1700000200);
+    finish(&b, "Moon Garden/Season 2", "S02E02", 1700000300);
+    let (base_a, base_b) = (serve(&rt, &a), serve(&rt, &b));
+    pull(&rt, &b, &base_a);
+    assert_eq!(finished(&b, "Moon Garden/Season 1"), ["1"]);
+    assert_eq!(finished(&b, "Moon Garden/Season 2"), ["S02E01", "S02E02"]);
+    pull(&rt, &a, &base_b);
+    assert_eq!(finished(&a, "Moon Garden"), ["S02E01", "S02E02"]);
+}

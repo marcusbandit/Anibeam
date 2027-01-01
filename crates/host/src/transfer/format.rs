@@ -20,12 +20,13 @@
 //! than dropped in silence. The two untagged enums carry none: an untagged
 //! variant with a catch-all map would swallow every document.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use anibeam_contract::{AutoSkip, CoreError, FileReading, TrackChoice};
+use anibeam_library::walk::{Part, part_named};
 
 /// The `format` field, the only value this reader takes.
 pub const FORMAT: &str = "anibeam-export";
@@ -118,8 +119,45 @@ pub struct SeriesEntry {
     /// holds them for (#213), absent when there are none. Additive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<ListEntry>,
+    /// Which show and which of its parts this is, for another computer whose
+    /// folders lay the same show out differently (#2172). Only the history one
+    /// computer gives another has it. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<PlaceEntry>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
+/// A series as a show's own folder and the parts of the show it holds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceEntry {
+    /// The name of the show's own folder.
+    #[serde(default)]
+    pub show: String,
+    /// What the season of a history row means, by that season with 1 for a row
+    /// that names none: a part as a folder is named for it (`Season 2`, `OVA`).
+    #[serde(default)]
+    pub seasons: BTreeMap<String, String>,
+}
+
+impl PlaceEntry {
+    pub(crate) fn of(show: &str, seasons: &BTreeMap<u32, Part>) -> PlaceEntry {
+        PlaceEntry {
+            show: show.to_string(),
+            seasons: seasons
+                .iter()
+                .map(|(season, part)| (season.to_string(), part.folder_name()))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn parts(&self) -> BTreeMap<u32, Part> {
+        self.seasons
+            .iter()
+            .filter_map(|(season, part)| Some((season.parse().ok()?, part_named(part)?)))
+            .collect()
+    }
 }
 
 /// A series' entry on the list kept on this device.

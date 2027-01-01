@@ -152,6 +152,15 @@ impl Part {
             Part::Season(n)
         }
     }
+
+    /// The plain name of a folder [`part_named`] reads as this part.
+    pub fn folder_name(self) -> String {
+        match self {
+            Part::Season(n) => format!("Season {n}"),
+            Part::Ova => "OVA".into(),
+            Part::Special => "Specials".into(),
+        }
+    }
 }
 
 /// The part of a show a folder's name says it holds (`Season 2`, `Show OVA`, `Specials`).
