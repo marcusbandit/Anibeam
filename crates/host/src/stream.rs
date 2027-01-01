@@ -458,6 +458,14 @@ pub async fn call(
             "only playback, tracker, download and show calls are taken here",
         );
     }
+    // Every call changes something here or reads somebody's own lists: playing writes a
+    // history too. None of it while nobody is known to own this computer (#1830).
+    if profile == anibeam_foundation::trust::NOBODY {
+        return match st.live() {
+            Some(team) => super::server::undecided(&team),
+            None => error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down"),
+        };
+    }
     // A show's edits change what everyone using this computer sees, and a delete moves its
     // files to the trash: the owner's devices only (#1979).
     if edit && profile != anibeam_foundation::trust::OWNER {
@@ -500,7 +508,7 @@ pub async fn call(
     // this computer streams.
     let hiding = matches!(name.as_str(), "SetNotInterested" | "ListNotInterested");
     if !hiding && !download && !tracker && !edit && !team.streaming() {
-        return error(StatusCode::FORBIDDEN, super::server::STREAMING_OFF);
+        return error(StatusCode::FORBIDDEN, &super::server::streaming_off());
     }
     // A call to count once (#1919): the same id again answers Ok and does nothing. An open
     // with it opens nothing, as the close it comes before was taken already, and only the

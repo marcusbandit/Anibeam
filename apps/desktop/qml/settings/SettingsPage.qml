@@ -186,6 +186,7 @@ FocusScope {
         ["storage", words.t("settings-data-files"), words.t("settings-find-files.words")],
         ["security", words.t("settings-privacy-mode"), words.t("settings-find-privacy.words")],
         ["advanced", words.t("settings-about-usage"), words.t("settings-find-usage.words")],
+        ["advanced", words.t("settings-tailnet-owner"), words.t("settings-find-tailnet-owner.words"), words.t("settings-advanced-tailnet"), "tagged"],
         ["advanced", words.t("settings-phone-devices"), words.t("settings-find-devices.words")],
         ["advanced", words.t("settings-paired-title"), words.t("settings-find-paired.words")],
         ["advanced", words.t("settings-playback-room-relay"), words.t("settings-find-room-relay.words")],
@@ -203,6 +204,19 @@ FocusScope {
         ["supporters", words.t("settings-supporters-ways"), words.t("settings-find-supporters.words")]
     ] }
     property string query: ""
+    // Whether this computer is tagged in the tailnet, asked once a search starts: only then
+    // does Advanced have the row that says whose it is
+    property bool tagged: false
+    readonly property bool searching: query.trim() !== ""
+    onSearchingChanged: {
+        if (!searching) return
+        var r = Door.call("ListTailnetDevices", {})
+        if (!r.error) tagged = !!r.reply.tagged
+    }
+    Connections {
+        target: Door
+        function onEvent(envelope) { if (envelope.kind === "TailnetDevicesChanged") page.tagged = !!envelope.body.tagged }
+    }
     readonly property var results: {
         var q = query.trim().toLowerCase()
         if (q === "") return []
@@ -212,6 +226,7 @@ FocusScope {
             if (sectionIndex(e[0]) < 0) return
             // The switch ANIBEAM_DEV=1 hides
             if (e[4] === "unforced" && Dev.forced) return
+            if (e[4] === "tagged" && !tagged) return
             var hay = (e[1] + " " + e[2] + " " + sections[sectionIndex(e[0])].name).toLowerCase()
             var named = e[1].toLowerCase().indexOf(q) >= 0
             if (terms.every(function(w) { return hay.indexOf(w) >= 0 })) out.push({ section: e[0], label: e[1], named: named, fallback: e[3] || "" })

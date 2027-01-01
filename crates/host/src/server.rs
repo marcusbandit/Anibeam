@@ -26,7 +26,7 @@ use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
-use anibeam_foundation::trust::{Asker, TailnetUser};
+use anibeam_foundation::trust::{Asker, NOBODY, TailnetUser};
 
 /// How long a built snapshot answers every request.
 pub const CACHE_FOR: Duration = Duration::from_secs(30);
@@ -217,7 +217,8 @@ async fn known_host(
 type SnapshotSlot = tokio::sync::Mutex<Option<(Instant, Bytes)>>;
 
 /// The profile a request is answered as (#631), set by [`trusted`] before any
-/// route runs.
+/// route runs. [`NOBODY`] while the host does not know whose computer it is (#1830): a
+/// route that shows the owner's own records or changes anything refuses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Profile(pub u64);
 
@@ -228,8 +229,9 @@ pub struct Person(pub Option<TailnetUser>);
 
 /// The sentence a phone shows when it asks for an episode here while
 /// streaming is off.
-pub const STREAMING_OFF: &str =
-    "Streaming is off on that computer. Turn on Stream episodes there, under Settings, Phone app.";
+pub fn streaming_off() -> String {
+    anibeam_contract::i18n::tr("core-host-streaming-off", &[])
+}
 
 /// Refuses the episode routes while "Stream episodes" is off. The playback
 /// calls that only keep Not interested the same on both sides still pass.
@@ -242,7 +244,7 @@ async fn streaming_on(
     if on || request.uri().path() == wire::CALL {
         next.run(request).await
     } else {
-        error(StatusCode::FORBIDDEN, STREAMING_OFF)
+        error(StatusCode::FORBIDDEN, &streaming_off())
     }
 }
 
@@ -253,11 +255,26 @@ enum Judged {
     /// From the home network and not a paired device: the hello and pairing
     /// alone (#558).
     Limited,
-    /// Answered as this profile, for this person as the tailnet names them, and
-    /// whether it came from off the tailnet.
-    Answered(u64, Option<TailnetUser>, bool),
+    /// Answered as this profile, for this person as the tailnet names them.
+    Answered(u64, Option<TailnetUser>, Way),
+    /// Refused until the tailnet can be read, and what the device is told (#1830).
+    Waits(String),
     /// Trusted, but the host cannot tell whose device it is.
     Nobody,
+}
+
+/// What a request [`trusted`] answers is known by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// Its tailnet address.
+    Tailnet,
+    /// The key it is signed with, on the tailnet, which cannot say whose it is (#1830).
+    Key,
+    /// The same, from an address that could be a switched-off device's, so nothing it does
+    /// not sign is answered there without a ticket.
+    Unplaced,
+    /// The key it is signed with, from off the tailnet.
+    Outside,
 }
 
 /// What a device that must pair first is told, from the home network.
@@ -330,8 +347,10 @@ async fn trusted(
         let verdict = verdict_for(&team, from.ip(), home_listener);
         let outside = verdict == trust::Verdict::Outside;
         // Off the tailnet a request can be read on the way, and the nonces this core
-        // has seen say nothing of what was answered before it started.
-        let up = outside.then(|| team.keys.up());
+        // has seen say nothing of what was answered before it started. The same goes on
+        // the tailnet while the key may be all that says who asks (#1830).
+        let by_key = !outside && team.unsaid();
+        let up = (outside || by_key).then(|| team.keys.up());
         let proof = team
             .keys
             .judge(header.as_deref(), &method, &path, time::now_secs(), up);
@@ -340,12 +359,13 @@ async fn trusted(
         // of one already paired (#558). Off the tailnet that is what was kept; on it,
         // what the tailnet says now, also of a device switched off there.
         let mut whose = None;
+        let mut way = if outside { Way::Outside } else { Way::Tailnet };
         if outside {
             if let keys::Proof::Paired { key, .. } = &proof {
                 match team.paired_as(key) {
                     Some(PairedAs::SwitchedOff) => {
                         let off = trust::Verdict::SwitchedOff(String::new());
-                        let why = trust::refusal(&off).unwrap_or_default().to_string();
+                        let why = trust::refusal(&off).unwrap_or_default();
                         return Ok((proof, whose, Judged::Refused(why)));
                     }
                     Some(PairedAs::Asker(who, me)) => asker = Some((who, me)),
@@ -371,13 +391,57 @@ async fn trusted(
                     tracing::warn!("host: whose device a paired key is was not kept: {e}");
                 }
             }
+            // Nothing on a computer whose Tailscale cannot be read says whose a device
+            // is: one that pairs is then taken as on the home network, until the tailnet
+            // says more. Only its pairing goes by this, so it is not kept above. Not where
+            // the tailnet ever said whose the computer is, or that it is tagged and
+            // nobody's: it will say whose the device is.
+            if whose.is_none() && sent_here && team.never_said() {
+                whose = Some(keys::Whose::default());
+            }
+            // The tailnet does not say whose device this is or whose this machine is, but
+            // a paired one that signed this request for here is who its key says, as off
+            // the tailnet (#1830). On a tagged machine nobody owns yet that says no more.
+            if let (Some((Asker::Undecided, _)), keys::Proof::Paired { key, .. }) = (&asker, &proof)
+                && sent_here
+                && by_key
+                && team.unsaid()
+                && let Some(PairedAs::Asker(who, me)) = team.paired_unplaced(key)
+                && who != Asker::Unknown
+            {
+                asker = Some((who, me));
+                way = Way::Key;
+            }
+        } else if let (trust::Verdict::Unknown, keys::Proof::Paired { key, .. }) =
+            (&verdict, &proof)
+            && sent_here
+            && by_key
+        {
+            // Some device is switched off, and the tailnet cannot say which this is. A key
+            // it was once seen with there can (#1830).
+            match team.paired_placed(key) {
+                Some(PairedAs::SwitchedOff) => {
+                    let off = trust::Verdict::SwitchedOff(String::new());
+                    let why = trust::refusal(&off).unwrap_or_default();
+                    return Ok((proof, whose, Judged::Refused(why)));
+                }
+                Some(PairedAs::Asker(who, me)) if who != Asker::Unknown => {
+                    asker = Some((who, me));
+                    way = Way::Unplaced;
+                }
+                _ => {}
+            }
         }
-        // A paired proof opens only an address off the tailnet. One the host
-        // cannot place there might be the device the person switched off, so it
-        // stays refused whatever key it holds.
+        // A paired proof opens only an address off the tailnet, or one on it while the
+        // tailnet cannot be read. One the host cannot place there otherwise might be the
+        // device the person switched off, so it stays refused whatever key it holds.
         let refused = match (&verdict, &proof) {
             (_, keys::Proof::Refused(why)) => Some((*why).to_string()),
-            (trust::Verdict::Outside, keys::Proof::Paired { .. }) if asker.is_some() => None,
+            (trust::Verdict::Outside | trust::Verdict::Unknown, keys::Proof::Paired { .. })
+                if asker.is_some() =>
+            {
+                None
+            }
             // The home network, shared, reaches pairing and nothing else (#558).
             _ if trust::limited(from.ip(), &verdict, home) => {
                 let judged = if trust::limited_route(&route) {
@@ -387,11 +451,21 @@ async fn trusted(
                 };
                 return Ok((proof, whose, judged));
             }
-            _ => trust::refusal(&verdict).map(str::to_string),
+            _ => trust::refusal(&verdict),
         };
         if let Some(why) = refused {
             tracing::debug!("host refused {from}: {verdict:?}, {proof:?}");
-            return Ok((proof, whose, Judged::Refused(why)));
+            // Which device it is comes with the next read of the tailnet, so it keeps what
+            // it sent for then.
+            let waits = by_key
+                && verdict == trust::Verdict::Unknown
+                && !matches!(proof, keys::Proof::Refused(_));
+            let judged = if waits {
+                Judged::Waits(why)
+            } else {
+                Judged::Refused(why)
+            };
+            return Ok((proof, whose, judged));
         }
         // Who asks (#631): a tailnet device is its Tailscale user's, on the tailnet
         // and, once paired, off it too.
@@ -401,16 +475,19 @@ async fn trusted(
         let who = match &asker {
             Asker::Owner => me.clone(),
             Asker::Person(user) => Some(user.clone()),
-            Asker::Unknown => None,
+            Asker::Unknown | Asker::Undecided => None,
         };
         let key = match &asker {
             Asker::Owner => String::new(),
             Asker::Person(user) => user.id.clone(),
+            Asker::Undecided => {
+                return Ok((proof, whose, Judged::Answered(NOBODY, None, way)));
+            }
             Asker::Unknown => return Ok((proof, whose, Judged::Nobody)),
         };
         let known = recover(&served.profiles).get(&key).copied();
         if let Some(id) = known {
-            return Ok((proof, whose, Judged::Answered(id, who, outside)));
+            return Ok((proof, whose, Judged::Answered(id, who, way)));
         }
         let now = time::now_secs();
         let learned = me.is_some();
@@ -428,7 +505,7 @@ async fn trusted(
         Ok::<_, CoreError>((
             proof,
             whose,
-            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who, outside)),
+            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who, way)),
         ))
     })
     .await;
@@ -438,31 +515,39 @@ async fn trusted(
         Err(_) => (
             keys::Proof::None,
             None,
-            Judged::Refused(
-                trust::refusal(&trust::Verdict::Unknown)
-                    .unwrap_or_default()
-                    .to_string(),
-            ),
+            Judged::Refused(trust::refusal(&trust::Verdict::Unknown).unwrap_or_default()),
         ),
     };
     let mut request = request;
     match judged {
         Judged::Refused(why) => return error(StatusCode::FORBIDDEN, &why),
+        Judged::Waits(why) => return wait_for_owner(why),
         Judged::Nobody => {
             tracing::debug!("host refused {from}: no person for it on the tailnet");
-            return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
+            // Not while this computer cannot tell its own owner either: a device paired
+            // while nobody was picked is somebody's once one is (#1830).
+            if host.owner_id().is_none() {
+                return wait_for_owner(trust::unknown_person());
+            }
+            return error(StatusCode::FORBIDDEN, &trust::unknown_person());
         }
         Judged::Limited => {
             request.extensions_mut().insert(Limited);
         }
-        Judged::Answered(profile, who, outside) => {
-            if outside {
+        Judged::Answered(profile, who, way) => {
+            if way == Way::Outside {
                 // A request signed for another address was passed on by what answers there.
                 if !sent_here {
                     tracing::debug!("host refused {from}: signed for another address");
                     return error(StatusCode::FORBIDDEN, SIGNED_ELSEWHERE);
                 }
                 request.extensions_mut().insert(OffTailnet);
+            }
+            if way == Way::Unplaced {
+                request.extensions_mut().insert(Unplaced);
+            }
+            // The key alone says who asks, so it has to have signed all of the request.
+            if way != Way::Tailnet {
                 request = match signed_body(request).await {
                     Ok(request) => request,
                     Err(refused) => return *refused,
@@ -513,7 +598,7 @@ const SIGNED_BODY_MAX: usize = 2 * 1024 * 1024;
 /// `request` when its body is the one its proof was made for. Off the tailnet
 /// the connection is plain HTTP, so a device on the way could keep a proof and
 /// swap the call under it; there the signed query must hold the body's hash
-/// (`proof::with_body`).
+/// (`proof::with_body`). So it must on the tailnet when only the key says who asks.
 async fn signed_body(
     request: axum::extract::Request,
 ) -> Result<axum::extract::Request, Box<Response>> {
@@ -535,8 +620,8 @@ async fn signed_body(
 
 /// A request under a ticket: answered as the ticket's profile when the ticket
 /// is good from this address and the path is a file route. A tailnet device
-/// switched off, or one the host cannot place, stays refused whatever it
-/// holds, as with a paired proof, and so does the ticket of a device switched
+/// switched off, or one the host cannot place on a tailnet it can read, stays
+/// refused whatever it holds, as with a paired proof, and so does the ticket of a device switched
 /// off since. The ticket counts as used until the answer is sent.
 async fn under_ticket(
     team: Arc<Host>,
@@ -550,7 +635,10 @@ async fn under_ticket(
     let weak = Arc::downgrade(&team);
     let opened = tokio::task::spawn_blocking(move || {
         let verdict = verdict_for(&team, from.ip(), home_listener);
-        if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
+        // An address nothing names while the tailnet cannot be read: the ticket's key says
+        // which device it was given to, as it did for the ticket itself (#1830).
+        let unplaced = verdict == trust::Verdict::Unknown && team.unsaid();
+        if verdict != trust::Verdict::Outside && !unplaced && trust::refusal(&verdict).is_some() {
             return None;
         }
         let mine = team.keys.mine(&team.services.paths.device_key_path())?;
@@ -561,7 +649,7 @@ async fn under_ticket(
             &path,
             Instant::now(),
             time::now_secs(),
-            |key| team.lets_in(key),
+            |key| team.lets_in(key) && (!unplaced || team.paired_placed(key).is_some()),
             |profile, file| {
                 let front = team.front.get();
                 front.is_some_and(|front| front.is_open(profile, file))
@@ -711,9 +799,14 @@ fn on_home_listener(request: &axum::extract::Request) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OffTailnet;
 
+/// Set by [`trusted`] on a request from a tailnet address nothing names while some device
+/// is switched off: its key let it in, which a video player's requests do not carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unplaced;
+
 /// The verdict for a request from `from`, which arrived on a home network
 /// address when `home_listener`.
-fn verdict_for(team: &Host, from: std::net::IpAddr, home_listener: bool) -> trust::Verdict {
+fn verdict_for(team: &Arc<Host>, from: std::net::IpAddr, home_listener: bool) -> trust::Verdict {
     if home_listener {
         trust::Verdict::Outside
     } else {
@@ -792,6 +885,25 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
+/// The answer to a request for more than the library, while this host does not know whose
+/// computer it is (#1830).
+pub(super) fn undecided(team: &Host) -> Response {
+    wait_for_owner(trust::undecided(team.tailnet_now().as_deref()))
+}
+
+/// A refusal, as `why`, that ends once this host knows whose computer it is or which
+/// device asks: under a code of its own, so a device keeps what it sent for later.
+fn wait_for_owner(why: String) -> Response {
+    let core = CoreError::service("host", wire::UNDECIDED, why.clone());
+    let body = serde_json::json!({ "error": why, "core": core }).to_string();
+    (
+        StatusCode::FORBIDDEN,
+        [(header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+        .into_response()
+}
+
 async fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not found")
 }
@@ -836,6 +948,7 @@ async fn hello(
     receives: Option<axum::Extension<Receives>>,
     limited: Option<axum::Extension<Limited>>,
     listening: Option<axum::Extension<Listening>>,
+    unplaced: Option<axum::Extension<Unplaced>>,
     uri: Uri,
 ) -> Response {
     let receives = receives.is_some_and(|r| r.0.0 == trust::Receives::Yes);
@@ -844,6 +957,7 @@ async fn hello(
     let owner = profile
         .as_ref()
         .is_some_and(|p| p.0.0 == anibeam_foundation::trust::OWNER);
+    let known = profile.as_ref().is_some_and(|p| p.0.0 != NOBODY);
     let team = st.live();
     // `trusted` read the key before this route, so this only takes it.
     let key = team
@@ -887,19 +1001,20 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(
+        features: features(Offers {
             streaming,
-            key.is_some(),
+            keyed: key.is_some(),
+            known,
             owner,
             away,
-            owner && receives && !away,
-        ),
+            receives: owner && receives && !away,
+        }),
         key: key.as_ref().map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
         profile: named,
         limited: false,
-        tickets: away,
+        tickets: away || unplaced.is_some(),
         seal: String::new(),
     };
     send(&sealed(hello, key.as_deref(), &uri))
@@ -1022,6 +1137,20 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
     files.next().is_none().then_some(file)
 }
 
+/// What [`features`] goes by.
+struct Offers {
+    streaming: bool,
+    /// Whether this machine has its key.
+    keyed: bool,
+    /// Whether the device is answered as somebody, not as [`NOBODY`].
+    known: bool,
+    /// Whether that is the owner.
+    owner: bool,
+    /// Whether it asks from off the tailnet.
+    away: bool,
+    receives: bool,
+}
+
 /// What this host serves past the snapshot: the list of other Anibeams always, since it
 /// is not streaming; downloads to the owner's devices, the only ones that may send them;
 /// episodes sent here, and this one's history, to those the tailnet says are the owner's
@@ -1030,14 +1159,23 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 /// hello starts finding out rather than waits for, so hello stays quick.
 /// Downloads and trackers are left out off the tailnet (`away`), where the call
 /// route refuses them. A show's edits go to the owner's devices, paired ones off the
-/// tailnet too, since they carry no keys (#1979).
-fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
+/// tailnet too, since they carry no keys (#1979). A device answered as nobody is not
+/// offered trackers, which it would be refused (#1830).
+fn features(to: Offers) -> Vec<String> {
+    let Offers {
+        streaming,
+        keyed,
+        known,
+        owner,
+        away,
+        receives,
+    } = to;
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
         wire::FEATURE_ONCE.to_string(),
     ];
-    if !away {
+    if known && !away {
         out.push(wire::FEATURE_TRACKERS.to_string());
     }
     if owner {
@@ -1373,18 +1511,23 @@ const HISTORY_OWNER_ONLY: &str =
 
 /// This computer's series and history, for another Anibeam of the owner's to
 /// merge (`history`). The asker is pulled from in turn, so two computers that
-/// see each other both end up with everything.
+/// see each other both end up with everything. While this one does not know whose it is, a
+/// device is told that instead (#1830).
 async fn history_document(
     State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
     receives: Option<axum::Extension<Receives>>,
 ) -> Response {
-    if receives.is_none_or(|r| r.0.0 != trust::Receives::Yes) {
-        return error(StatusCode::FORBIDDEN, HISTORY_OWNER_ONLY);
-    }
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    if profile == NOBODY {
+        return undecided(&team);
+    }
+    if receives.is_none_or(|r| r.0.0 != trust::Receives::Yes) {
+        return error(StatusCode::FORBIDDEN, HISTORY_OWNER_ONLY);
+    }
     let built = tokio::task::spawn_blocking(move || {
         let doc = history::document(&team.services);
         history::pull_back(&team, from.ip());

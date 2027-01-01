@@ -13,8 +13,8 @@ pub const PROVIDER_ORDER: &str = "provider_order";
 /// The Anibeams this one is paired with, by public key (`host::keys`). Per
 /// machine, like the Tailscale switches: an export never carries it.
 pub const PAIRED_DEVICES: &str = "paired_devices";
-/// The Tailscale user this machine belonged to when the tailnet last said, by id; empty
-/// when it was tagged with nobody picked (#558). Per machine: an export never carries it.
+/// The Tailscale user this machine belonged to when the tailnet last said, by id; `nobody`
+/// when it was tagged with nobody picked, and empty while it never said (#558). Per machine: an export never carries it.
 pub const TAILNET_OWNER_SEEN: &str = "tailnet_owner_seen";
 /// Unix seconds: every followed episode that aired up to here has been said (#212).
 pub const EPISODES_OUT_AT: &str = "episodes_out_at";

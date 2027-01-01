@@ -2440,6 +2440,8 @@ settings-find-devices =
     .words = fidati fiducia spegni blocca dispositivo tailscale
 settings-find-paired =
     .words = abbina abbinamento abbinato dissocia telefono dispositivo rimuovi codice
+settings-find-tailnet-owner =
+    .words = proprietario appartiene persona tailscale tailnet tag computer
 settings-find-back-up =
     .words = esporta backup file json
 settings-find-restore =
@@ -2786,6 +2788,8 @@ settings-storage-title = Dati e archiviazione
 settings-security-title = Sicurezza e privacy
 settings-advanced-title = Avanzate
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Questo computer appartiene a
+settings-tailnet-owner-nobody = Nessuno selezionato
 settings-supporters-title = Sostenitori
 settings-supporters-ways = Sostieni Anibeam
 settings-supporters-coming-soon = In arrivo
@@ -3810,6 +3814,7 @@ pair-ask-trust = Fidati
 pair-ask-refuse = Rifiuta
 pair-ask-waiting = In attesa di { $name }. Tocca Fidati lì.
 pair-ask-paired = Abbinato a { $name }
+owner-ask-question = A chi appartiene questo computer?
 settings-paired-title = Dispositivi abbinati
 settings-paired-none = Nessun dispositivo abbinato
 settings-paired-since = Abbinato dal { $date }
@@ -3836,8 +3841,6 @@ settings-experimental-profile-devices =
        *[other] { $count } dispositivi
     }
 settings-experimental-profile-no-trackers = Nessun tracker
-settings-experimental-owner = Questo computer appartiene a
-settings-experimental-owner-nobody = Nessuno selezionato
 settings-find-experimental =
     .words = sperimentale profili persone
 

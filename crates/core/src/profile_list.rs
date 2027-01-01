@@ -9,7 +9,6 @@
 use std::collections::HashMap;
 
 use anibeam_contract::*;
-use anibeam_foundation::prefs;
 use anibeam_foundation::trust::OWNER;
 use anibeam_trackers::accounts;
 
@@ -21,14 +20,13 @@ type ProfileRow = (u64, Option<String>, Option<String>, Option<String>);
 
 pub(crate) fn list(core: &Core) -> Result<Reply, CoreError> {
     let (_, people) = host::devices(&core.host);
-    let (tagged, users) = host::owner_choices(&core.host, &people);
     // Devices by Tailscale user; the owner's also under their profile, since a tagged
     // computer nobody picked a user for knows them by no user.
     let mut devices: HashMap<String, u32> =
         people.iter().map(|p| (p.id.clone(), p.devices)).collect();
     let owner_person = people.iter().find(|p| p.owner).cloned();
     let owner_devices = owner_person.as_ref().map_or(0, |p| p.devices);
-    let (profiles, owner_user) = core.services.store.read(move |c| {
+    let profiles = core.services.store.read(move |c| {
         let rows: Vec<ProfileRow> = {
             let mut stmt =
                 c.prepare("SELECT id, tailnet_user, name, login FROM profiles ORDER BY id")?;
@@ -61,12 +59,7 @@ pub(crate) fn list(core: &Core) -> Result<Reply, CoreError> {
                 mal: accounts::connected_for(c, Tracker::Mal, id)?.is_some(),
             });
         }
-        Ok((profiles, prefs::load_preferences(c)?.tailnet_owner))
+        Ok(profiles)
     })?;
-    Ok(Reply::Profiles {
-        profiles,
-        tagged,
-        users,
-        owner_user,
-    })
+    Ok(Reply::Profiles { profiles })
 }

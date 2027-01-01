@@ -2692,6 +2692,8 @@ settings-find-devices =
     .words = trust trusted switch off block device tailscale
 settings-find-paired =
     .words = pair pairing paired unpair phone device remove code
+settings-find-tailnet-owner =
+    .words = owner belongs person tailscale tailnet tagged computer
 settings-find-back-up =
     .words = export backup file json
 settings-find-restore =
@@ -3039,6 +3041,8 @@ settings-storage-title = Data and storage
 settings-security-title = Security and privacy
 settings-advanced-title = Advanced
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = This computer belongs to
+settings-tailnet-owner-nobody = No one selected
 settings-supporters-title = Supporters
 settings-supporters-ways = Support Anibeam
 settings-supporters-coming-soon = Coming soon
@@ -3901,6 +3905,7 @@ pair-ask-trust = Trust
 pair-ask-refuse = Refuse
 pair-ask-waiting = Waiting for { $name }. Tap Trust there.
 pair-ask-paired = Paired with { $name }
+owner-ask-question = Who does this computer belong to?
 settings-paired-title = Paired devices
 settings-paired-none = No paired devices yet
 settings-paired-since = Paired since { $date }
@@ -3927,8 +3932,6 @@ settings-experimental-profile-devices =
        *[other] { $count } devices
     }
 settings-experimental-profile-no-trackers = No trackers
-settings-experimental-owner = This computer belongs to
-settings-experimental-owner-nobody = No one selected
 settings-find-experimental =
     .words = experimental profiles people tailnet
 

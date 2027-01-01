@@ -118,6 +118,17 @@ pub fn socket_path(runtime_dir: &Path) -> PathBuf {
     runtime_dir.join("anibeam-host.sock")
 }
 
+/// Prints what the host warns about on its own account, for the service's log.
+struct Journal;
+
+impl anibeam_core::EventListener for Journal {
+    fn on_event(&self, event: anibeam_core::Event) {
+        if event.level == anibeam_core::Level::Warn && event.stage == anibeam_core::Stage::System {
+            eprintln!("anibeam: {}", event.message);
+        }
+    }
+}
+
 /// Holds the host on and starts the core a service has opened. Downloads that were set up
 /// come up with it, so Anibeam's own qBittorrent keeps fetching what the subscriptions find;
 /// a sandbox root leaves the owner's real clients alone, as the window does.
@@ -126,6 +137,8 @@ pub fn start_serving(
     sandbox: bool,
 ) -> Result<(), anibeam_core::CoreError> {
     use anibeam_core::{Call, Reply, TorrentMode};
+    // Heard for as long as the core lives: there is no window to show it.
+    core.services().bus.subscribe(std::sync::Arc::new(Journal));
     core.hold_host(true);
     core.start()?;
     if !sandbox

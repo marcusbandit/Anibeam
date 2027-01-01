@@ -10,14 +10,15 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub use crate::trust::OWNER;
-use crate::trust::{Asker, TailnetUser};
+use crate::trust::{Asker, NOBODY, TailnetUser};
 use anibeam_contract::CoreError;
 
 /// The profile to answer `asker` as, made on first sight for a person the host has not
 /// seen before, with their Tailscale name kept fresh. `me` is this computer's own
 /// Tailscale user when the tailnet says, which names the owner's profile. A computer can
 /// get another owner (#1826): the one before it is a person like any other then, and never
-/// gets the owner's profile. None for an asker the host cannot place.
+/// gets the owner's profile. While the host does not know its owner a device is
+/// [`NOBODY`], and nothing is written. None for an asker the host cannot place.
 pub fn resolve(
     conn: &Connection,
     asker: &Asker,
@@ -79,6 +80,7 @@ pub fn resolve(
             };
             Ok(Some(id as u64))
         }
+        Asker::Undecided => Ok(Some(NOBODY)),
         Asker::Unknown => Ok(None),
     }
 }
@@ -150,6 +152,24 @@ mod tests {
             })
             .unwrap();
         assert_eq!(row, ("100".to_string(), "Owner".to_string()));
+    }
+
+    /// #1830: a device the host cannot say is the owner's or not reads as nobody, and
+    /// leaves no profile behind.
+    #[test]
+    fn a_device_of_a_computer_nobody_owns_yet_gets_no_profile() {
+        let (_dir, store) = open();
+        let count = || -> i64 {
+            store
+                .read(|c| Ok(c.query_row("SELECT count(*) FROM profiles", [], |r| r.get(0))?))
+                .unwrap()
+        };
+        let before = count();
+        let id = store
+            .write(|c| resolve(c, &Asker::Undecided, None, 5))
+            .unwrap();
+        assert_eq!(id, Some(NOBODY));
+        assert_eq!(count(), before);
     }
 
     #[test]

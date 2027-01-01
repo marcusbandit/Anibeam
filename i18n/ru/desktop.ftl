@@ -2728,6 +2728,8 @@ settings-find-devices =
     .words = доверие доверенные выключить блокировать устройство tailscale
 settings-find-paired =
     .words = связать связывание связанные отвязать телефон устройство удалить код
+settings-find-tailnet-owner =
+    .words = владелец принадлежит пользователь человек tailscale tailnet тег компьютер
 settings-find-back-up =
     .words = экспорт бэкап резервная копия файл json
 settings-find-restore =
@@ -3080,6 +3082,8 @@ settings-storage-title = Данные и хранилище
 settings-security-title = Защита и приватность
 settings-advanced-title = Дополнительно
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Владелец этого компьютера
+settings-tailnet-owner-nobody = Никто не выбран
 settings-supporters-title = Поддержка проекта
 settings-supporters-ways = Поддержать Anibeam
 settings-supporters-coming-soon = Скоро
@@ -4185,6 +4189,7 @@ pair-ask-trust = Доверять
 pair-ask-refuse = Отклонить
 pair-ask-waiting = Ждём { $name }. Нажмите там «Доверять».
 pair-ask-paired = Связано с { $name }
+owner-ask-question = Кому принадлежит этот компьютер?
 settings-paired-title = Связанные устройства
 settings-paired-none = Связанных устройств пока нет
 settings-paired-since = Связано { $date }
@@ -4213,8 +4218,6 @@ settings-experimental-profile-devices =
        *[other] { $count } устройства
     }
 settings-experimental-profile-no-trackers = Нет трекеров
-settings-experimental-owner = Владелец этого компьютера
-settings-experimental-owner-nobody = Никто не выбран
 settings-find-experimental =
     .words = эксперименты профили люди
 

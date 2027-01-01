@@ -77,6 +77,7 @@ fn main() {
             .qml_file("qml/shell/UpdateNotice.qml")
             .qml_file("qml/shell/DiscordAsk.qml")
             .qml_file("qml/shell/PairAsk.qml")
+            .qml_file("qml/shell/OwnerAsk.qml")
             .qml_file("qml/ui/EmptyState.qml")
             .qml_file("qml/pages/LibraryEmpty.qml")
             .qml_file("qml/ui/ErrorLine.qml")

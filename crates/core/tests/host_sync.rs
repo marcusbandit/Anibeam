@@ -23,8 +23,12 @@ const ALONE: &[u8] =
     br#"{"Self": {"ID": "nSelf", "HostName": "phone", "TailscaleIPs": ["100.64.0.9"]}, "Peer": {}}"#;
 
 fn serve(rt: &tokio::runtime::Runtime, core: &Arc<Core>) -> String {
-    let me: SocketAddr = "127.0.0.1:40000".parse().unwrap();
-    let app = core.host_router().layer(MockConnectInfo(me));
+    serve_as(rt, core, "127.0.0.1:40000")
+}
+
+fn serve_as(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> String {
+    let from: SocketAddr = from.parse().unwrap();
+    let app = core.host_router().layer(MockConnectInfo(from));
     rt.block_on(async {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = l.local_addr().unwrap();
@@ -411,6 +415,67 @@ fn the_last_read_shows_at_once_offline_and_a_finish_waits_for_its_computer() {
         watched(&a, "Lumo Vante") == 1
     })
     .expect("the queued finish never reached the host");
+}
+
+/// #1830: a computer that does not know whose it is refuses what a device kept for it, and
+/// gets it once its owner is picked.
+#[test]
+fn a_finish_refused_while_nobody_owns_the_computer_reaches_it_after_the_pick() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    show(b_dir.path(), &b, &b_c, &["Lumo Vante"]);
+    let said_as = |whose: &str| {
+        let status = r#"{
+            "Self": {"ID": "nDesk", "HostName": "desk", WHOSE, "TailscaleIPs": ["100.64.0.1"]},
+            "Peer": {"a": {"ID": "nPhone", "HostName": "phone", "UserID": 100, "TailscaleIPs": ["100.64.0.9"]}},
+            "User": {"100": {"ID": 100, "LoginName": "alex@example.com", "DisplayName": "Alex"}}
+        }"#;
+        b.set_tailscale_status(Some(status.replace("WHOSE", whose).into_bytes()));
+        b.host().tailnet(true);
+    };
+    said_as(r#""UserID": 100"#);
+    let address = serve_as(&rt, &b, "100.64.0.9:40000");
+    let stand = Stand::new(&rt);
+    a.set_tailscale_status(Some(ALONE.to_vec()));
+    a.set_host_reach(stand.clone());
+    a.set_host_libraries(true);
+    a.set_host_computers(vec![Computer {
+        address,
+        key: String::new(),
+    }]);
+    read(&a, &a_c);
+    let file = files(&a, id_of(&a, "Lumo Vante"))[0];
+    let Reply::Playback { session } = a.call(Call::OpenPlayback { file }).unwrap() else {
+        panic!()
+    };
+    stand.down.store(true, Ordering::SeqCst);
+    a.call(Call::ClosePlayback {
+        session: session.session,
+        position: 1400.0,
+        reason: CloseReason::Ended,
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+
+    // Tagged while the phone was away: each read sends the finish, refused and kept.
+    said_as(r#""Tags": ["tag:host"]"#);
+    let before = stand.posted().len();
+    stand.down.store(false, Ordering::SeqCst);
+    until(Duration::from_secs(15), || {
+        read(&a, &a_c);
+        stand.posted().len() >= before + 2
+    })
+    .expect("the refused finish was dropped");
+    assert_eq!(watched(&b, "Lumo Vante"), 0);
+
+    b.call(Call::SetTailnetOwner { user: "100".into() })
+        .unwrap();
+    until(Duration::from_secs(15), || {
+        read(&a, &a_c);
+        watched(&b, "Lumo Vante") == 1
+    })
+    .expect("the kept finish never reached the computer");
 }
 
 #[test]

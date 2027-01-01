@@ -434,7 +434,7 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
     shows(dir.path(), &core, &c, &["Other"]);
     core.set_tailscale_status(Some(
         br#"{"BackendState": "Running",
-            "Self": {"ID": "nSelf", "HostName": "desk", "Online": true, "TailscaleIPs": ["100.64.0.1"]},
+            "Self": {"ID": "nSelf", "HostName": "desk", "UserID": 100, "Online": true, "TailscaleIPs": ["100.64.0.1"]},
             "Peer": {}}"#
             .to_vec(),
     ));
@@ -559,8 +559,7 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
 }
 
 /// Whose computer the host is decides who may send to it. A tagged one with no owner picked
-/// counts every device as the owner's elsewhere, and so does one whose tailnet cannot be
-/// read; neither takes an episode.
+/// takes no episode, and neither does one whose tailnet cannot be read.
 #[test]
 fn an_episode_is_taken_only_while_the_host_knows_its_owner() {
     use anibeam_host_api as wire;

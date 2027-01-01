@@ -2770,6 +2770,8 @@ settings-find-devices =
     .words = zaufaj zaufane wyłącz zablokuj urządzenie tailscale
 settings-find-paired =
     .words = sparuj parowanie sparowane rozparuj telefon urządzenie usuń kod
+settings-find-tailnet-owner =
+    .words = właściciel należy osoba tailscale tailnet tag komputer
 settings-find-back-up =
     .words = eksport kopia zapasowa backup plik json
 settings-find-restore =
@@ -3122,6 +3124,8 @@ settings-storage-title = Dane i pamięć
 settings-security-title = Bezpieczeństwo i prywatność
 settings-advanced-title = Zaawansowane
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Ten komputer należy do
+settings-tailnet-owner-nobody = Nikogo nie wybrano
 settings-supporters-title = Wspierający
 settings-supporters-ways = Wesprzyj Anibeam
 settings-supporters-coming-soon = Wkrótce
@@ -4235,6 +4239,7 @@ pair-ask-trust = Zaufaj
 pair-ask-refuse = Odrzuć
 pair-ask-waiting = Czekam na { $name }. Dotknij tam Zaufaj.
 pair-ask-paired = Sparowano z { $name }
+owner-ask-question = Do kogo należy ten komputer?
 settings-paired-title = Sparowane urządzenia
 settings-paired-none = Jeszcze brak sparowanych urządzeń
 settings-paired-since = Sparowano { $date }
@@ -4263,8 +4268,6 @@ settings-experimental-profile-devices =
        *[other] { $count } urządzenia
     }
 settings-experimental-profile-no-trackers = Brak serwisów
-settings-experimental-owner = Ten komputer należy do
-settings-experimental-owner-nobody = Nikogo nie wybrano
 settings-find-experimental =
     .words = eksperymentalne profile osoby
 

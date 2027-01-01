@@ -15,9 +15,9 @@ use anibeam_host_api::{self as api, HELLO, Hello, pair};
 use axum::extract::connect_info::MockConnectInfo;
 
 const STATUS: &[u8] = br#"{
-    "Self": {"ID": "nSelf", "HostName": "desk", "TailscaleIPs": ["100.64.0.1"]},
+    "Self": {"ID": "nSelf", "HostName": "desk", "UserID": 100, "TailscaleIPs": ["100.64.0.1"]},
     "Peer": {
-        "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "OS": "android", "Online": true,
+        "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "OS": "android", "Online": true, "UserID": 100,
                        "TailscaleIPs": ["100.64.0.2"]}
     }
 }"#;

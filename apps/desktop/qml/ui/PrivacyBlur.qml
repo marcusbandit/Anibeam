@@ -55,7 +55,11 @@ Item {
     // what it holds stays shown until the keyboard goes elsewhere.
     property Item field: null
     // The window can lose the keyboard while the pointer stays: then the pointer decides again
-    readonly property bool editing: field !== null && field.activeFocus
+    readonly property bool editing: held || (field !== null && field.activeFocus)
+    // Set while something of what is in here is open elsewhere, a dropdown's list: it stays
+    // shown until that closes
+    property bool held: false
+    onHeldChanged: if (!held && !revealHover.hovered) rehide()
     readonly property Item focusItem: revealed ? root.Window.activeFocusItem : null
     onFocusItemChanged: Qt.callLater(followFocus)
     function followFocus() {

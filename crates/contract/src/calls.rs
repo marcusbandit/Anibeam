@@ -477,16 +477,15 @@ pub enum Call {
         trusted: bool,
     },
     /// Every profile, the owner's first, for the Experimental section of Settings
-    /// (#1785), with whether this computer is tagged and so has its owner picked
-    /// (`SetTailnetOwner`). Never waits on `tailscale`: device counts are as last
+    /// (#1785). Never waits on `tailscale`: device counts are as last
     /// read, and a fresh read arrives as `TailnetDevicesChanged`. Answers `Profiles`.
     ListProfiles,
     // On a computer tagged in the tailnet's ACLs, names the Tailscale user this
     // computer belongs to (#663), by the user id the status gives: profile 1 takes
     // them, and every other person's devices get their own profile. Empty forgets
-    // the pick, so every device is the owner's again. Ignored on an untagged
-    // computer, which reads its user from the status. The saved preferences arrive
-    // as `PreferencesChanged`.
+    // the pick: until there is one, other devices read the library and no more (#1830).
+    // Ignored on an untagged computer, which reads its user from the status. The saved
+    // preferences arrive as `PreferencesChanged`.
     SetTailnetOwner {
         user: String,
     },
@@ -1510,14 +1509,6 @@ pub enum Reply {
     },
     Profiles {
         profiles: Vec<ProfileEntry>,
-        /// This computer is tagged in the tailnet's ACLs, so whose it is comes from
-        /// a pick (`SetTailnetOwner`, #663) rather than from the status.
-        tagged: bool,
-        /// The people the tailnet names who could own it, for the pick: every
-        /// Tailscale user with a device that is not tagged.
-        users: Vec<TailnetPerson>,
-        /// The Tailscale user id picked, or empty.
-        owner_user: String,
     },
     TailnetDevices {
         devices: Vec<TailnetDevice>,
@@ -1525,6 +1516,15 @@ pub enum Reply {
         /// names no person.
         #[serde(default)]
         people: Vec<TailnetPerson>,
+        /// This computer is tagged in the tailnet's ACLs, so whose it is comes from
+        /// a pick (`SetTailnetOwner`, #663) rather than from the status.
+        #[serde(default)]
+        tagged: bool,
+        /// The people the tailnet names who could own it, for the pick: every
+        /// Tailscale user with another device, Tailscale's own for the tagged ones
+        /// included, and the one picked.
+        #[serde(default)]
+        users: Vec<TailnetPerson>,
     },
     PairedDevices {
         devices: Vec<PairedDevice>,

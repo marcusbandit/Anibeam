@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from kit import Blocked, Failed, check, expect
-from kit.hostnet import (DESK, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
+from kit.hostnet import (DESK, FRIEND, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
                          desk_status, laptop_status, network, refused, request, sudo, wait,
                          write_status)
 from kit import hostnet
@@ -18,7 +18,6 @@ from kit.room import anilist_up, make_library, seed_steps, tidy
 from kit.steps import jobs_done
 from kit.tools import quiet
 
-FRIEND = "100.64.0.5"   # a friend's device on the same tailnet: another Tailscale user
 SHOW = "Sousou no Frieren"
 
 
@@ -353,6 +352,61 @@ def pairing(bed):
             soft.append(f"the unpaired phone's proof still opened the snapshot from off the tailnet: {a!r}")
         w.run([{"page": "settings", "props": {"tab": "phone"}, "shot": "4-settings-unpaired", "timeout": 20000}])
     expect(not soft, "\n".join(soft))
+
+
+@check("host.owner", on="linux", parts=["host.owner"], timeout=600)
+@tidy
+def owner(bed):
+    """A computer tagged while Anibeam runs asks whose it is, lets other devices read its library alone, and gives them their own once somebody is picked"""
+    network()
+    library = make_library(bed, episodes=2)
+    status = tailnet_with_friend()
+    with desk_window(bed, bed.root("desk"), status) as w:
+        quiet(w)
+        add_source(w, library)
+        prefs(w, share_over_tailscale=True)
+        serving(w, DESK)
+        series, _ = files_of(w)
+        phone, friend = Phone(DESK, source=PHONE), Phone(DESK, source=FRIEND)
+        phone.hello()
+        friend.hello()
+        hide = {"SetHidden": {"series": series["id"], "hidden": False}}
+        a = phone.call(hide)
+        expect(a.status == 200, f"the owner's phone was refused: {a!r}")
+        ask = "(control.running || driver.item).findItem('owner-ask')"
+        w.run([{"page": "home", "timeout": 20000}])
+        # The folder just added is summed up in a sheet some seconds after its scan, which the
+        # question waits behind. Going to Home closes it when it was up already
+        w.until("Object.keys(frame.item.knownSources || {}).length > 0"
+                " && Object.keys(frame.item.firstScans).length === 0", 90)
+        summed = "frame.item.scanSummaryPanel"
+        w.eval(f"(function(){{ if ({summed}) {summed}.close(); return true }})()")
+        w.until(f"!{summed} || !{summed}.visible", 15)
+        expect(not w.eval(f"!!{ask} && {ask}.visible"), "a computer with an owner asks whose it is")
+
+        status["Self"].pop("UserID")
+        status["Self"]["Tags"] = ["tag:host"]
+        write_status(bed.work / "status-desk", "desk", status)
+        # The tailnet is read again at most every half a minute, when somebody asks
+        a = wait(lambda: (lambda a: a.status == 403 and a)(phone.call(hide)), 60, "the phone being refused")
+        expect(((a.json() or {}).get("core") or {}).get("Service", {}).get("code") == "undecided",
+               f"the refusal does not say to wait: {a!r}")
+        for who, device in (("the phone", phone), ("a friend", friend)):
+            a = device.signed("GET", "/api/v1/snapshot")
+            expect(a.status == 200 and "Frieren" in a.text, f"{who} cannot read the library: {a!r}")
+            a = device.signed("GET", "/api/v1/history")
+            expect(refused(a), f"{who} got the history: {a!r}")
+        w.until(f"{ask} !== null && {ask}.visible", 15)
+        w.shot("1-asked")
+
+        w.run([{"click": "Alex Example"}])
+        w.until(f"{ask} === null || !{ask}.visible", 15)
+        w.shot("2-picked")
+        a = phone.call(hide)
+        expect(a.status == 200, f"the owner's phone is still refused after the pick: {a!r}")
+        a = friend.call(hide)
+        expect(a.status != 200, f"a friend's device changed a show: {a!r}")
+        w.run([{"page": "settings", "props": {"tab": "advanced"}, "shot": "3-settings", "timeout": 20000}])
 
 
 def ffprobe_seconds(path):

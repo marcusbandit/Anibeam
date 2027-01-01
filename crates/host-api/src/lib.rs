@@ -58,6 +58,10 @@
 //! sets their progress, score and list status, which land on their own lists
 //! and never on the owner's.
 //!
+//! A host that does not know whose computer it is does not list that, and refuses every
+//! [`CALL`] with a sentence that says why and an error under the code [`UNDECIDED`]
+//! (#1830). It took nothing, so a device sends what must not be lost again later.
+//!
 //! A host that lists [`FEATURE_PEERS`] answers [`PEERS`]: the other Anibeams
 //! it sees on the tailnet ([`Peers`]), for a phone, which cannot list tailnet
 //! devices itself.
@@ -427,6 +431,10 @@ pub fn cast_path(file: u64, audio: Option<usize>, subtitles: Option<usize>) -> S
 /// Beside [`cast_path`]'s playlist, and beside [`hls_path`]'s: `GET` the picture at `?t=`
 /// seconds as a JPEG.
 pub const CAST_STILL: &str = "still.jpg";
+
+/// The code of the error a host refuses a [`CALL`] with while it does not know whose
+/// computer it is.
+pub const UNDECIDED: &str = "undecided";
 
 /// Seconds per piece of the playlist [`hls_path`] answers. Every piece starts
 /// on a keyframe the host forces at its start.

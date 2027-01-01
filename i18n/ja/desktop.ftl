@@ -2001,6 +2001,8 @@ settings-find-devices =
     .words = 信頼 オフ ブロック デバイス tailscale
 settings-find-paired =
     .words = ペアリング ペアリング済み 解除 スマホ デバイス 削除 コード
+settings-find-tailnet-owner =
+    .words = 持ち主 所有者 誰 tailscale tailnet タグ パソコン
 settings-find-back-up =
     .words = エクスポート バックアップ ファイル json
 settings-find-restore =
@@ -2337,6 +2339,8 @@ settings-storage-title = データとストレージ
 settings-security-title = セキュリティとプライバシー
 settings-advanced-title = 詳細
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = このパソコンの持ち主
+settings-tailnet-owner-nobody = 未選択
 settings-supporters-title = サポーター
 settings-supporters-ways = Anibeamを支援
 settings-supporters-coming-soon = 近日公開
@@ -3272,6 +3276,7 @@ pair-ask-trust = 信頼
 pair-ask-refuse = 拒否
 pair-ask-waiting = { $name }を待っています。あちらで「信頼」をタップしてください。
 pair-ask-paired = { $name }とペアリングしました
+owner-ask-question = このパソコンは誰のものですか?
 settings-paired-title = ペアリング済みのデバイス
 settings-paired-none = ペアリング済みのデバイスはまだありません
 settings-paired-since = { $date }にペアリング
@@ -3297,8 +3302,6 @@ settings-experimental-profile-devices =
        *[other] デバイス{ $count }台
     }
 settings-experimental-profile-no-trackers = トラッカーなし
-settings-experimental-owner = このパソコンの持ち主
-settings-experimental-owner-nobody = 未選択
 settings-find-experimental =
     .words = 実験 プロフィール
 
