@@ -863,6 +863,7 @@ fn torrent(v: &Value) -> Torrent {
         episode: None,
         batch: false,
         files: Vec::new(),
+        parts: Vec::new(),
         seq_dl: v["seq_dl"].as_bool().unwrap_or(false),
         f_l_piece_prio: v["f_l_piece_prio"].as_bool().unwrap_or(false),
         tracker: tracker_host(&text(&v["tracker"])),

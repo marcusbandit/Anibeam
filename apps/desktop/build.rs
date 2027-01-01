@@ -110,6 +110,7 @@ fn main() {
             .qml_file("qml/series/ScorePicker.qml")
             .qml_file("qml/shell/ActivityColumn.qml")
             .qml_file("qml/series/GetShow.qml")
+            .qml_file("qml/series/BatchParts.qml")
             .qml_file("qml/series/HeadArt.qml")
             .qml_file("qml/series/HeadPill.qml")
             .qml_file("qml/series/EpisodeCubes.qml")

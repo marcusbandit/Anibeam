@@ -24,6 +24,7 @@ pub mod link;
 pub mod managed;
 pub mod native;
 pub mod origins;
+pub mod parts;
 pub mod paths;
 pub mod phone;
 pub mod prune;
@@ -2605,10 +2606,12 @@ fn downloading_of(
                 .into_iter()
                 .collect()
         } else {
+            // Season 2's first episode is not the first of a show that is season 1
             t.files
                 .iter()
-                .filter(|f| f.progress < 1.0 && f.priority != 0)
-                .filter_map(|f| f.episode.and_then(whole).map(|n| (n, f.progress)))
+                .enumerate()
+                .filter(|(i, f)| f.progress < 1.0 && f.priority != 0 && parts::is_own(&t.parts, *i))
+                .filter_map(|(_, f)| f.episode.and_then(whole).map(|n| (n, f.progress)))
                 .collect()
         };
         for (n, progress) in eps {
@@ -3611,6 +3614,12 @@ fn link_torrents(services: &Services, torrents: &mut [Torrent]) -> Vec<ShowLink>
             for (t, id) in torrents.iter_mut().zip(ids) {
                 t.series_id = id;
                 read_episodes(t);
+                let show = id.and_then(|id| shows.get(&id));
+                parts::mark_own(
+                    &mut t.parts,
+                    &t.files,
+                    show.map_or("", |s| s.title.as_str()),
+                );
             }
             let mut out: Vec<ShowLink> = shows.into_values().collect();
             out.sort_by_key(|s| s.series_id);
@@ -3631,6 +3640,7 @@ fn read_episodes(t: &mut Torrent) {
     for file in t.files.iter_mut() {
         file.episode = facts::read_name(&file.name).episode;
     }
+    t.parts = parts::parts_of(&t.files);
 }
 
 /// Saves the settings and the password, three-state as
@@ -3930,6 +3940,32 @@ mod tests {
             cubes, "dttgw",
             "a watched cube keeps its mark, one past the row is ignored"
         );
+    }
+
+    #[test]
+    fn a_batch_of_seasons_downloads_only_the_shows_own() {
+        let file = |name: &str, progress: f64| TorrentFile {
+            name: name.to_string(),
+            size: 1,
+            progress,
+            priority: 1,
+            episode: None,
+        };
+        let mut t = super::qbt::tests_torrent();
+        t.series_id = Some(7);
+        t.progress = 0.4;
+        t.files = vec![
+            file("Pack/Show/Season 1/Show - S01E01.mkv", 1.0),
+            file("Pack/Show/Season 1/Show - S01E02.mkv", 0.3),
+            file("Pack/Show/Season 2/Show - S02E01.mkv", 0.6),
+            file("Pack/Show/Specials/Show - S00E02.mkv", 0.9),
+        ];
+        super::read_episodes(&mut t);
+        super::parts::mark_own(&mut t.parts, &t.files, "Show");
+        let of = |t: &Torrent| downloading_of(std::slice::from_ref(t), &Default::default());
+        assert_eq!(of(&t)[&7], Downloading::from([(2, 0.3)]));
+        super::parts::mark_own(&mut t.parts, &t.files, "Show Season 2");
+        assert_eq!(of(&t)[&7], Downloading::from([(1, 0.6)]));
     }
 
     #[test]

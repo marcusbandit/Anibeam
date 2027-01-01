@@ -1288,6 +1288,7 @@ impl Engine {
                 episode: facts.episode,
                 batch: facts.batch,
                 files,
+                parts: Vec::new(),
                 seq_dl: false,
                 f_l_piece_prio: false,
                 tracker: error.cloned().unwrap_or_default(),

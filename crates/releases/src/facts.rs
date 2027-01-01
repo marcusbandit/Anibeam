@@ -190,7 +190,7 @@ pub(crate) fn season_said(title: &str) -> SeasonSaid {
 /// The one season a title, or a show's name, states (`season_said`), when it states one,
 /// in words or as a code. `grid` reads a show's names with it, and a release's season when
 /// its facts carry none: `ReleaseFacts::season` keeps to codes.
-pub(crate) fn season_word(title: &str) -> Option<u32> {
+pub fn season_word(title: &str) -> Option<u32> {
     match season_said(title) {
         SeasonSaid::One { season, .. } => Some(season),
         _ => None,
