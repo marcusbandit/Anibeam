@@ -86,9 +86,9 @@ impl Shelves {
     }
 }
 
-/// What the last episode mark said, how to put it back (the series, the count before it and
-/// the season, when Undo can), and the tick it said it on.
-type MarkNote = (String, Option<(u64, u32, u32)>, u32);
+/// What the last episode mark said, how to put it back (the series, the count before it, the
+/// season and the episode marked, when Undo can), and the tick it said it on.
+type MarkNote = (String, Option<(u64, u32, u32, f64)>, u32);
 
 /// Which series page is open: one of this phone's, or one of the other device's.
 #[derive(Clone, Copy, PartialEq)]
@@ -1901,7 +1901,7 @@ impl App {
         };
         let season = u32::try_from(season).unwrap_or(1).max(1);
         let before = self.detail.as_ref().and_then(|d| d.card.watched);
-        self.set_progress(core, series, target, season, before);
+        self.set_progress(core, series, target, season, f64::from(whole), before);
     }
 
     fn set_progress(
@@ -1910,6 +1910,8 @@ impl App {
         series: u64,
         target: u32,
         season: u32,
+        // The one pressed: taking 13 back asks for 12, as ticking 12 does (#2239)
+        episode: f64,
         before: Option<u32>,
     ) {
         if self.mark_busy {
@@ -1923,6 +1925,7 @@ impl App {
                     series,
                     progress: target,
                     season: Some(season),
+                    episode: Some(episode),
                 });
                 let _ = slint::invoke_from_event_loop(move || {
                     with_app(|app| {
@@ -1939,8 +1942,13 @@ impl App {
                                 app.ticks,
                             )),
                             Err(e) => Some((e.to_string(), None, app.ticks)),
-                            Ok(_) => mark_line(target, before)
-                                .map(|line| (line, before.map(|b| (series, b, season)), app.ticks)),
+                            Ok(_) => mark_line(target, before).map(|line| {
+                                (
+                                    line,
+                                    before.map(|b| (series, b, season, episode)),
+                                    app.ticks,
+                                )
+                            }),
                         };
                         app.show_mark();
                         app.reload_open();
@@ -1954,12 +1962,12 @@ impl App {
         if self.mark_busy {
             return;
         }
-        let Some((_, Some((series, before, season)), _)) = self.mark_note.take() else {
+        let Some((_, Some((series, before, season, episode)), _)) = self.mark_note.take() else {
             return;
         };
         self.show_mark();
         if let Some(core) = crate::local::core() {
-            self.set_progress(core, series, before, season, None);
+            self.set_progress(core, series, before, season, episode, None);
         }
     }
 

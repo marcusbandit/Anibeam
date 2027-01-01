@@ -482,7 +482,7 @@ impl Snapshot {
             tags: media.map(|m| tags_of(&m.tags)).unwrap_or_default(),
             rewatch_count: entry.map(|e| e.repeat).filter(|r| *r > 0),
             rewatch_under_way: rewatch.is_some() || rerun.is_some(),
-            asks_rewatch: self.asks_rewatch(row, &card, &episodes, total),
+            asks_rewatch: self.asks_rewatch(conn, row, &card, &episodes, total)?,
             notes: entry.and_then(|e| e.notes.clone()),
             site_url: media.and_then(|m| m.site_url.clone()),
             progress: ProgressLine {
@@ -819,26 +819,57 @@ impl Snapshot {
     /// its end here is finished too.
     fn asks_rewatch(
         &self,
+        conn: &Connection,
         row: &SeriesRow,
         card: &SeriesCard,
         episodes: &[&FileRow],
         total: Option<u32>,
-    ) -> Vec<u64> {
+    ) -> Result<Vec<u64>, CoreError> {
         let finished = match card.list_status {
             Some(status) => status == ListStatus::Completed,
             None => card.finished_watched,
         };
         if card.hidden || is_film(card) || !finished {
-            return Vec::new();
+            return Ok(Vec::new());
         }
+        let carried = !row.seasoned() && self.carried(conn, row)?;
+        // The one of an entry of one episode may be numbered 2, and is marked
+        let held: HashSet<_> = episodes
+            .iter()
+            .map(|f| (season_of(f), f.number as i64))
+            .collect();
+        let one = total == Some(1) && held.len() == 1;
         // The list kept here is the whole folder's
         let season = self.tracker(row).map(|_| self.first_season(row.id));
-        episodes
+        Ok(episodes
             .iter()
             .filter(|f| season.is_none_or(|s| season_of(f) == s))
             .filter(|f| total.is_none_or(|t| !self.past_the_end(row, f, t)))
+            // A later season alone in its folder is the entry's, and still no
+            // mark past the count lands to end its rewatch (#2239)
+            .filter(|f| !carried || one || total.is_none_or(|t| f.number <= f64::from(t)))
             .map(|f| f.id)
-            .collect()
+            .collect())
+    }
+
+    /// Whether a connected tracker carries this show, so its marks go there
+    /// and not to the list kept here. MyAnimeList carries one it was found to
+    /// have by a search too.
+    fn carried(&self, conn: &Connection, row: &SeriesRow) -> Result<bool, CoreError> {
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tracker_accounts
+                 WHERE profile_id = ?1 AND connected_at IS NOT NULL
+                   AND ((tracker = 'anilist' AND ?2 IS NOT NULL)
+                     OR (tracker = 'mal' AND (?3 IS NOT NULL
+                         OR EXISTS (SELECT 1 FROM mal_lookups
+                             WHERE anilist_id = ?2 AND mal_id IS NOT NULL)))))",
+            params![
+                self.profile as i64,
+                row.anilist_id.map(|id| id as i64),
+                row.mal_id.map(|id| id as i64)
+            ],
+            |r| r.get(0),
+        )?)
     }
 
     /// [`Self::last_completed`] among the completions after `since`.

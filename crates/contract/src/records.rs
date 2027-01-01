@@ -587,7 +587,8 @@ pub struct SeriesDetail {
     /// The files whose playing now is watching a finished show again, when no
     /// list says so yet: the shells ask whether it is a rewatch (#1915). A
     /// tracker's entry finishes one season, so a later one in the same folder
-    /// is not among them. Never a film, which is watched again in one sitting.
+    /// is not among them, nor is a file numbered past the entry's count. Never
+    /// a film, which is watched again in one sitting.
     #[serde(default)]
     pub asks_rewatch: Vec<u64>,
     /// The notes on the series' list entry, off the same tracker as the

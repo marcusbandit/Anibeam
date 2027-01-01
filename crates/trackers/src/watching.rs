@@ -31,12 +31,13 @@ use crate::cache::normalize_status;
 use crate::writes;
 use crate::{TRACKER_TIMEOUT, as_count, as_u32};
 use anibeam_contract::*;
-use anibeam_foundation::jobs::Finished;
+use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::prefs;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::settings;
 use anibeam_foundation::time;
 use anibeam_foundation::titles::{self, fallback_title};
+use anibeam_metadata::apply::card_for;
 use anibeam_metadata::record::{self, StubWrite};
 use anibeam_net::anilist::WATCHING_LIST_QUERY;
 
@@ -283,14 +284,16 @@ pub fn start_refresh(trackers: &Arc<Trackers>) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshWatching, async move |_| run(owner).await))
+        .start(JobKind::RefreshWatching, async move |ctx| {
+            run(owner, ctx).await
+        }))
 }
 
-async fn run(trackers: Arc<Trackers>) -> Result<Finished, CoreError> {
-    refresh(&trackers).await.map_err(failed)
+async fn run(trackers: Arc<Trackers>, ctx: &JobCtx) -> Result<Finished, CoreError> {
+    refresh(&trackers, ctx).await.map_err(failed)
 }
 
-async fn refresh(trackers: &Arc<Trackers>) -> Result<Finished, CoreError> {
+async fn refresh(trackers: &Arc<Trackers>, ctx: &JobCtx) -> Result<Finished, CoreError> {
     let account = trackers
         .services
         .store
@@ -317,11 +320,16 @@ async fn refresh(trackers: &Arc<Trackers>) -> Result<Finished, CoreError> {
     let covers = covers_of(&[ListStatus::Watching, ListStatus::Repeating]);
     let planned = covers_of(&[ListStatus::Planning]);
     let now = time::now_secs();
-    trackers
+    let recounted = trackers
         .services
         .store
         .tx_async(move |tx| write(tx, &rows, now, started))
         .await?;
+    for series in recounted {
+        if let Ok(Some(card)) = card_for(&trackers.services, series).await {
+            ctx.changed(card);
+        }
+    }
     // Every watching cover before the job reports, so the page's posters
     // are local files rather than urls the shell has to go and get.
     for (url, outcome) in trackers.net.images.ensure(&covers).await {
@@ -453,7 +461,10 @@ const AIRING_UPSERT: &str =
 /// with its own later time) is newer than the fetch and is neither
 /// overwritten nor removed. The stamps are whole seconds, so only a write
 /// in the very second the fetch left can still lose.
-fn write(tx: &Transaction, rows: &[Row], now: i64, started: i64) -> Result<(), CoreError> {
+///
+/// The library's series whose episode count it changed.
+fn write(tx: &Transaction, rows: &[Row], now: i64, started: i64) -> Result<Vec<u64>, CoreError> {
+    let mut recounted = Vec::new();
     for row in rows {
         tx.execute(
             ENTRY_UPSERT,
@@ -471,8 +482,17 @@ fn write(tx: &Transaction, rows: &[Row], now: i64, started: i64) -> Result<(), C
         )?;
         // Before the episode row, which references it, and only ever
         // filling blanks: the row may be a fetched one, and the list's
-        // thinner copy of a title must not replace it.
+        // thinner copy of a title must not replace it. The count is the one
+        // field that goes out of date.
+        let counted = record::write_count(tx, row.media_id, row.media.episodes)?;
         record::write_stub(tx, &row.media)?;
+        if counted {
+            let mut stmt = tx.prepare_cached("SELECT id FROM series WHERE anilist_id = ?1")?;
+            let series = stmt.query_map(params![row.media_id as i64], |r| r.get::<_, i64>(0))?;
+            for id in series {
+                recounted.push(id? as u64);
+            }
+        }
         if let Some((episode, at)) = row.next_airing {
             tx.execute(
                 AIRING_UPSERT,
@@ -493,7 +513,7 @@ fn write(tx: &Transaction, rows: &[Row], now: i64, started: i64) -> Result<(), C
         params![Tracker::Anilist.as_str(), started],
     )?;
     settings::set(tx, settings::WATCHING_FETCHED_AT, &now)?;
-    Ok(())
+    Ok(recounted)
 }
 
 /// Whatever went wrong, in the one line a page can show. The job's failure

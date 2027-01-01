@@ -692,6 +692,24 @@ pub fn write_stub(tx: &Transaction, s: &StubWrite) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The count AniList publishes now, over the one from when the show was
+/// matched: a season that runs longer than first said has it raised, and an
+/// episode past the old one would be turned away as not the entry's (#2239).
+/// AniList naming none is no reason to clear it. Whether it changed.
+pub fn write_count(
+    tx: &Transaction,
+    anilist_id: u64,
+    episodes: Option<u32>,
+) -> Result<bool, CoreError> {
+    let Some(count) = episodes.filter(|n| *n > 0) else {
+        return Ok(false);
+    };
+    Ok(tx.execute(
+        "UPDATE anilist_media SET episodes = ?2 WHERE id = ?1 AND episodes IS NOT ?2",
+        params![as_i64(anilist_id), i64::from(count)],
+    )? > 0)
+}
+
 /// What a relation's other end or a recommendation's target knows about
 /// itself. `episodes` is not in that reply, so it stays blank for the
 /// watching refresh to fill; a relation's end carries its banner and its
@@ -717,17 +735,33 @@ pub fn stub_from_node(node: &RelatedNode) -> StubWrite {
     }
 }
 
+// Jikan dates an episode to the day, at midnight UTC, and is all there is for
+// one off AniList's single page of schedule. Once an episode is out, that never
+// replaces the minute AniList gave while it was the next one, which is also
+// what says that the episode is AniList's own (#2239). The day may be the next
+// one: past midnight in Japan is the evening before in UTC. Further away, it is
+// a new date for a postponed episode.
 const EPISODE_UPSERT_KEEP: &str =
     "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(anilist_id, number) DO UPDATE SET
         title = coalesce(anilist_episodes.title, excluded.title),
-        aired_at = coalesce(excluded.aired_at, anilist_episodes.aired_at)";
+        aired_at = CASE WHEN excluded.aired_at % 86400 = 0
+                         AND anilist_episodes.aired_at % 86400 <> 0
+                         AND anilist_episodes.aired_at <= CAST(strftime('%s', 'now') AS INTEGER)
+                         AND abs(excluded.aired_at - anilist_episodes.aired_at) < 2 * 86400
+                   THEN anilist_episodes.aired_at
+                   ELSE coalesce(excluded.aired_at, anilist_episodes.aired_at) END";
 
 const EPISODE_UPSERT_FRESH: &str =
     "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(anilist_id, number) DO UPDATE SET
         title = coalesce(excluded.title, anilist_episodes.title),
-        aired_at = coalesce(excluded.aired_at, anilist_episodes.aired_at)";
+        aired_at = CASE WHEN excluded.aired_at % 86400 = 0
+                         AND anilist_episodes.aired_at % 86400 <> 0
+                         AND anilist_episodes.aired_at <= CAST(strftime('%s', 'now') AS INTEGER)
+                         AND abs(excluded.aired_at - anilist_episodes.aired_at) < 2 * 86400
+                   THEN anilist_episodes.aired_at
+                   ELSE coalesce(excluded.aired_at, anilist_episodes.aired_at) END";
 
 /// [`write_episodes`] without the delete: the rows go in and nothing
 /// comes out. For a list that is missing a provider's half, whose silence
@@ -915,6 +949,7 @@ mod tests {
     fn episodes_merge_anilist_dates_win_jikan_fills_next_broadcast_last() {
         let schedule = Schedule {
             status: None,
+            episodes: None,
             next_airing_episode: Some(AiringNode {
                 episode: 4,
                 airing_at: 4000,

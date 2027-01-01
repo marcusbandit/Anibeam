@@ -228,6 +228,7 @@ async fn run(
         // moved; a part the tracker refused says so in the log on its own.
         let mut landed = false;
         let mut refused = false;
+        let mut held = false;
         let rewatch = row.status == Some(ListStatus::Watching)
             && row.tracker_status == Some(ListStatus::Repeating);
         if let Some(status) = row
@@ -236,21 +237,38 @@ async fn run(
         {
             // A rewatch goes up with how far it has got here (#1915)
             let action = match status {
-                ListStatus::Repeating => writes::Action::Rewatch {
-                    season: None,
-                    progress: Some(
-                        trackers
-                            .services
-                            .store
-                            .write_async(move |c| local::rewatched(c, OWNER, series))
-                            .await?,
-                    ),
-                },
-                status => writes::Action::status(status),
+                ListStatus::Repeating => {
+                    let progress = trackers
+                        .services
+                        .store
+                        .write_async(move |c| local::rewatched(c, OWNER, series))
+                        .await?;
+                    let endless = trackers
+                        .services
+                        .store
+                        .read(|c| writes::rewatch_past_the_count(c, &target, progress))?;
+                    if endless {
+                        writes::say_rewatch_past_the_count(&trackers.services, &target);
+                    }
+                    (!endless).then_some(writes::Action::Rewatch {
+                        season: None,
+                        progress: Some(progress),
+                    })
+                }
+                status => Some(writes::Action::status(status)),
             };
-            match sent(&trackers, ctx, t, &target, media_id, user_id, action).await {
-                true => landed = true,
-                false => refused = true,
+            match action {
+                // The score still goes to a show the tracker has
+                None => {
+                    held = true;
+                    refused = row.tracker_status.is_none();
+                }
+                Some(action) => {
+                    match sent(&trackers, ctx, t, &target, media_id, user_id, action).await {
+                        true => landed = true,
+                        false => refused = true,
+                    }
+                }
             }
         }
         if let Some(score) = row.score.filter(|s| Some(*s) != row.tracker_score)
@@ -266,6 +284,8 @@ async fn run(
             // The tracker now has the newer word, whether or not its reply
             // carried a stamp, so the preview never offers this row again.
             let now = anibeam_foundation::time::now_secs();
+            let other = writes::other(t);
+            let elsewhere = target.id_for(other);
             trackers
                 .services
                 .store
@@ -275,11 +295,35 @@ async fn run(
                          WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?4",
                         params![t.as_str(), media_id as i64, now, OWNER as i64],
                     )?;
+                    // What was held back is still on offer, its status alone.
+                    // The list kept here has one stamp for both trackers, so
+                    // it stays as it is where the other one has the newer word
+                    if held {
+                        c.execute(
+                            "UPDATE local_entries SET updated_at = 1 +
+                                 (SELECT updated_at FROM tracker_entries
+                                   WHERE tracker = ?2 AND media_id = ?3 AND profile_id = ?6)
+                             WHERE series_id = ?1 AND NOT EXISTS
+                                 (SELECT 1 FROM tracker_entries
+                                   WHERE tracker = ?4 AND media_id = ?5 AND profile_id = ?6
+                                     AND updated_at >= local_entries.updated_at)",
+                            params![
+                                series as i64,
+                                t.as_str(),
+                                media_id as i64,
+                                other.as_str(),
+                                elsewhere.map(|id| id as i64),
+                                OWNER as i64
+                            ],
+                        )?;
+                    }
                     Ok(())
                 })
                 .await?;
+        }
+        if landed && !held {
             moved += 1;
-        } else if refused {
+        } else if refused || held {
             failed += 1;
         }
         if let Ok(Some(card)) = anibeam_metadata::apply::card_for(&trackers.services, series).await

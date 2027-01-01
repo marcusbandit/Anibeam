@@ -728,6 +728,7 @@ impl Core {
                 series,
                 progress,
                 season,
+                episode,
             } => {
                 return writes::set_progress_as(
                     &self.trackers,
@@ -735,6 +736,7 @@ impl Core {
                     *series,
                     *progress,
                     *season,
+                    *episode,
                 )
                 .map(started_or_ok);
             }
@@ -1097,7 +1099,9 @@ impl Core {
                 series,
                 progress,
                 season,
-            } => writes::set_progress(&self.trackers, series, progress, season).map(started_or_ok),
+                episode,
+            } => writes::set_progress(&self.trackers, series, progress, season, episode)
+                .map(started_or_ok),
             Call::SetScore { series, score } => {
                 writes::set_score(&self.trackers, series, score).map(started_or_ok)
             }

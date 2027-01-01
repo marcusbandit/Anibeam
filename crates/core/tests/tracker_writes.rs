@@ -107,6 +107,7 @@ fn a_hidden_series_is_refused() {
             series,
             progress: 3,
             season: None,
+            episode: None,
         },
         Call::SetScore {
             series,
@@ -155,6 +156,7 @@ fn an_unmatched_series_is_refused() {
             series,
             progress: 1,
             season: None,
+            episode: None
         })
         .unwrap(),
         Reply::Ok
@@ -193,6 +195,7 @@ fn set_progress_marks_locally_when_no_tracker_is_connected() {
             series,
             progress: 2,
             season: None,
+            episode: None
         })
         .unwrap(),
         Reply::Ok
@@ -213,6 +216,7 @@ fn set_progress_marks_locally_when_no_tracker_is_connected() {
             series,
             progress: 0,
             season: None,
+            episode: None
         })
         .unwrap(),
         Reply::Ok
@@ -786,6 +790,7 @@ fn a_count_set_by_hand_replaces_a_kept_mark() {
             series,
             progress: 4,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -810,6 +815,7 @@ fn a_correction_that_fails_still_takes_a_kept_mark_back() {
             series,
             progress: 4,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -832,6 +838,7 @@ fn a_higher_count_that_fails_leaves_a_kept_mark() {
             series,
             progress: 7,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -870,7 +877,7 @@ fn a_status_waits_for_the_mark_kept_before_it() {
 }
 
 /// The end of a rewatch whose save landed but whose answer was lost counts
-/// one rewatch, not two.
+/// one rewatch, not two. An episode more by then does not take it back.
 #[test]
 fn a_kept_rewatch_is_counted_once() {
     for landed in [false, true] {
@@ -884,6 +891,12 @@ fn a_kept_rewatch_is_counted_once() {
         entry(&http, 12, "COMPLETED", 0);
         http.push_for("anilist", 504, "Gateway Timeout");
         mark(&core, &c, series, 12.0);
+        core.store()
+            .write(|c| {
+                c.execute("UPDATE anilist_media SET episodes = 13 WHERE id = 1", [])?;
+                Ok(())
+            })
+            .unwrap();
 
         let repeat = u32::from(landed);
         let before = sent(&http).len();
@@ -894,9 +907,50 @@ fn a_kept_rewatch_is_counted_once() {
         let after = graphql_variables(&http, "SaveMediaListEntry").split_off(before);
         match landed {
             true => assert!(after.is_empty(), "{after:?}"),
-            false => assert_eq!(after[0]["repeat"], 1),
+            false => {
+                assert_eq!(after[0]["repeat"], 1);
+                assert_eq!(after[0]["status"], "COMPLETED");
+            }
         }
     }
+}
+
+/// The same for a list already on Rewatching at the last episode but one.
+#[test]
+fn a_kept_end_of_a_rewatch_goes_by_the_count_of_then() {
+    // Or by the one of now, where nobody published one yet
+    for (then, now) in [("12", "13"), ("NULL", "12")] {
+        end_a_rewatch_late(then, now);
+    }
+}
+
+fn end_a_rewatch_late(then: &str, now: &str) {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    let count = |count: &str| {
+        let sql = format!("UPDATE anilist_media SET episodes = {count} WHERE id = 1");
+        core.store()
+            .write(move |c| Ok(c.execute(&sql, [])?))
+            .unwrap();
+    };
+    count(then);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 11, "repeating", None);
+    http.push_for("anilist", 502, "Bad Gateway");
+    mark(&core, &c, series, 12.0);
+    count(now);
+    whole_list(&http, 11, "REPEATING", 0);
+    entry(&http, 11, "REPEATING", 0);
+    saved(&http);
+    refresh(&core, &c);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(
+        (&last["status"], &last["repeat"]),
+        (&"COMPLETED".into(), &1.into())
+    );
 }
 
 /// A show dropped on AniList's own site after the outage stays dropped,
@@ -1055,6 +1109,7 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
                 series,
                 progress,
                 season: Some(season),
+                episode: None,
             };
             if with_anilist {
                 entry(&http, 4, "CURRENT", 0);
@@ -1127,6 +1182,7 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
             series,
             progress,
             season: Some(season),
+            episode: None,
         })
         .unwrap()
     };
@@ -1171,4 +1227,839 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
     assert_eq!(kept(&core), [1]);
     set(0, 1);
     assert!(kept(&core).is_empty());
+}
+
+// Files numbered past the entry's count (#2239) -------------------------------
+
+/// Episodes 13 to 24 in a folder of their own, matched to the second season's
+/// entry of twelve, both trackers connected and AniList at `progress`. Their
+/// names say `season`, or none.
+fn numbered_on(core: &Core, season: Option<u32>, progress: u32, status: &str) -> (u64, Vec<u64>) {
+    let src = fixtures::insert_source(core, "/lib");
+    let path = "/lib/Example Show 2";
+    let series = fixtures::insert_series(core, src, SeriesKind::Show, path, "Example Show 2");
+    let files = (13..=24)
+        .map(|n| {
+            let path = format!("{path}/Example Show 2 - {n}.mkv");
+            fixtures::insert_file(core, series, &path, f64::from(n), season, "episode", 1)
+        })
+        .collect();
+    fixtures::media(1, "Example Show 2")
+        .episodes(12)
+        .insert(core);
+    fixtures::match_series(core, series, Some(1), Some(21));
+    fixtures::connect_tracker(core, Tracker::Anilist, 42, "atok");
+    fixtures::connect_tracker(core, Tracker::Mal, 7, "mtok");
+    fixtures::insert_tracker_entry(core, "anilist", 1, progress, status, None);
+    (series, files)
+}
+
+const UNMATCHED: CoreError = CoreError::Refused {
+    reason: Refusal::Unmatched,
+};
+
+/// The episodes the activity log said were past the count, oldest first.
+fn said_past(c: &anibeam_core::events::Collector) -> Vec<String> {
+    c.events()
+        .iter()
+        .filter_map(|e| e.plain_words.as_ref())
+        .filter(|w| w.id.starts_with("core-trackers-past-the-count"))
+        .map(|w| match &w.args["episode"] {
+            WordValue::Number { value } => value.to_string(),
+            WordValue::Text { value } => value.clone(),
+        })
+        .collect()
+}
+
+/// How often the activity log said a rewatch went nowhere.
+fn said_endless(c: &anibeam_core::events::Collector) -> usize {
+    let words = |e: &Event| e.plain_words.as_ref().map(|w| w.id.clone());
+    let ids: Vec<String> = c.events().iter().filter_map(words).collect();
+    let line = "core-trackers-rewatch-past-the-count";
+    ids.iter().filter(|id| *id == line).count()
+}
+
+fn ticked(core: &Core, series: u64) -> Vec<f64> {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    // One that names no season is listed under the files that are no episode
+    let files = detail.episodes.iter().chain(&detail.unmatched_files);
+    files.filter(|e| e.watched).map(|e| e.number).collect()
+}
+
+/// Neither the first file nor the last says anything to a tracker, on a first
+/// watch or a rewatch, by the player's button or by playing it. The log says
+/// why each time.
+#[test]
+fn a_season_numbered_on_marks_nothing() {
+    for (progress, status) in [(0, "watching"), (4, "repeating")] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let (series, files) = numbered_on(&core, None, progress, status);
+        for episode in [13.0, 24.0] {
+            let answer = core.call(Call::MarkEpisode { series, episode });
+            assert_eq!(answer, Err(UNMATCHED), "{status} {episode}");
+        }
+        assert_eq!(said_past(&c), ["13", "24"]);
+
+        let Reply::Playback { session } = core.call(Call::OpenPlayback { file: files[0] }).unwrap()
+        else {
+            panic!("expected a session");
+        };
+        let session = session.session;
+        core.call(Call::ReportChapters {
+            session,
+            chapters: Vec::new(),
+            duration: 1400.0,
+        })
+        .unwrap();
+        core.call(Call::ClosePlayback {
+            session,
+            position: 1399.0,
+            reason: CloseReason::Ended,
+        })
+        .unwrap();
+        assert_eq!(said_past(&c), ["13", "24", "13"], "{status}");
+        if status == "watching" {
+            assert_eq!(ticked(&core, series), [13.0], "watched here all the same");
+        }
+        assert!(sent(&http).is_empty() && mal_forms(&http).is_empty());
+    }
+}
+
+/// Presses the watched box of `episode`, which asks for `progress`.
+fn press(
+    core: &Core,
+    series: u64,
+    progress: u32,
+    season: u32,
+    episode: Option<f64>,
+) -> Result<Reply, CoreError> {
+    core.call(Call::SetProgress {
+        series,
+        progress,
+        season: Some(season),
+        episode,
+    })
+}
+
+/// The watched box on such a season changes nothing, ticked or taken back:
+/// taking 13 back asks for 12, which would complete the show. A client that
+/// does not say which box it was gets the same answer. An episode of the
+/// entry's own, watched elsewhere, still marks.
+#[test]
+fn the_box_on_a_season_numbered_on_changes_nothing() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, Some(2), 0, "watching");
+    fixtures::insert_completed(&core, series, "S02E13", 1);
+    assert_eq!(ticked(&core, series), [13.0]);
+    let asked = [
+        (14, Some(14.0)),
+        (12, Some(13.0)),
+        (14, None),
+        (12, None),
+        (0, None),
+    ];
+    for (progress, episode) in asked {
+        let answer = press(&core, series, progress, 2, episode);
+        assert_eq!(answer, Err(UNMATCHED), "{progress} {episode:?}");
+        assert_eq!(ticked(&core, series), [13.0]);
+    }
+    assert_eq!(said_past(&c), ["14", "14"], "taking one back is no news");
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    let job = job_of(press(&core, series, 5, 2, Some(5.0)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(sent(&http), [5]);
+}
+
+/// Renumbered with the fix the page offers, the files mark as any others: the
+/// first is episode 1, and the last completes the show.
+#[test]
+fn renumbered_files_mark_the_entry() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 0, "watching");
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    let fixes = detail.suggested_fix.expect("a fix is offered").fixes;
+    core.call(Call::FixFiles { series, fixes }).unwrap();
+    for (episode, before, status) in [(1, 0, "CURRENT"), (12, 11, "COMPLETED")] {
+        entry(&http, before, "CURRENT", 0);
+        saved(&http);
+        let outcomes = mark(&core, &c, series, f64::from(episode));
+        assert!(outcome(&outcomes, Tracker::Anilist).ok, "{outcomes:?}");
+        let last = graphql_variables(&http, "SaveMediaListEntry")
+            .pop()
+            .unwrap();
+        assert_eq!(
+            (&last["progress"], &last["status"]),
+            (&episode.into(), &status.into())
+        );
+    }
+    // Undo goes back to where the list stood, also past the count
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    let job = job_of(press(&core, series, 13, 1, Some(1.0)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(sent(&http), [1, 12, 13]);
+    assert!(said_past(&c).is_empty());
+}
+
+/// A stray 13 beside 1 to 12 is turned away by a mark and by the box, taken
+/// back too, and the twelfth's own box still completes the show.
+#[test]
+fn a_stray_past_the_end_marks_nothing() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    for n in 2..=13 {
+        let path = format!("/lib/Bebop/{n:02}.mkv");
+        fixtures::insert_episode_file(&core, series, &path, f64::from(n), 1);
+    }
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 5, "watching", None);
+    let episode = 13.0;
+    assert_eq!(
+        core.call(Call::MarkEpisode { series, episode }),
+        Err(UNMATCHED)
+    );
+    for progress in [13, 12] {
+        let answer = press(&core, series, progress, 1, Some(13.0));
+        assert_eq!(answer, Err(UNMATCHED), "{progress}");
+    }
+    assert_eq!(said_past(&c), ["13", "13"]);
+    let asked = |e: &Event| {
+        let words = e.plain_words.as_ref();
+        words.is_some_and(|w| w.id == "core-trackers-past-the-count")
+    };
+    assert!(!c.events().iter().any(asked), "1 to 12 are numbered right");
+    assert!(http.requests().is_empty());
+
+    entry(&http, 5, "CURRENT", 0);
+    saved(&http);
+    let job = job_of(press(&core, series, 12, 1, Some(12.0)).unwrap());
+    common::wait_job(&c, job);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+}
+
+/// A file on its own in a source is filed as a movie. The entry says whether
+/// it is one: an episode past its count is turned away, and a film is the film
+/// whatever its files read as, also once it has left the library.
+#[test]
+fn the_entry_says_what_is_a_film() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let src = fixtures::insert_source(&core, "/lib");
+    let path = "/lib/Example Show 2 - 13.mkv";
+    let loose = fixtures::insert_series(&core, src, SeriesKind::Movie, path, "Example Show 2");
+    fixtures::insert_episode_file(&core, loose, path, 13.0, 1);
+    fixtures::media(6, "Example Show 2")
+        .episodes(12)
+        .insert(&core);
+    fixtures::match_series(&core, loose, Some(6), None);
+    let (series, episode) = (loose, 13.0);
+    assert_eq!(
+        core.call(Call::MarkEpisode { series, episode }),
+        Err(UNMATCHED)
+    );
+    assert!(http.requests().is_empty());
+
+    // Two releases in a folder are filed as a show, and keep their number
+    let film = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Film 2", "Film 2");
+    for release in ["a", "b"] {
+        let path = format!("/lib/Film 2/Film 2 [{release}].mkv");
+        fixtures::insert_episode_file(&core, film, &path, 2.0, 1);
+    }
+    fixtures::media(1, "Film 2")
+        .episodes(1)
+        .format("MOVIE")
+        .insert(&core);
+    fixtures::match_series(&core, film, Some(1), None);
+    http.push_for("anilist", 502, "Bad Gateway");
+    assert!(!mark(&core, &c, film, 2.0)[0].ok);
+    core.store()
+        .write(move |c| {
+            c.execute("DELETE FROM series WHERE id = ?1", [film as i64])?;
+            Ok(())
+        })
+        .unwrap();
+    whole_list(&http, 0, "CURRENT", 0);
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+}
+
+/// The one episode of an OVA may be numbered as the second of its kind. It is
+/// the whole of an entry of one episode, in a folder of its own and once that
+/// has left the library. Beside another one, the number is not the entry's.
+#[test]
+fn one_file_is_the_whole_of_an_entry_of_one_episode() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let src = fixtures::insert_source(&core, "/lib");
+    let path = "/lib/Show OVA 2";
+    let ova = fixtures::insert_series(&core, src, SeriesKind::Show, path, "Show OVA 2");
+    fixtures::insert_episode_file(&core, ova, &format!("{path}/Show - OVA 2.mkv"), 2.0, 1);
+    fixtures::media(1, "Show OVA 2")
+        .episodes(1)
+        .format("OVA")
+        .insert(&core);
+    fixtures::match_series(&core, ova, Some(1), None);
+    // An older version left it on a rewatch, which its mark ends
+    entry(&http, 1, "REPEATING", 0);
+    saved(&http);
+    let outcomes = mark(&core, &c, ova, 2.0);
+    assert!(outcomes[0].ok, "{outcomes:?}");
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+
+    // Kept through an outage, also when its box is ticked in the same one
+    core.store()
+        .write(|c| Ok(c.execute("DELETE FROM tracker_entries", [])?))
+        .unwrap();
+    http.push_for("anilist", 502, "Bad Gateway");
+    assert!(!mark(&core, &c, ova, 2.0)[0].ok);
+    http.push_for("anilist", 502, "Bad Gateway");
+    let job = job_of(press(&core, ova, 2, 1, Some(2.0)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(kept(&core), [2]);
+    core.store()
+        .write(move |c| {
+            c.execute("DELETE FROM series WHERE id = ?1", [ova as i64])?;
+            Ok(())
+        })
+        .unwrap();
+    whole_list(&http, 0, "CURRENT", 0);
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+
+    let both = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show OVA", "Show OVA");
+    for n in [1.0, 2.0] {
+        let path = format!("/lib/Show OVA/Show - OVA {n}.mkv");
+        fixtures::insert_episode_file(&core, both, &path, n, 1);
+    }
+    fixtures::match_series(&core, both, Some(1), None);
+    let (series, episode) = (both, 2.0);
+    assert_eq!(
+        core.call(Call::MarkEpisode { series, episode }),
+        Err(UNMATCHED)
+    );
+    // With the first one watched and gone, nothing says the second was
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 1, "completed", None);
+    core.store()
+        .write(move |c| {
+            let sql = "DELETE FROM files WHERE series_id = ?1 AND number = 1";
+            c.execute(sql, [series as i64])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(ticked(&core, both).is_empty());
+}
+
+/// No mark on a season numbered on could end a rewatch of it, so the player
+/// does not ask about one and none is started.
+#[test]
+fn a_season_numbered_on_starts_no_rewatch() {
+    for season in [Some(2), None] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let (series, _) = numbered_on(&core, season, 12, "completed");
+        let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+            panic!("expected series detail");
+        };
+        assert_eq!(detail.card.list_status, Some(ListStatus::Completed));
+        assert!(detail.asks_rewatch.is_empty(), "{:?}", detail.asks_rewatch);
+        let episode = 13.0;
+        let started = core.call(Call::StartRewatch {
+            series,
+            episode,
+            season,
+        });
+        assert_eq!(started, Err(UNMATCHED));
+        assert_eq!(said_endless(&c), 1);
+        assert!(http.requests().is_empty(), "{:?}", http.requests());
+
+        // Nor asked about where the list does not have the show yet
+        core.store()
+            .write(|c| {
+                c.execute("DELETE FROM tracker_entries", [])?;
+                c.execute(
+                    "INSERT INTO local_entries (series_id, status, updated_at)
+                     SELECT id, 'completed', 1 FROM series",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+            panic!("expected series detail");
+        };
+        assert_eq!(detail.card.list_status, Some(ListStatus::Completed));
+        assert!(detail.asks_rewatch.is_empty(), "{:?}", detail.asks_rewatch);
+    }
+}
+
+/// After 12.5 of 12 no episode is left to mark, so a rewatch cannot start
+/// there either.
+#[test]
+fn a_rewatch_does_not_start_after_the_last_episode() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, files) = numbered_on(&core, Some(2), 12, "completed");
+    core.store()
+        .write(move |c| {
+            for (n, file) in files.iter().enumerate() {
+                let number = if n == 11 { 12.5 } else { n as f64 + 1.0 };
+                c.execute(
+                    "UPDATE files SET number = ?2 WHERE id = ?1",
+                    rusqlite::params![*file as i64, number],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.asks_rewatch.len(), 11);
+    let started = core.call(Call::StartRewatch {
+        series,
+        episode: 12.5,
+        season: Some(2),
+    });
+    assert_eq!(started, Err(UNMATCHED));
+    assert_eq!(said_endless(&c), 1);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+}
+
+/// A rewatch of such a season kept here stays here when the list moves up to a
+/// tracker, where nothing could end it.
+#[test]
+fn a_rewatch_past_the_count_does_not_move_up() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, files) = numbered_on(&core, Some(2), 0, "watching");
+    for tracker in [Tracker::Anilist, Tracker::Mal] {
+        core.call(Call::DisconnectTracker { tracker }).unwrap();
+    }
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM tracker_entries", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let status = ListStatus::Completed;
+    core.call(Call::SetListStatus { series, status }).unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.asks_rewatch, files, "the list kept here ends it");
+    core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    })
+    .unwrap();
+
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let job = job_of(core.call(move_up(series)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(said_endless(&c), 1);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+
+    // The score kept beside it still goes to a show the tracker has
+    let score = Some(8.0);
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+    core.call(Call::SetScore { series, score }).unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 12, "completed", None);
+    age_entry(&core, "anilist", 1, 86_400);
+    entry(&http, 12, "COMPLETED", 0);
+    // This computer's clock is behind AniList's
+    let stamp = anibeam_core::time::now_secs() + 30;
+    let reply = format!(r#"{{"data":{{"SaveMediaListEntry":{{"id":9,"updatedAt":{stamp}}}}}}}"#);
+    http.push_for("anilist", 200, reply);
+    let job = job_of(core.call(move_up(series)).unwrap());
+    let EventBody::ListsMoved { moved, failed, .. } = common::wait_job(&c, job).body else {
+        panic!("expected a move");
+    };
+    assert_eq!((moved, failed), (0, 1));
+    let writes = graphql_variables(&http, "SaveMediaListEntry");
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert_eq!(writes[0]["scoreRaw"], 80);
+    // and the rewatch stays on offer, for when the files are renumbered
+    let tracker = Tracker::Anilist;
+    let Reply::ListMove { rows } = core.call(Call::PreviewListMove { tracker }).unwrap() else {
+        panic!("expected the preview");
+    };
+    let offered: Vec<_> = rows.iter().map(|r| (r.series, r.status)).collect();
+    assert_eq!(offered, [(series, Some(ListStatus::Repeating))]);
+}
+
+/// A score given on MyAnimeList since is newer than the one kept here, also
+/// once a rewatch was held back from AniList.
+#[test]
+fn a_rewatch_held_back_leaves_the_other_tracker_alone() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, Some(2), 0, "watching");
+    for tracker in [Tracker::Anilist, Tracker::Mal] {
+        core.call(Call::DisconnectTracker { tracker }).unwrap();
+    }
+    core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    })
+    .unwrap();
+    let score = Some(8.0);
+    core.call(Call::SetScore { series, score }).unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 12, "completed", None);
+    age_entry(&core, "anilist", 1, 86_400);
+    fixtures::insert_tracker_entry(&core, "mal", 21, 12, "completed", Some(9.0));
+    age_entry(&core, "mal", 21, -1);
+    entry(&http, 12, "COMPLETED", 0);
+    // Well after MyAnimeList's
+    let stamp = anibeam_core::time::now_secs() + 60;
+    let reply = format!(r#"{{"data":{{"SaveMediaListEntry":{{"id":9,"updatedAt":{stamp}}}}}}}"#);
+    http.push_for("anilist", 200, reply);
+    let job = job_of(core.call(move_up(series)).unwrap());
+    common::wait_job(&c, job);
+    let writes = graphql_variables(&http, "SaveMediaListEntry");
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    let tracker = Tracker::Mal;
+    let preview = core.call(Call::PreviewListMove { tracker });
+    assert_eq!(preview, Ok(Reply::ListMove { rows: Vec::new() }));
+}
+
+fn move_up(series: u64) -> Call {
+    Call::MoveLists {
+        tracker: Tracker::Anilist,
+        series: vec![series],
+    }
+}
+
+/// Both seasons in one folder: a rewatch of the second counts the whole first
+/// one as seen again, and stands at 12 of 12 with nothing left to end it.
+#[test]
+fn a_rewatch_at_the_count_does_not_move_up() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, Some(2), 0, "watching");
+    for n in 1..=12 {
+        let path = format!("/lib/Example Show 2/S01E{n:02}.mkv");
+        fixtures::insert_file(&core, series, &path, f64::from(n), Some(1), "episode", 1);
+    }
+    for tracker in [Tracker::Anilist, Tracker::Mal] {
+        core.call(Call::DisconnectTracker { tracker }).unwrap();
+    }
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM tracker_entries", [])?;
+            Ok(())
+        })
+        .unwrap();
+    core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    })
+    .unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let job = job_of(core.call(move_up(series)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(said_endless(&c), 1);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+}
+
+/// Only MyAnimeList is connected, and no id of the show's is known there: the
+/// list kept here holds the ticks and the rewatch, so the player asks about one.
+#[test]
+fn a_rewatch_the_tracker_does_not_carry_is_asked_about() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let (series, files) = numbered_on(&core, Some(2), 0, "watching");
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+    fixtures::match_series(&core, series, Some(1), None);
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM tracker_entries", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let marked = press(&core, series, 14, 2, Some(14.0));
+    assert_eq!(marked, Ok(Reply::Ok));
+    assert_eq!(ticked(&core, series), [13.0, 14.0]);
+
+    // Once a search has come back with nothing the status stays here too
+    core.store()
+        .write(|c| {
+            c.execute(
+                "INSERT INTO mal_lookups (anilist_id, mal_id, looked_at) VALUES (1, NULL, ?1)",
+                [anibeam_core::time::now_secs()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let status = ListStatus::Completed;
+    core.call(Call::SetListStatus { series, status }).unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.asks_rewatch, files);
+    let started = core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    });
+    assert_eq!(started, Ok(Reply::Ok));
+
+    // No search is remembered: the rewatch started here ends here
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM mal_lookups", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(core.call(Call::StopRewatch { series }), Ok(Reply::Ok));
+    let status = core.call(Call::GetSeries { series }).unwrap();
+    let Reply::SeriesDetail { detail } = status else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.card.list_status, Some(ListStatus::Completed));
+}
+
+/// A show whose count nobody publishes takes any number, also past the count
+/// a rewatch noted.
+#[test]
+fn only_a_published_count_turns_a_number_away() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 12, "watching");
+    fixtures::media(1, "Example Show 2")
+        .episodes(None)
+        .insert(&core);
+    fixtures::match_series(&core, series, Some(1), None);
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO rewatches (profile_id, series_id, total) VALUES (1, ?1, 12)",
+                [series as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    entry(&http, 12, "CURRENT", 0);
+    saved(&http);
+    mark(&core, &c, series, 13.0);
+    assert_eq!(sent(&http), [13]);
+}
+
+/// A mark an older version kept through an outage is dropped, not sent. The
+/// log says so, whether or not MyAnimeList is there to hear of it too. One of
+/// the entry the folder was matched to since stays.
+#[test]
+fn a_kept_mark_past_the_count_is_dropped() {
+    for mal in [true, false] {
+        drop_a_kept_mark(mal);
+    }
+}
+
+fn drop_a_kept_mark(mal: bool) {
+    use anibeam_core::store::settings;
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 0, "watching");
+    if !mal {
+        let tracker = Tracker::Mal;
+        core.call(Call::DisconnectTracker { tracker }).unwrap();
+    }
+    fixtures::media(2, "Example Show")
+        .episodes(24)
+        .insert(&core);
+    core.store()
+        .tx(move |tx| {
+            let marks = [("Anilist", 42, 1), ("Mal", 7, 1), ("Anilist", 42, 2)];
+            let owed = marks.map(|(tracker, user, entry)| {
+                serde_json::json!({
+                    "profile": 1, "tracker": tracker, "user": user, "series": series,
+                    "anilist": entry, "mal": 20 + entry, "total": 12, "name": "Example Show 2",
+                    "episode": 13, "again": false, "kept": { "at": 1, "first": 1, "repeat": null }
+                })
+            });
+            settings::set(tx, settings::TRACKER_OWED, &owed.to_vec())
+        })
+        .unwrap();
+    whole_list(&http, 0, "CURRENT", 0);
+    http.push_for("users/@me/animelist", 200, r#"{"data":[],"paging":{}}"#);
+    entry(&http, 0, "CURRENT", 0);
+    http.push_for(
+        "anime/21",
+        200,
+        r#"{"my_list_status":{"status":"watching","num_episodes_watched":0}}"#,
+    );
+    http.push_for("anilist", 502, "Bad Gateway");
+    refresh(&core, &c);
+    assert!(sent(&http).is_empty());
+    let said: Vec<String> = c.events().into_iter().map(|e| e.message).collect();
+    assert_eq!(kept(&core), [13], "the other entry's, mal {mal}: {said:#?}");
+    assert!(mal_forms(&http).is_empty());
+    assert_eq!(said_past(&c), ["13"], "once, for both lists or one");
+}
+
+/// A show that ended at 13 where the count stored says 12: the episode is on
+/// the entry's own schedule and out, so its mark goes. One of 24 is on none.
+#[test]
+fn an_episode_that_is_out_goes_past_an_old_count() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 12, "watching");
+    // MyAnimeList's row, dated to the day, may be of an entry of both seasons
+    fixtures::insert_episode(&core, 1, 13, None, Some(86_400));
+    let episode = 13.0;
+    let refused = core.call(Call::MarkEpisode { series, episode });
+    assert_eq!(refused, Err(UNMATCHED));
+    fixtures::insert_episode(&core, 1, 13, None, Some(1));
+    let episode = 24.0;
+    let refused = core.call(Call::MarkEpisode { series, episode });
+    assert_eq!(refused, Err(UNMATCHED));
+    entry(&http, 12, "CURRENT", 0);
+    saved(&http);
+    mark(&core, &c, series, 13.0);
+    assert_eq!(sent(&http), [13]);
+}
+
+/// AniList planned an episode 13 and took it away again: the last one left
+/// still completes the show.
+#[test]
+fn an_episode_taken_off_the_schedule_does_not_keep_a_show_open() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    fixtures::insert_episode(&core, 1, 13, None, Some(1));
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    entry(&http, 11, "CURRENT", 0);
+    saved(&http);
+    mark(&core, &c, series, 12.0);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+}
+
+/// A film in parts has a number for each: progress on the first ones ticks no
+/// later one, also where that is the only file left.
+#[test]
+fn a_film_in_parts_ticks_by_its_numbers() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let src = fixtures::insert_source(&core, "/lib");
+    let film = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Film", "Film");
+    fixtures::insert_episode_file(&core, film, "/lib/Film/Film - 4.mkv", 4.0, 1);
+    let media = fixtures::media(1, "Film").episodes(6).format("MOVIE");
+    media.insert(&core);
+    fixtures::match_series(&core, film, Some(1), None);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 3, "watching", None);
+    assert!(ticked(&core, film).is_empty());
+}
+
+/// Episode 12 kept while the count was 12, sent once it is 13: the show is not
+/// over yet.
+#[test]
+fn a_kept_mark_goes_by_the_count_of_now() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let src = fixtures::insert_source(&core, "/lib");
+    let path = "/lib/Example Show";
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, path, "Example Show");
+    fixtures::insert_episode_file(&core, series, &format!("{path}/12.mkv"), 12.0, 1);
+    fixtures::media(1, "Example Show")
+        .episodes(12)
+        .insert(&core);
+    fixtures::match_series(&core, series, Some(1), None);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    http.push_for("anilist", 502, "Bad Gateway");
+    assert!(!mark(&core, &c, series, 12.0)[0].ok);
+    fixtures::media(1, "Example Show")
+        .episodes(13)
+        .insert(&core);
+    whole_list(&http, 11, "CURRENT", 0);
+    entry(&http, 11, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(
+        (&last["progress"], &last["status"]),
+        (&12.into(), &"CURRENT".into())
+    );
+}
+
+/// One an older version kept for a MyAnimeList sign-in does not hide the marks
+/// made once the files are renumbered.
+#[test]
+fn a_kept_mark_past_the_count_gives_way_to_the_next() {
+    use anibeam_core::store::settings;
+    // The app id every fixture account signs in with
+    let app = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+    let (_dir, core, c) = common::open_core_with_http(FakeHttp::new());
+    let (series, files) = numbered_on(&core, None, 0, "watching");
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+    assert!(
+        anibeam_core::trackers::accounts::retire_mal_app_matching(core.services(), app).unwrap()
+    );
+    core.store()
+        .tx(move |tx| {
+            let owed = serde_json::json!([{
+                "profile": 1, "tracker": "Mal", "user": 7, "series": series,
+                "anilist": 1, "mal": 21, "total": 12, "name": "Example Show 2",
+                "episode": 13, "again": false, "kept": { "at": 1, "first": 1, "repeat": null }
+            }]);
+            settings::set(tx, settings::TRACKER_OWED, &owed)?;
+            for (n, file) in files.iter().enumerate() {
+                tx.execute(
+                    "UPDATE files SET number = ?2 WHERE id = ?1",
+                    [*file as i64, n as i64 + 1],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    for episode in [1.0, 5.0, 3.0] {
+        assert!(core.call(Call::MarkEpisode { series, episode }).is_err());
+    }
+    assert_eq!(kept(&core), [5]);
+    assert_eq!(said_past(&c), ["13"], "gone, and said to be");
 }

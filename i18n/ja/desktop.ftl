@@ -3003,7 +3003,7 @@ problem-refused-no-match-next = 先に作品情報で照合してください。
 problem-refused-not-newer = リストはすでにこのエピソードより先に進んでいます。
 problem-refused-extra = そのファイルはエピソードではなく特典映像です。
 problem-refused-unmatched = そのファイルはエピソードと結び付いていません。
-problem-refused-unmatched-next = 作品ページの「修正」から直してください。
+problem-refused-unmatched-next = 作品ページで直してください。
 problem-refused-on-disk = そのファイルはこのパソコンにしかありません。
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

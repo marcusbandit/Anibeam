@@ -3532,7 +3532,7 @@ problem-refused-no-match-next = Match den under Serieinfo først.
 problem-refused-not-newer = Din liste er allerede forbi dette afsnit.
 problem-refused-extra = Den fil er en ekstra, ikke et afsnit.
 problem-refused-unmatched = Den fil er ikke knyttet til et afsnit.
-problem-refused-unmatched-next = Ret det fra seriens side under Rettelser.
+problem-refused-unmatched-next = Ret det fra seriens side.
 problem-refused-on-disk = Den fil findes kun på denne computer.
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

@@ -267,6 +267,7 @@ fn the_list_kept_here_holds_a_rewatch() {
         series,
         progress: 6,
         season: None,
+        episode: None,
     })
     .unwrap();
     assert_eq!(detail(&core, series).next_up, Some(files[6]));
@@ -376,6 +377,7 @@ fn a_rewatch_knows_its_season() {
             series,
             progress,
             season: Some(season),
+            episode: None,
         })
         .unwrap();
         detail(&core, series).card.list_status

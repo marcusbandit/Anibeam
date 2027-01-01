@@ -361,6 +361,7 @@ async fn refresh_anilist(
     // from, and an empty list is not an instruction to clear anything.
     let rows = record::merge_episodes(Some(&schedule), &[], &jikan);
     let status = schedule.status.clone();
+    let count = schedule.episodes;
     // ani.zip's answer goes stale as the season airs: TheTVDB gains the new
     // episodes, their titles and their stills after broadcast (#1036). A
     // show it answered for is asked again once that answer is older than
@@ -392,8 +393,12 @@ async fn refresh_anilist(
                 crate::owed::mark(tx, anilist_id, owed)?;
             }
             let status_changed = write_status(tx, anilist_id, status.as_deref())?;
+            let count_changed = record::write_count(tx, anilist_id, count)?;
             stamp(tx, anilist_id, now)?;
-            Ok(status_changed || details_changed || before != stored(tx, anilist_id)?)
+            Ok(status_changed
+                || count_changed
+                || details_changed
+                || before != stored(tx, anilist_id)?)
         })
         .await?;
     // A season ani.zip still has no episodes for walks its franchise again
@@ -578,8 +583,9 @@ fn stamp(tx: &Transaction, anilist_id: u64, now: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The one field this cheap fetch may write besides episodes: the media's
-/// own status, which is how a series that stopped airing ever leaves the
+/// One of the two fields this cheap fetch may write besides episodes, the
+/// other being the media's count (`record::write_count`): the media's own
+/// status, which is how a series that stopped airing ever leaves the
 /// airing rail: the full fetch that would normally carry it ran once,
 /// when the series was matched, and never runs again on its own. Only a
 /// status AniList actually sent and the row's state disagrees with is

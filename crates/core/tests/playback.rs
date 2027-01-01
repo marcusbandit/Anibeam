@@ -100,6 +100,8 @@ fn the_last_episode_and_the_neighbours_follow_the_total_and_the_disk() {
         fixtures::insert_episode_file(&core, lib.series, "/lib/Bebop/Episode 12.5.mkv", 12.5, now);
     // Twelve of twelve published, whatever else turned up on disk.
     assert!(open(&core, twelfth).is_last_episode);
+    // The thirteenth is no part of the twelve, so the disk speaks for it.
+    assert!(open(&core, thirteenth).is_last_episode);
     // The recap takes the whole episodes either side of it, and is never a
     // neighbour itself.
     let r = open(&core, recap);
@@ -115,6 +117,25 @@ fn the_last_episode_and_the_neighbours_follow_the_total_and_the_disk() {
     let last =
         fixtures::insert_episode_file(&core, unmatched, "/other/Show/Episode 2.mkv", 2.0, now);
     assert!(open(&core, last).is_last_episode);
+
+    // Numbered on from the season before, on an entry of twelve: only the
+    // last on disk is the last, once the show has ended (#2239).
+    let second = fixtures::insert_series(&core, src, SeriesKind::Show, "/other/Two", "Two");
+    let run: Vec<u64> = (13..=24)
+        .map(|n| {
+            let path = format!("/other/Two/Episode {n}.mkv");
+            fixtures::insert_episode_file(&core, second, &path, f64::from(n), now)
+        })
+        .collect();
+    for (status, ended) in [("FINISHED", true), ("RELEASING", false)] {
+        fixtures::media(3, "Two")
+            .episodes(12)
+            .status(status)
+            .insert(&core);
+        fixtures::match_series(&core, second, Some(3), None);
+        assert!(!open(&core, run[0]).is_last_episode, "{status}");
+        assert_eq!(open(&core, run[11]).is_last_episode, ended, "{status}");
+    }
 
     // Still airing with no count published: the newest episode on disk is
     // only the newest so far, never the last. Ranma 1/2 (2024) S3 at

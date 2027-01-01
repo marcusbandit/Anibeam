@@ -248,6 +248,11 @@ pub enum Call {
         /// episodes are kept per season here. None is season 1.
         #[serde(default)]
         season: Option<u32>,
+        /// The episode whose watched box asked for this. Taking 13 back asks for 12, as
+        /// ticking 12 does, and only this tells the two apart. None from a client that
+        /// does not say.
+        #[serde(default)]
+        episode: Option<f64>,
     },
     SetScore {
         series: u64,

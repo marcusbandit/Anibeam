@@ -182,21 +182,7 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
         (None, Some(a)) => mal_lookup::saved(conn, a)?.flatten(),
         (None, None) => None,
     };
-    // A total of nought is AniList saying it does not know yet, the same as
-    // a NULL, so it must never complete a list on the first episode.
-    let total = match anilist {
-        Some(id) => conn
-            .query_row(
-                "SELECT episodes FROM anilist_media WHERE id = ?1",
-                params![id as i64],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .optional()?
-            .flatten()
-            .and_then(|episodes| u32::try_from(episodes).ok())
-            .filter(|total| *total > 0),
-        None => None,
-    };
+    let total = published(conn, anilist)?.map(|(total, _)| total);
     // A show no provider here knows the length of has the one it was completed
     // at, noted when a rewatch lowered its count (#1915)
     let total = match total {
@@ -211,6 +197,176 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
         total,
         folder_name,
     })
+}
+
+/// How many episodes AniList publishes for an entry, and whether it is a film.
+/// A count of nought is AniList saying it does not know yet, the same as a
+/// NULL, so it must never complete a list on the first episode.
+fn published(conn: &Connection, anilist: Option<u64>) -> Result<Option<(u32, bool)>, CoreError> {
+    let Some(id) = anilist else {
+        return Ok(None);
+    };
+    let row: Option<(Option<i64>, Option<String>)> = conn
+        .query_row(
+            "SELECT episodes, format FROM anilist_media WHERE id = ?1",
+            params![id as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(row.and_then(|(episodes, format)| {
+        let total = u32::try_from(episodes?).ok().filter(|total| *total > 0)?;
+        Some((total, format.as_deref() == Some("MOVIE")))
+    }))
+}
+
+/// The published count when `episode` is numbered past it, as in a second
+/// season's files 13 to 24 on its own entry of 12 (#2239). Such a number says
+/// nothing about how far the entry has got, so it is never sent. Only the
+/// published count tells: the one a rewatch noted (`local::kept_total`) is how
+/// far the list had got, and a new episode goes past it. MyAnimeList is told by
+/// AniList's count too, also where it keeps two of AniList's entries as one:
+/// the numbers on its own entry are #1037's.
+///
+/// A film's file is the film, whatever number it reads as, and the entry says
+/// what is one: a film in parts has a count like any other. The one episode of
+/// an OVA or a special may be numbered as the second of its kind, so on an
+/// entry of one episode a number is turned away only where the folder holds
+/// more than one.
+pub(crate) fn past_the_count(
+    conn: &Connection,
+    target: &Targets,
+    episode: u32,
+) -> Result<Option<u32>, CoreError> {
+    let Some((total, film)) = published(conn, target.anilist)? else {
+        return Ok(None);
+    };
+    if episode <= total || (film && total == 1) {
+        return Ok(None);
+    }
+    // An episode of the entry's own that is out proves the count old: only an
+    // airing show's is asked for again. The table holds MyAnimeList's episodes
+    // too, whose entry may be two of AniList's, so those prove nothing. Jikan
+    // dates them to the day, at midnight UTC, where AniList says the minute.
+    let out: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM anilist_episodes
+             WHERE anilist_id = ?1 AND number >= ?2 AND aired_at <= ?3
+               AND aired_at % 86400 <> 0)",
+        params![
+            target.anilist.map(|id| id as i64),
+            episode,
+            time::now_secs()
+        ],
+        |r| r.get(0),
+    )?;
+    if out {
+        return Ok(None);
+    }
+    if total > 1 {
+        return Ok(Some(total));
+    }
+    let held: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT DISTINCT COALESCE(season, 1), CAST(number AS INTEGER)
+             FROM files WHERE series_id = ?1 AND kind = 'episode')",
+        params![target.series as i64],
+        |r| r.get(0),
+    )?;
+    Ok((held > 1).then_some(total))
+}
+
+/// The first whole episode of `season` on disk and the published count, when
+/// every one of them is numbered past it, so no number of that season is the
+/// entry's.
+fn season_past_the_count(
+    conn: &Connection,
+    target: &Targets,
+    season: u32,
+) -> Result<Option<(u32, u32)>, CoreError> {
+    let first: Option<f64> = conn.query_row(
+        "SELECT MIN(number) FROM files
+         WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?2
+           AND number >= 1 AND number = CAST(number AS INTEGER)",
+        params![target.series as i64, season],
+        |r| r.get(0),
+    )?;
+    let Some(first) = first.map(|first| first as u32) else {
+        return Ok(None);
+    };
+    Ok(past_the_count(conn, target, first)?.map(|total| (first, total)))
+}
+
+/// The first season on disk that is not the specials.
+fn first_season(conn: &Connection, series: u64) -> Result<u32, CoreError> {
+    let season: Option<u32> = conn.query_row(
+        "SELECT MIN(COALESCE(season, 1)) FROM files
+         WHERE series_id = ?1 AND kind = 'episode' AND number > 0 AND COALESCE(season, 1) > 0",
+        params![series as i64],
+        |r| r.get(0),
+    )?;
+    Ok(season.unwrap_or(1))
+}
+
+/// Whether a rewatch with `progress` episodes seen again could never finish on
+/// a tracker (#2239): the next one is past the entry's count, or the season is
+/// all numbered past it.
+pub(crate) fn rewatch_past_the_count(
+    conn: &Connection,
+    target: &Targets,
+    progress: u32,
+) -> Result<bool, CoreError> {
+    Ok(past_the_count(conn, target, progress + 1)?.is_some()
+        || season_past_the_count(conn, target, first_season(conn, target.series)?)?.is_some())
+}
+
+/// Says in the activity log why a rewatch went nowhere, the owner's alone.
+pub(crate) fn say_rewatch_past_the_count(services: &Services, target: &Targets) {
+    if target.profile != OWNER {
+        return;
+    }
+    let show = &target.folder_name;
+    services.bus.say(
+        Level::Warn,
+        Stage::Trackers,
+        anibeam_contract::words!("core-trackers-rewatch-past-the-count", show = show),
+        format!("a rewatch of {show} is past the entry's episodes, nothing sent"),
+        EventBody::Notice,
+    );
+}
+
+/// Says in the activity log why a number past the count went nowhere. The
+/// log is the owner's, and says nothing of another person's watching. It asks
+/// for the files to be renumbered only where every one is past the count: next
+/// to the entry's own season, a later one is numbered as it should be.
+pub(crate) fn say_past_the_count(services: &Services, target: &Targets, episode: u32, total: u32) {
+    if target.profile != OWNER {
+        return;
+    }
+    let show = &target.folder_name;
+    let whole = services
+        .store
+        .read(|c| season_past_the_count(c, target, first_season(c, target.series)?))
+        .is_ok_and(|past| past.is_some());
+    let words = if whole {
+        anibeam_contract::words!(
+            "core-trackers-past-the-count",
+            episode = episode,
+            show = show,
+            total = total
+        )
+    } else {
+        anibeam_contract::words!(
+            "core-trackers-past-the-count-here",
+            episode = episode,
+            show = show,
+            total = total
+        )
+    };
+    services.bus.say(
+        Level::Warn,
+        Stage::Trackers,
+        words,
+        format!("episode {episode} of {show} is past its {total} episodes, nothing sent"),
+        EventBody::Notice,
+    );
 }
 
 // The calls ------------------------------------------------------------------
@@ -244,11 +400,21 @@ pub fn mark_as(
         ));
     }
     let episode = episode.floor() as u32;
+    let past = trackers
+        .services
+        .store
+        .read(|c| past_the_count(c, &target, episode))?;
     let guarded = guard_reach(&trackers.services, &target, true);
-    if matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
+    if past.is_none() && matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
         owed::keep_for_sign_in(trackers, &target, episode, false);
     }
     let (main, reach) = guarded?;
+    if let Some(total) = past {
+        say_past_the_count(&trackers.services, &target, episode, total);
+        return Err(CoreError::Refused {
+            reason: Refusal::Unmatched,
+        });
+    }
     // A completed show finished again is a rewatch, which is the one mark
     // the list may already cover. A second mark of the same finish finds
     // the slot taken and answers with the first mark's job, so the shell
@@ -521,13 +687,20 @@ fn cached_id(target: &Targets, main: Tracker) -> Option<(Tracker, u64)> {
 /// instead (#1569): the episodes of `season` up to `progress` are marked
 /// completed on this device and the ones after it are not, at once, with no
 /// job. None then, where a tracker write answers with its job.
+///
+/// `episode` is the one whose box was pressed. One numbered past the entry's
+/// count is refused as its mark is (#2239), ticked or taken back: 13 is not
+/// the entry's, and neither is the 12 that taking 13 back asks for. A client
+/// that does not say which it was is refused for a season on disk that is all
+/// numbered past it.
 pub fn set_progress(
     trackers: &Arc<Trackers>,
     series: u64,
     progress: u32,
     season: Option<u32>,
+    episode: Option<f64>,
 ) -> Result<Option<u64>, CoreError> {
-    set_progress_as(trackers, OWNER, series, progress, season)
+    set_progress_as(trackers, OWNER, series, progress, season, episode)
 }
 
 /// [`set_progress`] for one profile (#632). A person with no account behind
@@ -538,12 +711,26 @@ pub fn set_progress_as(
     series: u64,
     progress: u32,
     season: Option<u32>,
+    episode: Option<f64>,
 ) -> Result<Option<u64>, CoreError> {
     let target = trackers
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    if kept_here(&trackers.services, &target, true)? {
+    let pressed = episode.map(|e| e.floor() as u32);
+    // Only the episode is judged: an Undo goes back to where the list stood,
+    // which is past the count where MyAnimeList has two of AniList's entries as
+    // one, or an older version left it there
+    let (past, entrys) = trackers.services.store.read(|c| {
+        let past = past_the_count(c, &target, pressed.unwrap_or(progress))?;
+        let entrys = past.is_none()
+            && (pressed.is_some()
+                || season_past_the_count(c, &target, season.unwrap_or(1))?.is_none());
+        Ok((past, entrys))
+    })?;
+    // Nothing would be sent of what is not the entry's, so no search for its
+    // MyAnimeList id is waited for either
+    if kept_here(&trackers.services, &target, entrys)? {
         // A rewatch keeps its own count, and what the first watch finished
         // stays as it is (#1915). The last episode ends it, as a mark does.
         let rewatching = trackers
@@ -578,10 +765,19 @@ pub fn set_progress_as(
             .services
             .store
             .read(|c| local::counts_the_entry(c, series, season.unwrap_or(1)))?;
-        if whole {
+        if whole && entrys {
             owed::keep_for_sign_in(trackers, &target, progress, true);
         }
         return Ok(None);
+    }
+    if !entrys {
+        // Taking one back is no news to the list
+        if let Some(total) = past.filter(|_| pressed.is_none_or(|e| progress >= e)) {
+            say_past_the_count(&trackers.services, &target, progress, total);
+        }
+        return Err(CoreError::Refused {
+            reason: Refusal::Unmatched,
+        });
     }
     owed::keep_for_sign_in(trackers, &target, progress, true);
     start(
@@ -757,17 +953,19 @@ pub fn set_list_status_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    set_status_of(trackers, target, Action::status(status))
+    set_status_of(trackers, target, Action::status(status), true)
 }
 
 /// One status write, to the connected trackers or to the list kept here.
+/// `lookup` is [`kept_here`]'s.
 fn set_status_of(
     trackers: &Arc<Trackers>,
     target: Targets,
     action: Action,
+    lookup: bool,
 ) -> Result<Option<u64>, CoreError> {
     let (profile, series) = (target.profile, target.series);
-    let here = kept_here(&trackers.services, &target, true)?;
+    let here = kept_here(&trackers.services, &target, lookup)?;
     let now = time::now_secs();
     let kept = action.clone();
     trackers
@@ -846,6 +1044,19 @@ pub fn start_rewatch_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
+    // No mark past the entry's count lands, so none would ever end it (#2239).
+    // After 12.5 of 12 nothing is left to mark either.
+    let past = trackers
+        .services
+        .store
+        .read(|c| past_the_count(c, &target, episode.ceil() as u32))?
+        .is_some();
+    if past && !kept_here(&trackers.services, &target, false)? {
+        say_rewatch_past_the_count(&trackers.services, &target);
+        return Err(CoreError::Refused {
+            reason: Refusal::Unmatched,
+        });
+    }
     // 12.5 comes after 12, which a tracker counts as seen by then
     let progress = (episode.ceil() as u32).saturating_sub(1);
     set_status_of(
@@ -855,6 +1066,7 @@ pub fn start_rewatch_as(
             season,
             progress: Some(progress),
         },
+        !past,
     )
 }
 
@@ -875,19 +1087,26 @@ pub fn stop_rewatch_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    let listed = trackers.services.store.read(|c| {
+    let (listed, here) = trackers.services.store.read(|c| {
         for t in [Tracker::Anilist, Tracker::Mal] {
             if let Some(id) = target.id_for(t)
                 && let Some(entry) = cache::cached(c, profile, t, id)?
                 && entry.status == Some(ListStatus::Repeating)
             {
-                return Ok(entry.status);
+                return Ok((entry.status, false));
             }
         }
-        local::status(c, profile, series)
+        Ok((local::status(c, profile, series)?, true))
     })?;
     if listed == Some(ListStatus::Repeating) {
-        return set_status_of(trackers, target, Action::status(ListStatus::Completed));
+        // One kept here may have started without a search for the show's
+        // MyAnimeList id, and ends without one
+        return set_status_of(
+            trackers,
+            target,
+            Action::status(ListStatus::Completed),
+            !here,
+        );
     }
     let now = time::now_secs();
     trackers
@@ -1391,7 +1610,7 @@ pub(crate) fn covered(
     Ok(!reach.is_empty())
 }
 
-fn other(t: Tracker) -> Tracker {
+pub(crate) fn other(t: Tracker) -> Tracker {
     match t {
         Tracker::Anilist => Tracker::Mal,
         Tracker::Mal => Tracker::Anilist,
@@ -1830,6 +2049,30 @@ pub(crate) async fn attempt(
             again,
             kept,
         } => {
+            // One kept from before the count was known, or by a version that
+            // did not ask (#2239)
+            let (past, now) = trackers.services.store.read(|c| {
+                Ok((
+                    past_the_count(c, target, episode)?,
+                    published(c, target.anilist)?,
+                ))
+            })?;
+            if let Some(total) = past {
+                // Owed to both, it is dropped for both and said once
+                if kept.is_some() {
+                    owed::drop_mark(trackers, target, episode).await?;
+                }
+                // An older version's may have landed before its answer was lost
+                if current < episode {
+                    say_past_the_count(&trackers.services, target, episode, total);
+                }
+                return Ok(outcome(
+                    false,
+                    Some(current),
+                    Some(Refusal::Unmatched),
+                    None,
+                ));
+            }
             // The monotonic rule, decided against the tracker itself: a
             // mark only ever moves progress up, and a list already past
             // this episode is not wrong, it is ahead. A completed show
@@ -1849,7 +2092,16 @@ pub(crate) async fn attempt(
                 return Ok(outcome(false, Some(current), Some(Refusal::NotNewer), None));
             }
             let progress = current.max(episode);
-            let status = watched_status(&entry, target.completes(progress));
+            // The count may have been raised since one sent late was made. A
+            // rewatch finished what there was then, and the show is Completed
+            let seen_again = rewatch || entry.status == Some(ListStatus::Repeating);
+            let now = now.map(|(total, _)| total);
+            let total = match seen_again {
+                true => target.total.or(now),
+                false => now.or(target.total),
+            };
+            let completes = total.is_some_and(|total| progress >= total);
+            let status = watched_status(&entry, completes);
             let mut extras = plan(&entry, status, true, rewatch, today);
             if let Some(k) = kept {
                 extras.start = extras.start.map(|_| day_of(k.first));

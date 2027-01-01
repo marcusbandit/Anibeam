@@ -711,6 +711,17 @@ core-trackers-entry-not-found = No se encontró la entrada en { $tracker }.
 core-trackers-server-error = Error del servidor de { $tracker } ({ $status }), inténtalo más tarde.
 core-trackers-error-see-log = Error de { $tracker }, mira el registro de actividad.
 core-trackers-episode-not-whole = { $episode } debe ser un número entero mayor que 0
+core-trackers-past-the-count =
+    No se guardó el episodio { $episode } de { $show } en tu lista, porque la lista solo tiene { $total ->
+        [one] { $total } episodio
+       *[other] { $total } episodios
+    } para esta serie. Renumera los archivos desde la página de la serie.
+core-trackers-past-the-count-here =
+    No se guardó el episodio { $episode } de { $show } en tu lista, porque la lista solo tiene { $total ->
+        [one] { $total } episodio
+       *[other] { $total } episodios
+    } para esta serie.
+core-trackers-rewatch-past-the-count = No se guardó la repetición de { $show } en tu lista, porque a la lista no le queda ningún episodio para terminarla.
 core-trackers-score-out-of-range = { $score } debe estar entre 0 y 10
 core-trackers-notes-too-long = las notas no pueden superar los { $max } caracteres
 core-trackers-nothing-picked = no hay nada seleccionado

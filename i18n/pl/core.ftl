@@ -800,6 +800,22 @@ core-trackers-server-error = Błąd serwera { $tracker } ({ $status }), spróbuj
 core-trackers-error-see-log = Błąd { $tracker }, zobacz dziennik aktywności.
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode } musi być liczbą całkowitą większą od 0
+# $episode is the file's number, $total how many episodes the show has on the person's AniList or MyAnimeList.
+core-trackers-past-the-count =
+    Odcinek { $episode } serialu { $show } nie został zapisany na Twojej liście, bo lista ma dla niego tylko { $total ->
+        [one] { $total } odcinek
+        [few] { $total } odcinki
+        [many] { $total } odcinków
+       *[other] { $total } odcinka
+    }. Zmień numerację plików na stronie serialu.
+core-trackers-past-the-count-here =
+    Odcinek { $episode } serialu { $show } nie został zapisany na Twojej liście, bo lista ma dla niego tylko { $total ->
+        [one] { $total } odcinek
+        [few] { $total } odcinki
+        [many] { $total } odcinków
+       *[other] { $total } odcinka
+    }.
+core-trackers-rewatch-past-the-count = Powtarzanie serialu { $show } nie zostało zapisane na Twojej liście, bo lista nie ma już żadnego odcinka, którym można je zakończyć.
 core-trackers-score-out-of-range = { $score } musi mieścić się w zakresie od 0 do 10
 core-trackers-notes-too-long = notatki nie mogą przekraczać { $max } znaków
 core-trackers-nothing-picked = nic nie wybrano

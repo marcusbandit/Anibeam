@@ -802,6 +802,22 @@ core-trackers-server-error = Ошибка сервера { $tracker } ({ $status
 core-trackers-error-see-log = Ошибка { $tracker }, подробности в журнале.
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode } должно быть целым числом больше 0
+# $episode is the file's number, $total how many episodes the show has on the person's AniList or MyAnimeList.
+core-trackers-past-the-count =
+    Серия { $episode } сериала «{ $show }» не сохранена в ваш список, потому что в списке для него только { $total ->
+        [one] { $total } серия
+        [few] { $total } серии
+        [many] { $total } серий
+       *[other] { $total } серии
+    }. Перенумеруйте файлы на странице сериала.
+core-trackers-past-the-count-here =
+    Серия { $episode } сериала «{ $show }» не сохранена в ваш список, потому что в списке для него только { $total ->
+        [one] { $total } серия
+        [few] { $total } серии
+        [many] { $total } серий
+       *[other] { $total } серии
+    }.
+core-trackers-rewatch-past-the-count = Пересмотр сериала «{ $show }» не сохранён в ваш список, потому что в списке не осталось серий, чтобы его завершить.
 core-trackers-score-out-of-range = { $score } должно быть от 0 до 10
 core-trackers-notes-too-long = заметки не могут быть длиннее { $max } символов
 core-trackers-nothing-picked = ничего не выбрано

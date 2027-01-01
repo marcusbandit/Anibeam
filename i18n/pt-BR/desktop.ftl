@@ -3543,7 +3543,7 @@ problem-refused-no-match-next = Vincule em Info da série primeiro.
 problem-refused-not-newer = Sua lista já passou deste episódio.
 problem-refused-extra = Esse arquivo é um extra, não um episódio.
 problem-refused-unmatched = Esse arquivo não está ligado a um episódio.
-problem-refused-unmatched-next = Corrija pela página da série, em Correções.
+problem-refused-unmatched-next = Corrija pela página da série.
 problem-refused-on-disk = Esse arquivo está só neste computador.
 
 ## apps/desktop/src/library_view.rs: os títulos das seções da biblioteca e o fato embaixo de cada uma

@@ -3892,7 +3892,7 @@ problem-refused-no-match-next = Сначала привяжите его в «О
 problem-refused-not-newer = Ваш список уже дальше этой серии.
 problem-refused-extra = Этот файл доп. материал, а не серия.
 problem-refused-unmatched = Этот файл не привязан к серии.
-problem-refused-unmatched-next = Исправьте это на странице сериала, в разделе «Правки».
+problem-refused-unmatched-next = Исправьте это на странице сериала.
 problem-refused-on-disk = Этот файл есть только на этом компьютере.
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

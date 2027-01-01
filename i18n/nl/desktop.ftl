@@ -3531,7 +3531,7 @@ problem-refused-no-match-next = Koppel hem eerst bij Serie-info.
 problem-refused-not-newer = Je lijst is al voorbij deze aflevering.
 problem-refused-extra = Dat bestand is een extra, geen aflevering.
 problem-refused-unmatched = Dat bestand hoort niet bij een aflevering.
-problem-refused-unmatched-next = Corrigeer het vanaf de pagina van de serie, onder Correcties.
+problem-refused-unmatched-next = Corrigeer het vanaf de pagina van de serie.
 problem-refused-on-disk = Dat bestand staat alleen op deze computer.
 
 ## apps/desktop/src/library_view.rs: de sectietitels van de bibliotheek en het feit onder elke titel
