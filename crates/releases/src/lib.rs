@@ -15,6 +15,7 @@
 pub mod bestfit;
 pub mod deepen;
 pub mod endpoints;
+pub mod episode_season;
 pub mod facts;
 pub mod feed;
 pub mod fetch;

@@ -321,6 +321,13 @@ fn is_sample_dir(name: &str) -> bool {
     matches!(name.to_lowercase().as_str(), "sample" | "samples")
 }
 
+/// Whether the file at `path` in a release is a clip shipped beside the episode, by its name
+/// or its folder's.
+pub fn is_sample(path: &str) -> bool {
+    let mut parts = path.rsplit(['/', '\\']);
+    parts.next().is_some_and(is_sample_video) || parts.any(is_sample_dir)
+}
+
 /// `Show.S01E11-sample.mkv`: a clip a release ships beside the episode.
 fn is_sample_video(name: &str) -> bool {
     let lower = name.to_lowercase();

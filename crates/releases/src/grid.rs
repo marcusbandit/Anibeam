@@ -90,7 +90,7 @@ fn show_words(show: &Show) -> Vec<Vec<String>> {
 // The season reading below keeps its word boundaries ASCII and its digits 0 to 9, as
 // JavaScript's are, so `GetShow.qml` reads a name the same way.
 /// A year, never a season: `Fruits Basket (2019)`.
-static YEAR_RE: LazyLock<Regex> =
+pub(crate) static YEAR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\b)(?:19|20)[0-9]{2}(?-u:\b)").expect("year compiles"));
 static NUMBER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[0-9]").expect("number compiles"));
@@ -108,7 +108,7 @@ static LETTER_END_RE: LazyLock<Regex> =
 /// Kokurasetai? Tensai-tachi no Renai Zunousen`, or a full stop ending the name,
 /// `Gintama.`. A possessive (`Journey's End`) is no mark, nor one `?` or `!` ending a name:
 /// first seasons end in one (`Is the Order a Rabbit?`, `Cells at Work!`).
-static MARKS_RE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static MARKS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"[A-Za-z0-9](?:[!?]{2,}|['’′″°]+)(?:[^A-Za-z0-9]|$)|[A-Za-z0-9][!?]\s+[A-Za-z0-9]|[A-Za-z0-9]\.\s*$",
     )
@@ -119,14 +119,14 @@ static MARKS_RE: LazyLock<Regex> = LazyLock::new(|| {
 /// Another World-`) leads none in.
 static SUBTITLE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^.*?(?::\s+|\s-\s+)(\S.*)$").expect("subtitle compiles"));
-static SEASON_WORD_RE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static SEASON_WORD_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)(?-u:\b)(?:season|part|cour|final|zoku|second|third|fourth|fifth|sequel)(?-u:\b)",
     )
     .expect("season word compiles")
 });
 /// Non-Latin season marks: 第 and 期 or 季 (kanji), 기 (Korean), ภาค and ซีซั่น (Thai), сезон.
-static SEASON_SCRIPT_RE: LazyLock<Regex> =
+pub(crate) static SEASON_SCRIPT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)[第期季기]|ภาค|ซีซั่น|сезон").expect("season script compiles"));
 
 /// The longest run AniList keeps as one entry: a year of weekly episodes. A longer one (One
@@ -183,7 +183,7 @@ fn season_hint(name: &str) -> bool {
 
 /// A sequel's roman numeral as a word of its own, upper case: `Clevatess II`. A lone `I`,
 /// `V` or `X` is as often a word, and never counts here.
-fn numeral(word: &str) -> Option<u32> {
+pub(crate) fn numeral(word: &str) -> Option<u32> {
     match word {
         "II" => Some(2),
         "III" => Some(3),

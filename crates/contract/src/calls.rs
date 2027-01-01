@@ -654,6 +654,16 @@ pub enum Call {
     ReadMagnet {
         link: String,
     },
+    /// Which season each of these is, so Replace never takes one season's episode for
+    /// another's (#2197): replies `Seasons` at once. `series` is None for a show not in the
+    /// library, `titles` are releases' and `files` are what torrents carry.
+    ReadSeasons {
+        series: Option<u64>,
+        #[serde(default)]
+        titles: Vec<String>,
+        #[serde(default)]
+        files: Vec<CarriedFile>,
+    },
     /// Reads the subscriptions from qBittorrent's rules. Replies `Ok` at once; the list arrives as
     /// `SubscriptionsRead`, or `DownloadsUnavailable` when it could not be
     /// read. Not a job: the page asks on open and after every change, and a
@@ -1274,6 +1284,7 @@ impl Call {
             Call::DownloadReleasesWith { .. } => "DownloadReleasesWith",
             Call::DownloadMovie { .. } => "DownloadMovie",
             Call::ReadMagnet { .. } => "ReadMagnet",
+            Call::ReadSeasons { .. } => "ReadSeasons",
             Call::ListSubscriptionRules => "ListSubscriptionRules",
             Call::ListTorrents => "ListTorrents",
             Call::ReadFeed { .. } => "ReadFeed",
@@ -1434,6 +1445,14 @@ pub enum Reply {
     /// What `ReadMagnet` read.
     Magnet {
         magnet: MagnetLink,
+    },
+    /// What `ReadSeasons` read, each season as a key: the episodes with a file here, season
+    /// by season; the seasons each title replaces, None for all of them and empty when that
+    /// is in doubt; and the season of each file, None when it is. In the order asked.
+    Seasons {
+        here: Vec<SeasonEpisodes>,
+        titles: Vec<Option<Vec<String>>>,
+        files: Vec<Option<String>>,
     },
     /// What `ParseSchedule` read.
     Schedule {

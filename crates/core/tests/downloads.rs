@@ -871,6 +871,7 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
                 series: Some(1),
                 replace: vec![ReplaceItem {
                     item: 0,
+                    season: None,
                     episodes: vec![2],
                 }],
                 cancel: Vec::new(),
@@ -948,6 +949,110 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
         .filter(|r| r.url.contains("toggleSequentialDownload"))
         .count();
     assert_eq!(toggles, 1, "still the one toggle");
+}
+
+/// One show with episodes 3 and 4 in two seasons: replacing season 2's third trashes that
+/// file alone, and a batch of both seasons trashes each fourth as its own new file finishes
+/// (#2197).
+#[test]
+fn replacing_an_episode_never_touches_the_other_seasons() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let lib = dir.path().join("lib");
+    let show = lib.join("Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let old = |season: u32, n: u32| show.join(format!("Example Show S{season:02}E{n:02}.mkv"));
+    for season in 1..=2 {
+        for n in 3..=4 {
+            std::fs::write(old(season, n), b"x").unwrap();
+        }
+    }
+    let get = |id: u32, title: &str, episode: u32, seasons: &[u32]| {
+        let mut item = release(id, Value::Null);
+        item.title = title.to_string();
+        http.push_for("app/defaultSavePath", 200, "/dl");
+        http.push_for("app/version", 200, "v5.2.4");
+        http.push_for("torrents/add", 200, "Ok.");
+        let job = started(
+            &core,
+            Call::DownloadReleasesWith {
+                items: vec![item],
+                name: Some("Example Show".to_string()),
+                options: DownloadOptions {
+                    series: Some(1),
+                    replace: seasons
+                        .iter()
+                        .map(|s| ReplaceItem {
+                            item: 0,
+                            season: Some(if *s == 1 { "1".into() } else { format!("s{s}") }),
+                            episodes: vec![episode],
+                        })
+                        .collect(),
+                    rolling: Some(false),
+                    ..Default::default()
+                },
+            },
+        );
+        common::wait_job(&c, job);
+    };
+    let tick = |id: u32, name: &str, files: &[(&str, f64)]| {
+        let whole = files.iter().all(|(_, p)| *p >= 1.0);
+        let progress = if whole { 1.0 } else { 0.5 };
+        let list: Vec<Value> = files
+            .iter()
+            .map(|(n, p)| json!({"name": n, "size": 100, "progress": p, "priority": 1}))
+            .collect();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": format!("{id:040}"), "name": name, "state": "downloading",
+                    "progress": progress, "size": 100, "save_path": "/dl",
+                    "content_path": format!("/dl/{name}"), "added_on": 1, "completion_on": -1}])
+            .to_string(),
+        );
+        // A finished torrent's files are read once more, for where each came from
+        for _ in 0..if whole { 2 } else { 1 } {
+            let url = format!("torrents/files?hash={id:040}");
+            http.push_for(&url, 200, json!(list).to_string());
+        }
+        http.push_for("transfer/info", 200, json!({}).to_string());
+        assert_eq!(core.call(Call::ListTorrents).unwrap(), Reply::Ok);
+        common::wait_for(
+            &c,
+            |e| matches!(&e.body, EventBody::TorrentsRead { torrents, .. } if torrents.iter().any(|t| t.name == name && t.progress == progress)),
+            Duration::from_secs(10),
+        );
+    };
+
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    common::wait_for(
+        &c,
+        |e| matches!(e.body, EventBody::ScanFinished { .. }),
+        Duration::from_secs(10),
+    );
+
+    let title = "Example.Show.S02E03.1080p-NEW";
+    get(2, title, 3, &[2]);
+    tick(2, title, &[("Example.Show.S02E03.1080p-NEW.mkv", 1.0)]);
+    let here = || [(1, 3), (2, 3), (1, 4), (2, 4)].map(|(s, n)| old(s, n).exists());
+    assert_eq!(here(), [true, false, true, true]);
+
+    let pack = "Example Show S01-S02 (Batch) [1080p]";
+    let (one, two) = (
+        "Example Show (Batch)/Season 1/Example Show - 04.mkv",
+        "Example Show (Batch)/Season 2/Example Show - 04.mkv",
+    );
+    get(4, pack, 4, &[1, 2]);
+    tick(4, pack, &[(one, 0.4), (two, 1.0)]);
+    assert_eq!(here(), [true, false, true, false], "season 1's is not done");
+    tick(4, pack, &[(one, 1.0), (two, 1.0)]);
+    assert_eq!(here(), [true, false, false, false]);
+    core.shutdown();
 }
 
 /// Getting episodes for a show already in the library saves them straight
