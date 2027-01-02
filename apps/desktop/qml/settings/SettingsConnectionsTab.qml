@@ -1,5 +1,6 @@
-// Connections: Discord (Rich Presence and blocked users) and the Host switch
-// (`HostPanel.qml`, #1777). Tailscale addresses, people and trusted devices live in Advanced.
+// Connections: Discord (Rich Presence and blocked users), the Host switch
+// (`HostPanel.qml`, #1777) and the computers this one reads (`ComputersPanel.qml`, #2353).
+// Tailscale addresses, people and trusted devices live in Advanced.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -65,4 +66,5 @@ SettingsTab {
         }
     }
     HostPanel {}
+    ComputersPanel {}
 }

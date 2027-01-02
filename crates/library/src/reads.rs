@@ -76,11 +76,29 @@ fn load_all(library: &Library) -> Result<Loaded, CoreError> {
         incoming.overlay(&mut loaded.cards);
     }
     // The host libraries go on last: what is still downloading is this device's own.
-    overlay::overlay_cards(&mut loaded.cards, &host_libraries(library), time::now());
+    let shown = shown(library);
+    overlay::overlay_cards(&mut loaded.cards, &shown.hosts, time::now());
+    if !shown.here {
+        overlay::without_here(&mut loaded.cards);
+    }
     Ok(loaded)
 }
 
-/// The host libraries as last read (#1778); empty with no host team or none read.
+/// The libraries shown (#1778, #2353): the host libraries picked as last read, and whether
+/// this device's own is shown. Every host and this device with no host team.
+fn shown(library: &Library) -> crate::ShownLibraries {
+    match library.hosts.get() {
+        Some(h) => h.shown(),
+        None => crate::ShownLibraries {
+            hosts: Default::default(),
+            here: true,
+        },
+    }
+}
+
+/// Every host library as last read, shown or not; empty with no host team or none read.
+/// For one series opened by its id (history, a restored page, a link): the pick of which
+/// libraries show is for the lists (#2353), so a page opens whichever computer holds it.
 fn host_libraries(library: &Library) -> std::sync::Arc<Vec<overlay::HostLibrary>> {
     library
         .hosts

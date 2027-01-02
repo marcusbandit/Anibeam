@@ -77,6 +77,17 @@ impl CorePaths {
         Path::new(&self.data_dir).join("device-key")
     }
 
+    /// The computers this device reads, added by hand (#2353), in the config folder: the
+    /// desktop, the CLI and the host service read the same list for the same root.
+    pub fn computers_path(&self) -> PathBuf {
+        Path::new(&self.config_dir).join("computers.json")
+    }
+
+    /// The folder of the key this device signs its requests to those computers with.
+    pub fn computers_key_dir(&self) -> PathBuf {
+        Path::new(&self.config_dir).join("computers")
+    }
+
     pub fn secrets_path(&self) -> PathBuf {
         Path::new(&self.data_dir).join("secrets.json")
     }

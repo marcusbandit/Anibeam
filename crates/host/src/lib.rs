@@ -606,6 +606,7 @@ pub fn apply_preferences(host: &Arc<Host>, p: &Preferences) {
     host.set_switched_off(p.tailnet_switched_off.clone());
     host.set_owner_pick(p.tailnet_owner.clone());
     host.follow(p.share_over_tailscale);
+    libraries::default_changed(host, p);
 }
 
 /// Reads the preference and starts or stops the host to match. Called when

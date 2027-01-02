@@ -1157,6 +1157,9 @@ async fn import_preferences(
                 track_open_menu_on_add: current.track_open_menu_on_add,
                 track_show_airing_time: current.track_show_airing_time,
                 browse_show_recommended: current.browse_show_recommended,
+                // And which libraries its Library and Home show by default.
+                library_off_here: current.library_off_here,
+                library_off_computers: current.library_off_computers.clone(),
             };
             prefs::save_preferences(tx, &preferences)?;
             if let Some(auto_skip) = &entry.auto_skip {

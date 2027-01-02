@@ -1,7 +1,9 @@
-//! Other Anibeams' libraries, read beside this device's own (#1778). Each trusted Anibeam
-//! on the tailnet that serves its library is asked for its snapshot, and the library team
-//! lays what it holds over the local cards (`library::overlay`), each card and episode
-//! saying where it lives. Posters come over once per tag and stay in the cache.
+//! Other Anibeams' libraries, read beside this device's own (#1778). Each computer a person
+//! added (#2353) is asked for its snapshot, and the library team lays what it holds over
+//! the local cards (`library::overlay`), each card and episode saying where it lives.
+//! Posters come over once per tag and stay in the cache. Which of them Library and Home
+//! show, this device's own included, is a pick for the run or else the default in the
+//! preferences ([`shown`]).
 //!
 //! Nothing polls. The hosts are read when the core starts, and again when a library page
 //! opens and the last read is a minute old. Nothing goes into the local tables, so the
@@ -11,14 +13,15 @@
 //! host's call route ([`route`]), and the player opens the host's file route. Its history
 //! and resume point are kept on the host, as for the phone.
 //!
-//! A shell turns the reading on ([`Libraries::set_on`]), so a core in a test never asks
-//! the tailnet. `ANIBEAM_HOST_LIBRARIES`, a comma list of base URLs, reads those instead of
-//! the tailnet, for development and captures against a sandbox.
+//! A shell turns the reading on ([`Libraries::set_on`]), so a core in a test never reads
+//! anything. `ANIBEAM_HOST_LIBRARIES`, a comma list of base URLs, reads those instead of
+//! the computers added, for development and captures against a sandbox.
 //!
-//! A phone cannot list its tailnet, so its shell names the computers to read
-//! ([`Libraries::set_computers`]) and lends its own client for them (`reach`): their reads,
-//! the calls sent on and the player's file routes all go through it, signed where the
-//! computer asks for that. How each read went is kept for a page that lists them.
+//! The computers to read are named ([`Libraries::set_computers`], `computers`) and reached
+//! through the host client (`reach`): their reads, the calls sent on and the player's file
+//! routes all go through it, signed where the computer asks for that. How each read went
+//! is kept for a page that lists them. The tailnet is no longer swept for them: a desktop
+//! that read it before seeds its list from one sweep, once (`computers::seed_from_tailnet`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -28,6 +31,7 @@ use std::time::{Duration, Instant};
 
 use anibeam_contract::*;
 use anibeam_foundation::blocking::blocking;
+use anibeam_foundation::prefs;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::trust::Asker;
 use anibeam_host_api as wire;
@@ -151,10 +155,54 @@ pub struct Libraries {
     sessions: Mutex<HashMap<(u16, u64), u64>>,
     /// Whether this device's own finishes are heard, to write back ([`listen`]).
     listening: AtomicBool,
+    /// The libraries this run shows, once a person picked them (#2353); None follows the
+    /// default in the preferences.
+    picked: Mutex<Option<Pick>>,
+    /// That default, once read.
+    default_pick: Mutex<Option<Pick>>,
     /// The host series pages last read, for a show changed from here (#1979).
     pub(crate) pages: crate::edits::Pages,
     /// The pictures those pages name, on their way here (#2008).
     pub(crate) pictures: crate::pictures::Pictures,
+}
+
+/// Which libraries are shown (#2353): this device's own or not, and the added computers
+/// left out, by base URL. A computer added after the pick is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pick {
+    pub(crate) here: bool,
+    pub(crate) off: HashSet<String>,
+}
+
+impl Pick {
+    fn of(p: &Preferences) -> Pick {
+        Pick {
+            here: !p.library_off_here,
+            off: p.library_off_computers.iter().map(|a| base_of(a)).collect(),
+        }
+    }
+
+    pub(crate) fn shows(&self, base: &str) -> bool {
+        !self.off.contains(base)
+    }
+}
+
+impl Default for Pick {
+    fn default() -> Self {
+        Pick {
+            here: true,
+            off: HashSet::new(),
+        }
+    }
+}
+
+/// The base URL of an added computer's address.
+pub(crate) fn base_of(address: &str) -> String {
+    Computer {
+        address: address.to_string(),
+        key: String::new(),
+    }
+    .base()
 }
 
 /// A call kept for a computer that could not be reached (#1919).
@@ -251,6 +299,53 @@ impl Libraries {
         *recover(&self.reach) = Some(reach);
     }
 
+    /// The client the named computers are reached through, once there is one.
+    pub fn reach(&self) -> Option<Arc<dyn Reach>> {
+        recover(&self.reach).clone()
+    }
+
+    /// What this run shows: its pick, else the default.
+    pub(crate) fn pick(&self, host: &Host) -> Pick {
+        if let Some(pick) = recover(&self.picked).clone() {
+            return pick;
+        }
+        self.default_pick(host)
+    }
+
+    /// The default in the preferences, read the first time it is asked for.
+    pub(crate) fn default_pick(&self, host: &Host) -> Pick {
+        let mut kept = recover(&self.default_pick);
+        if let Some(pick) = kept.as_ref() {
+            return pick.clone();
+        }
+        match host.services.store.read(prefs::load_preferences) {
+            Ok(p) => {
+                let pick = Pick::of(&p);
+                *kept = Some(pick.clone());
+                pick
+            }
+            Err(e) => {
+                tracing::debug!("host libraries: the preferences could not be read: {e}");
+                Pick::default()
+            }
+        }
+    }
+
+    /// Picks the libraries this run shows.
+    pub(crate) fn set_pick(&self, pick: Pick) {
+        *recover(&self.picked) = Some(pick);
+    }
+
+    /// Lets a forgotten computer go from the pick.
+    pub(crate) fn forget_from_pick(&self, base: &str) {
+        if let Some(pick) = recover(&self.picked).as_mut() {
+            pick.off.remove(base);
+        }
+        if let Some(pick) = recover(&self.default_pick).as_mut() {
+            pick.off.remove(base);
+        }
+    }
+
     /// Asks for posters at this width, as a phone draws them; 0 for as the host keeps them.
     pub fn set_poster_width(&self, width: u32) {
         self.poster_width.store(width, Ordering::SeqCst);
@@ -343,6 +438,75 @@ impl anibeam_library::Hosts for Host {
     fn libraries(&self) -> Arc<Vec<HostLibrary>> {
         self.libraries.libraries()
     }
+
+    fn shown(&self) -> anibeam_library::ShownLibraries {
+        shown(self)
+    }
+}
+
+/// The libraries Library and Home show (#2353): each added computer picked, and this
+/// device's own when picked. A host read by its address in development is always shown. With nothing picked that holds anything, this device's own shows rather
+/// than an empty page, whatever was picked.
+pub fn shown(host: &Host) -> anibeam_library::ShownLibraries {
+    let libs = &host.libraries;
+    let all = libs.libraries();
+    let pick = libs.pick(host);
+    let added: HashSet<String> = libs.computers().iter().map(Computer::base).collect();
+    let fixed: HashSet<String> = libs.bases().unwrap_or_default().into_iter().collect();
+    // A computer forgotten since the last read is gone at once, not at the next read.
+    let hidden = |l: &HostLibrary| match libs.base(l.index) {
+        Some(b) => !fixed.contains(&b) && !(added.contains(&b) && pick.shows(&b)),
+        None => true,
+    };
+    let hosts = if all.iter().any(hidden) {
+        Arc::new(all.iter().filter(|l| !hidden(l)).cloned().collect())
+    } else {
+        all
+    };
+    let here = pick.here || hosts.is_empty();
+    anibeam_library::ShownLibraries { hosts, here }
+}
+
+/// Which libraries are shown changed: the cards that moved are told, and every page that
+/// shows the library reads it again.
+pub(crate) fn shown_changed(host: &Arc<Host>) {
+    announce(host);
+    host.services.bus.debug(
+        Stage::Library,
+        "the libraries shown changed",
+        EventBody::LibrariesChanged,
+    );
+}
+
+/// The preferences were saved (`host::apply_preferences`): a new default takes the place of
+/// this run's pick.
+pub(crate) fn default_changed(host: &Arc<Host>, p: &Preferences) {
+    let next = Pick::of(p);
+    let before = recover(&host.libraries.default_pick).replace(next.clone());
+    if before.as_ref() == Some(&next) {
+        return;
+    }
+    let picked = recover(&host.libraries.picked).take();
+    // Nothing was shown by the old default until it was read.
+    if before.is_some() || picked.is_some() {
+        shown_changed(host);
+    }
+}
+
+/// Names the computers to read (#1919): what each held at its last read shows at once,
+/// the calls kept for them are read and saved as the list left them, and this device's own
+/// finishes go to the computers holding the show. With `read`, they are read now.
+pub fn name_computers(host: &Arc<Host>, computers: Vec<Computer>, read: bool) {
+    host.libraries.set_computers(computers);
+    // Read now, so no card read that goes out on the bus reads the preferences first
+    host.libraries.default_pick(host);
+    load_queue(host);
+    save_queue(host);
+    lay_kept(host);
+    listen(host);
+    if read {
+        self::read(host, true);
+    }
 }
 
 /// Reads every host again, on a worker, unless reading is off, a read is running, or
@@ -407,29 +571,22 @@ pub(crate) async fn read_again(host: &Arc<Host>) {
     refresh(host, fixed).await;
 }
 
-/// Whether the tailnet still says the owner's device with this id is at `base`: an address
-/// can pass to another device after the last read. True for a host read by its address.
+/// Whether the owner's device with this id is still at `base`: an address can pass to
+/// another device after the last read. True for a host read by its address.
 pub(crate) async fn still_own(host: &Arc<Host>, id: &str, base: &str) -> bool {
     if host.libraries.bases().is_some() {
         return true;
     }
-    // A computer the shell named is the one it paired with: the shell's client checks its
-    // key on every request. One only typed in may since be another device at that address.
-    if let Some(c) = host.libraries.computers().iter().find(|c| c.base() == base) {
-        return !c.key.is_empty() && c.id() == id;
-    }
-    let host = host.clone();
-    let (id, base) = (id.to_string(), base.to_string());
-    tokio::task::spawn_blocking(move || {
-        host.tailnet(true)
-            .and_then(|t| at(&t, base))
-            .is_some_and(|found| found.own && found.id == id)
-    })
-    .await
-    .unwrap_or(false)
+    // An added computer is the one it paired with: the client checks its key on every
+    // request. One only typed in may since be another device at that address.
+    host.libraries
+        .computers()
+        .iter()
+        .find(|c| c.base() == base)
+        .is_some_and(|c| !c.key.is_empty() && c.id() == id)
 }
 
-/// Reads every host now and waits for it, for a test: the fixed bases, or the tailnet.
+/// Reads every host now and waits for it, for a test: the fixed bases, or the computers.
 pub fn read_now(host: &Arc<Host>) {
     let fixed = host.libraries.bases();
     host.libraries.reading.store(true, Ordering::SeqCst);
@@ -451,15 +608,7 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
                 base,
             })
             .collect(),
-        None => {
-            let mut found = named(&host.libraries);
-            for one in discover(host).await {
-                if !found.iter().any(|f| f.base == one.base) {
-                    found.push(one);
-                }
-            }
-            found
-        }
+        None => named(&host.libraries),
     };
     let mut reads = tokio::task::JoinSet::new();
     for (order, one) in found.into_iter().enumerate() {
@@ -1314,6 +1463,17 @@ fn at(tailnet: &trust::Tailnet, base: String) -> Option<Found> {
     })
 }
 
+/// The address of every trusted Anibeam on the tailnet that answers its hello (`ip:port`),
+/// for a desktop that read them before computers were added by hand: its list starts with
+/// them, once (#2353).
+pub(crate) async fn sweep(host: &Arc<Host>) -> Vec<String> {
+    discover(host)
+        .await
+        .into_iter()
+        .map(|f| f.base.trim_start_matches("http://").to_string())
+        .collect()
+}
+
 /// Every trusted Anibeam on the tailnet that answers its hello.
 async fn discover(host: &Arc<Host>) -> Vec<Found> {
     let reader = host.clone();
@@ -1664,7 +1824,7 @@ fn apply(prior: Option<Kept>, library: wire::Library, hello: &wire::Hello) -> Ke
 }
 
 /// Whether a hello is an Anibeam whose snapshot this core reads.
-fn readable(hello: &wire::Hello) -> bool {
+pub(crate) fn readable(hello: &wire::Hello) -> bool {
     hello.app == wire::APP && hello.api <= wire::API_VERSION
 }
 
@@ -1702,7 +1862,11 @@ impl Libraries {
     }
 
     /// Keeps how one read of a named computer went.
-    fn saw(&self, base: &str, read: &Result<Option<(wire::Hello, wire::Snapshot)>, CoreError>) {
+    pub(crate) fn saw(
+        &self,
+        base: &str,
+        read: &Result<Option<(wire::Hello, wire::Snapshot)>, CoreError>,
+    ) {
         let now = anibeam_foundation::time::now_secs();
         let mut seen = recover(&self.seen);
         let Some(one) = seen.get_mut(base) else {

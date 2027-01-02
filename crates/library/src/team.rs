@@ -45,6 +45,22 @@ pub trait Incoming: Send + Sync {
 pub trait Hosts: Send + Sync {
     /// The host libraries as last read; empty while none is.
     fn libraries(&self) -> Arc<Vec<crate::overlay::HostLibrary>>;
+    /// The libraries Library and Home show (#2353): the host libraries picked, and whether
+    /// this device's own is shown too. Every one, this device's included, unless a host
+    /// team says otherwise.
+    fn shown(&self) -> ShownLibraries {
+        ShownLibraries {
+            hosts: self.libraries(),
+            here: true,
+        }
+    }
+}
+
+/// What [`Hosts::shown`] picked: the host libraries to lay over the cards, and whether this
+/// device's own cards stay.
+pub struct ShownLibraries {
+    pub hosts: Arc<Vec<crate::overlay::HostLibrary>>,
+    pub here: bool,
 }
 
 pub struct Library {

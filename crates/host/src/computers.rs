@@ -7,16 +7,26 @@
 //! Requests go through `anibeam_host_client` ([`Through`]): it finds the computer on the
 //! tailnet or the home network, signs where the computer reads proofs, holds a computer to
 //! the key it paired with, and asks for a ticket where the player needs one.
+//!
+//! The calls (#2353) are here too: the list with this computer first ([`list`]), a test of
+//! one address ([`test`]), which libraries are shown ([`set_shown`]), and the one sweep of
+//! the tailnet a desktop that read it before starts its list with ([`seed_from_tailnet`]).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use anibeam_contract::CoreError;
+use anibeam_contract::{
+    ComputerTest, CoreError, EventBody, LibrarySource, Reply, SourceState, Stage,
+};
+use anibeam_foundation::prefs;
 use anibeam_host_api as wire;
 use anibeam_host_client::address::HostAddress;
 use anibeam_host_client::client::{self, HostClient, HostError, Pairing};
 use serde::{Deserialize, Serialize};
 
+use crate::Host;
+use crate::libraries::{self, Pick};
 use crate::reach::{self, Computer, PairOffer, Reach};
 
 /// The file as it is kept.
@@ -37,6 +47,8 @@ struct Kept {
     file: PathBuf,
     list: Vec<Computer>,
     reach: Arc<dyn Reach>,
+    /// There was no file when it was opened, and no sweep has started the list since.
+    fresh: bool,
 }
 
 /// The pairing whose code is on both screens: where, and the key the computer showed.
@@ -79,6 +91,7 @@ impl Computers {
             // wants pairing, which this key would have done.
             Err(e) => Err(e.to_string()),
         };
+        let fresh = !file.exists();
         let list = load(&file, seed);
         let reach: Arc<dyn Reach> = Arc::new(Through::new());
         for c in &list {
@@ -88,8 +101,24 @@ impl Computers {
             file,
             list: list.clone(),
             reach: reach.clone(),
+            fresh,
         });
         Opened { reach, list, key }
+    }
+
+    /// Reaches the computers through `reach` from now on, for a test's stand-in.
+    pub fn set_reach(&self, reach: Arc<dyn Reach>) {
+        if let Some(kept) = lock(&self.kept).as_mut() {
+            kept.reach = reach;
+        }
+    }
+
+    /// Whether the list had no file when it was opened and no sweep has started it since;
+    /// true once, for the one sweep.
+    fn take_fresh(&self) -> bool {
+        lock(&self.kept)
+            .as_mut()
+            .is_some_and(|k| std::mem::replace(&mut k.fresh, false))
     }
 
     fn reach(&self) -> Result<Arc<dyn Reach>, CoreError> {
@@ -106,8 +135,22 @@ impl Computers {
         apply: impl FnOnce(Vec<Computer>),
         edit: impl FnOnce(&mut Vec<Computer>),
     ) -> Result<(), CoreError> {
+        self.change_when(|_| true, apply, edit).map(|_| ())
+    }
+
+    /// [`Computers::change`], only when `when` holds for the list as kept, asked under the
+    /// same lock. Whether it changed.
+    fn change_when(
+        &self,
+        when: impl FnOnce(&Kept) -> bool,
+        apply: impl FnOnce(Vec<Computer>),
+        edit: impl FnOnce(&mut Vec<Computer>),
+    ) -> Result<bool, CoreError> {
         let mut kept = lock(&self.kept);
         let kept = kept.as_mut().ok_or_else(not_read)?;
+        if !when(kept) {
+            return Ok(false);
+        }
         let mut next = kept.list.clone();
         edit(&mut next);
         let bytes = serde_json::to_vec(&Saved {
@@ -117,7 +160,7 @@ impl Computers {
             .map_err(|e| CoreError::internal(format!("computers: {e}")))?;
         kept.list = next.clone();
         apply(next);
-        Ok(())
+        Ok(true)
     }
 
     /// Saves a computer to read. One already saved stays as it is, paired or not.
@@ -212,6 +255,273 @@ impl Computers {
             key,
         }))
     }
+}
+
+/// `ListComputers`: this computer first, then each added computer with how its last read
+/// went, and whether each is shown now and by default.
+pub fn list(host: &Host) -> Vec<LibrarySource> {
+    let libs = &host.libraries;
+    let pick = libs.pick(host);
+    let default = libs.default_pick(host);
+    // What the pages show, which has this computer's when nothing picked could be read
+    let here = libraries::shown(host).here;
+    let mut rows = vec![LibrarySource {
+        address: String::new(),
+        name: anibeam_foundation::machine::hostname(),
+        here: true,
+        paired: true,
+        state: SourceState::Online,
+        shown: here,
+        fallback: here && !pick.here,
+        by_default: default.here,
+        checked_at: 0,
+        answered_at: 0,
+        series: 0,
+        episodes: 0,
+        error: None,
+    }];
+    for seen in libs.seen() {
+        let base = libraries::base_of(&seen.address);
+        let state = if seen.online {
+            SourceState::Online
+        } else if seen.pair_first {
+            SourceState::PairFirst
+        } else if seen.checked_at == 0 {
+            SourceState::Unread
+        } else {
+            SourceState::Offline
+        };
+        rows.push(LibrarySource {
+            address: seen.address,
+            name: seen.name,
+            here: false,
+            paired: seen.paired,
+            state,
+            shown: pick.shows(&base),
+            fallback: false,
+            by_default: default.shows(&base),
+            checked_at: seen.checked_at,
+            answered_at: seen.answered_at,
+            series: u64::from(seen.series),
+            episodes: u64::from(seen.episodes),
+            error: seen.error,
+        });
+    }
+    rows
+}
+
+/// `SetShownLibraries`: the libraries this run shows. Nothing at all is refused; an address
+/// that is not added is passed over.
+pub fn set_shown(host: &Arc<Host>, here: bool, computers: &[String]) -> Result<Reply, CoreError> {
+    let wanted: HashSet<String> = computers.iter().map(|a| libraries::base_of(a)).collect();
+    let added: Vec<String> = host
+        .libraries
+        .computers()
+        .iter()
+        .map(Computer::base)
+        .collect();
+    if !here && !added.iter().any(|b| wanted.contains(b)) {
+        return Err(CoreError::invalid(
+            "computers",
+            anibeam_contract::i18n::tr("core-computers-none-shown", &[]),
+        ));
+    }
+    let off = added.into_iter().filter(|b| !wanted.contains(b)).collect();
+    host.libraries.set_pick(Pick { here, off });
+    libraries::shown_changed(host);
+    Ok(Reply::Computers {
+        computers: list(host),
+    })
+}
+
+/// A computer was forgotten: it goes from this run's pick and from the default, and the
+/// pages read the library again. The computer is already gone from the list by now, so a
+/// default that could not be pruned is logged rather than failing the forget; the address
+/// left in it matches no computer and hides nothing.
+pub fn forgotten(host: &Arc<Host>, address: &str) {
+    let base = match parse(address) {
+        Ok(address) => address.base_url(),
+        Err(e) => {
+            tracing::warn!("computers: the forgotten {address} does not read: {e}");
+            return;
+        }
+    };
+    host.libraries.forget_from_pick(&base);
+    let pruned = host.services.store.write(move |c| {
+        let mut p = prefs::load_preferences(c)?;
+        let before = p.library_off_computers.len();
+        p.library_off_computers
+            .retain(|a| libraries::base_of(a) != base);
+        let changed = p.library_off_computers.len() != before;
+        if changed {
+            prefs::save_preferences(c, &p)?;
+        }
+        Ok(changed.then_some(p))
+    });
+    match pruned {
+        Ok(Some(p)) => {
+            if let Err(e) = prefs::changed(&host.services, p) {
+                tracing::warn!("computers: the default without {address} was not announced: {e}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!("computers: {address} could not leave the default: {e}"),
+    }
+    host.services.bus.debug(
+        Stage::Library,
+        "a computer was forgotten",
+        EventBody::LibrariesChanged,
+    );
+}
+
+/// `TestComputer`: asks the computer at `address` once whether it serves its library to
+/// this device, added or not. One that is added shows the answer in its row too.
+pub fn test(host: &Arc<Host>, address: &str) -> Result<Reply, CoreError> {
+    let base = parse(address)?.base_url();
+    let reach = host
+        .libraries
+        .reach()
+        .unwrap_or_else(|| Arc::new(Through::new()));
+    let added = host.libraries.computers().iter().any(|c| c.base() == base);
+    let hello = match reach.hello(&base) {
+        Ok(hello) => hello,
+        Err(e) => {
+            if added {
+                host.libraries.saw(&base, &Err(e.clone()));
+            }
+            return Ok(tested(failed(&e, String::new())));
+        }
+    };
+    if hello.app != wire::APP {
+        return Ok(tested(ComputerTest::NotAnibeam {
+            reason: anibeam_contract::i18n::tr("core-computers-not-anibeam", &[]),
+        }));
+    }
+    if !libraries::readable(&hello) {
+        return Ok(tested(ComputerTest::NotSharing {
+            name: hello.host,
+            reason: anibeam_contract::i18n::tr("core-computers-too-new", &[]),
+        }));
+    }
+    let read = reach.snapshot(&base);
+    let result = match &read {
+        Ok(snapshot) => {
+            let held = snapshot
+                .series
+                .iter()
+                .filter(|s| anibeam_library::overlay::holds(s));
+            let (series, episodes) = held.fold((0u64, 0u64), |(n, e), s| {
+                (n + 1, e + s.episodes.len() as u64)
+            });
+            ComputerTest::Serving {
+                name: hello.host.clone(),
+                version: hello.version.clone(),
+                series,
+                episodes,
+                paired: host
+                    .libraries
+                    .computers()
+                    .iter()
+                    .any(|c| c.base() == base && !c.key.is_empty()),
+            }
+        }
+        Err(e) => failed(e, hello.host.clone()),
+    };
+    if added {
+        host.libraries
+            .saw(&base, &read.map(|snapshot| Some((hello, snapshot))));
+    }
+    Ok(tested(result))
+}
+
+fn tested(result: ComputerTest) -> Reply {
+    Reply::ComputerTested { result }
+}
+
+/// What a test that failed found, in the client's own words. `name` is the computer's, when
+/// it said hello before failing.
+fn failed(e: &CoreError, name: String) -> ComputerTest {
+    let (code, reason) = match e {
+        CoreError::Service { code, message, .. } => (code.as_str(), message.clone()),
+        other => ("", other.to_string()),
+    };
+    match code {
+        reach::PAIR_FIRST => ComputerTest::NeedsPairing,
+        "unreachable" => ComputerTest::Unreachable { reason },
+        "not-anibeam" => ComputerTest::NotAnibeam { reason },
+        "too-new" => ComputerTest::NotSharing { name, reason },
+        _ if !name.is_empty() => ComputerTest::NotSharing { name, reason },
+        _ => ComputerTest::Refused { reason },
+    }
+}
+
+/// Starts the list of a desktop that read the tailnet's Anibeams before they were added by
+/// hand (#2353): when there was no list, every trusted Anibeam that answers on the tailnet
+/// is added. The list is written only when the sweep found one; with none (Tailscale not up
+/// yet, say) the file stays missing and the next start sweeps again, until a sweep finds one
+/// or a computer is added by hand. A list already there is never swept or written over.
+/// Nobody loses a computer they read. Off the caller's thread; ends in `LibrariesChanged`.
+pub fn seed_from_tailnet(host: &Arc<Host>) {
+    if !host.computers.take_fresh() {
+        return;
+    }
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn(async move {
+        let found = libraries::sweep(&host).await;
+        let added = if found.is_empty() {
+            0
+        } else {
+            let seeded = host.clone();
+            let done = tokio::task::spawn_blocking(move || {
+                let n = found.len();
+                // A list written while the sweep ran (a computer added by hand, or another
+                // Anibeam on the same folder) is the person's: it is left as it is.
+                seeded
+                    .computers
+                    .change_when(
+                        |kept| !kept.file.exists(),
+                        |list| libraries::name_computers(&seeded, list, true),
+                        |list| {
+                            for address in found {
+                                if !list.iter().any(|c| c.address == address) {
+                                    list.push(Computer {
+                                        address,
+                                        key: String::new(),
+                                    });
+                                }
+                            }
+                        },
+                    )
+                    .map(|changed| if changed { n } else { 0 })
+            })
+            .await;
+            match done {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
+                    tracing::warn!("computers: the tailnet's could not be kept: {e}");
+                    0
+                }
+                Err(e) => {
+                    tracing::warn!("computers: the sweep of the tailnet stopped: {e}");
+                    0
+                }
+            }
+        };
+        if added > 0 {
+            host.services.bus.info(
+                Stage::Library,
+                anibeam_contract::i18n::tr("core-computers-seeded", &[("count", added.into())]),
+                EventBody::LibrariesChanged,
+            );
+        } else {
+            host.services.bus.debug(
+                Stage::Library,
+                "the tailnet was swept for computers",
+                EventBody::LibrariesChanged,
+            );
+        }
+    });
 }
 
 /// The saved list, or the seed when there is no list yet.
@@ -403,6 +713,32 @@ mod tests {
     fn a_fresh_device_reads_no_computer() {
         let dir = scratch("fresh");
         assert!(load(&dir.join("computers.json"), None).is_empty());
+    }
+
+    #[test]
+    fn a_failed_test_says_why_in_the_clients_words() {
+        let e = |code: &str| CoreError::service("host", code, "why");
+        let why = || "why".to_string();
+        assert_eq!(
+            failed(&e(reach::PAIR_FIRST), String::new()),
+            ComputerTest::NeedsPairing
+        );
+        assert_eq!(
+            failed(&e("unreachable"), String::new()),
+            ComputerTest::Unreachable { reason: why() }
+        );
+        assert_eq!(
+            failed(&e("refused"), String::new()),
+            ComputerTest::Refused { reason: why() }
+        );
+        // One that said hello first answered, and only its library did not come.
+        assert_eq!(
+            failed(&e("refused"), "desk".into()),
+            ComputerTest::NotSharing {
+                name: "desk".into(),
+                reason: why()
+            }
+        );
     }
 
     #[test]

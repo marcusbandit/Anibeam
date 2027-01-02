@@ -1398,7 +1398,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } is not a name the phone can find. Is Tailscale connected?
 client-timeout = { $host } did not respond. Is it on, and is Tailscale connected on both devices?
 client-connect-failed = Could not reach { $host }. Is it on, and is Tailscale connected on both devices?
-client-refused = { $host } is reachable, but Anibeam there is not hosting. Turn on Host in Settings > Connections on that computer.
+client-refused = Nothing is listening at { $host }. Check the address and port, and that Host is on in Settings > Connections on that computer.
 client-no-route = No route to { $host }. Is Tailscale connected?
 client-invalid-input = Could not connect to { $host }
 # { $why } is the system's own error text.

@@ -477,6 +477,15 @@ core-pair-no-window = Anibeam non è aperto su questo computer. Aprilo qui, poi 
 core-pair-bad = Non è stato possibile leggere la richiesta di abbinamento.
 core-pair-unsigned = Per l'abbinamento serve un Anibeam più recente su quel dispositivo.
 core-host-pair-first = Prima abbina questo dispositivo a quel computer.
+core-computers-none-shown = Scegli almeno una libreria da mostrare.
+core-computers-this-device-only = Solo questo computer sceglie quali computer legge.
+core-computers-not-anibeam = Lì ha risposto qualcosa, ma non è Anibeam.
+core-computers-too-new = Quel computer usa un Anibeam più recente. Aggiorna questo per leggerlo.
+core-computers-seeded =
+    { $count ->
+        [one] Aggiunto { $count } computer trovato nella tailnet
+       *[other] Aggiunti { $count } computer trovati nella tailnet
+    }
 core-host-ticket-refused = Quel link all'episodio non funziona più. Riapri l'episodio.
 core-host-through-proxy = Quel computer non risponde tramite un proxy. Collegati direttamente al suo indirizzo Tailscale.
 core-host-starting = Avvio

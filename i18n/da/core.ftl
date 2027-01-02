@@ -479,6 +479,15 @@ core-pair-no-window = Anibeam er ikke åben på denne computer. Åbn den her, og
 core-pair-bad = Parringsanmodningen kunne ikke læses.
 core-pair-unsigned = Parring kræver en nyere Anibeam på den enhed.
 core-host-pair-first = Par denne enhed med den computer først.
+core-computers-none-shown = Vælg mindst ét bibliotek at vise.
+core-computers-this-device-only = Kun denne computer bestemmer, hvilke computere den læser.
+core-computers-not-anibeam = Noget svarede der, men det er ikke Anibeam.
+core-computers-too-new = Den computer kører en nyere Anibeam. Opdater denne for at læse den.
+core-computers-seeded =
+    { $count ->
+        [one] Tilføjede { $count } computer fundet på tailnettet
+       *[other] Tilføjede { $count } computere fundet på tailnettet
+    }
 core-host-ticket-refused = Linket til afsnittet virker ikke længere. Åbn afsnittet igen.
 core-host-through-proxy = Den computer svarer ikke gennem en proxy. Forbind direkte til dens Tailscale-adresse.
 core-host-starting = Starter
