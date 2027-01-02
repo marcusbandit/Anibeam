@@ -393,7 +393,6 @@ onboarding-payoff-plays = Indbygget afspiller
 onboarding-payoff-list = Din liste, synkroniseret
 onboarding-choose-folder-button = Vælg mappe
 onboarding-add-another = Tilføj en mappe mere
-onboarding-shelf-more = mere
 onboarding-preview-show = Din serie
 onboarding-preview-finished = Afsnit 3 set færdigt her
 onboarding-preview-on-list = På din liste: 3 set

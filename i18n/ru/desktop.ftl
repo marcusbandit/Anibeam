@@ -441,7 +441,6 @@ onboarding-payoff-plays = Встроенный плеер
 onboarding-payoff-list = Ваш список, синхронно
 onboarding-choose-folder-button = Выбрать папку
 onboarding-add-another = Добавить ещё папку
-onboarding-shelf-more = ещё
 onboarding-preview-show = Ваш сериал
 onboarding-preview-finished = Серия 3 досмотрена здесь
 onboarding-preview-on-list = В вашем списке: просмотрено 3

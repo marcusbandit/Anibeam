@@ -393,7 +393,6 @@ onboarding-payoff-plays = Reproductor integrado
 onboarding-payoff-list = Tu lista, sincronizada
 onboarding-choose-folder-button = Elegir carpeta
 onboarding-add-another = Añadir otra carpeta
-onboarding-shelf-more = más
 onboarding-preview-show = Tu serie
 onboarding-preview-finished = Episodio 3 terminado aquí
 onboarding-preview-on-list = En tu lista: 3 vistos

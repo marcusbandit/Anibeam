@@ -335,7 +335,6 @@ onboarding-payoff-plays = 内蔵プレーヤー
 onboarding-payoff-list = リストを同期
 onboarding-choose-folder-button = フォルダを選択
 onboarding-add-another = 別のフォルダを追加
-onboarding-shelf-more = ほか
 onboarding-preview-show = あなたの作品
 onboarding-preview-finished = ここで第3話を視聴完了
 onboarding-preview-on-list = リスト: 3話視聴済み

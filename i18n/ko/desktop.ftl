@@ -347,7 +347,6 @@ onboarding-payoff-plays = 내장 플레이어
 onboarding-payoff-list = 목록 자동 동기화
 onboarding-choose-folder-button = 폴더 선택
 onboarding-add-another = 다른 폴더 추가
-onboarding-shelf-more = 더 보기
 onboarding-preview-show = 내 작품
 onboarding-preview-finished = 여기서 3화 시청 완료
 onboarding-preview-on-list = 내 목록: 3화 시청

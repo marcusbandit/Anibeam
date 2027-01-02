@@ -135,7 +135,7 @@ def onboarding_steps(bed):
         {"click": "onboarding-continue"}, {"until": f"{ob}.step === 2"},
         {"click": "onboarding-pick-download"}, {"until": f"{ob}.wantsDownloads"},
         {"wait": 400}, {"shot": "03-episodes-download"},
-        {"click": "onboarding-pick-own"}, {"until": f"!{ob}.wantsDownloads"},
+        {"click": "onboarding-pick-own"}, {"until": f"!{ob}.wantsDownloads"}, {"wait": 400},
         {"click": "onboarding-go-library"}, {"until": f"{ob}.step === 0"},
         {"click": "onboarding-go-episodes"}, {"until": f"{ob}.step === 2"},
         {"click": "onboarding-continue"}, {"until": f"!{ob}.visible"},

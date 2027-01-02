@@ -329,7 +329,6 @@ onboarding-payoff-plays = 内置播放器
 onboarding-payoff-list = 列表自动同步
 onboarding-choose-folder-button = 选择文件夹
 onboarding-add-another = 再添加一个文件夹
-onboarding-shelf-more = 更多
 onboarding-preview-show = 你的番剧
 onboarding-preview-finished = 在这里看完第 3 集
 onboarding-preview-on-list = 你的列表：已看 3 集

@@ -393,7 +393,6 @@ onboarding-payoff-plays = Player embutido
 onboarding-payoff-list = Sua lista, sincronizada
 onboarding-choose-folder-button = Escolher pasta
 onboarding-add-another = Incluir outra pasta
-onboarding-shelf-more = mais
 onboarding-preview-show = Sua série
 onboarding-preview-finished = Episódio 3 terminado aqui
 onboarding-preview-on-list = Na sua lista: 3 assistidos

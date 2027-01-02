@@ -443,7 +443,6 @@ onboarding-payoff-plays = Wbudowany odtwarzacz
 onboarding-payoff-list = Twoja lista, zsynchronizowana
 onboarding-choose-folder-button = Wybierz folder
 onboarding-add-another = Dodaj kolejny folder
-onboarding-shelf-more = więcej
 onboarding-preview-show = Twój serial
 onboarding-preview-finished = Obejrzano tu odcinek 3
 onboarding-preview-on-list = Na Twojej liście: obejrzane 3

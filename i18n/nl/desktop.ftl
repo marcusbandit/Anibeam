@@ -393,7 +393,6 @@ onboarding-payoff-plays = Ingebouwde speler
 onboarding-payoff-list = Je lijst, gesynct
 onboarding-choose-folder-button = Map kiezen
 onboarding-add-another = Nog een map toevoegen
-onboarding-shelf-more = meer
 onboarding-preview-show = Je serie
 onboarding-preview-finished = Aflevering 3 hier afgekeken
 onboarding-preview-on-list = Op je lijst: 3 gekeken

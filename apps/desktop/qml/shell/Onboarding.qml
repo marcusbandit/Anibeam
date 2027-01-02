@@ -15,9 +15,13 @@
 // frame's one flow and the connect sheet rises over this when the build has no credentials
 // of its own.
 //
-// White is the theme's accent and the primary button's fill, so a done step or a chosen card
-// is marked in the soft accent with an accent edge, never a solid white disc: the one solid
-// white thing on a screen is the button that moves on.
+// The step is a panel at the side, its title and buttons in the same place on all three, and
+// beside it one picture runs through the whole setup: folders turning into shows, then the
+// person's own posters, then one of those shows followed through the list and its next
+// episode. The names in the folders are plain ones: nothing here looks like a download.
+//
+// A done step or a chosen card is marked in the soft accent with an accent edge: the solid
+// accent is the button that moves on.
 import QtQuick
 import QtQuick.Dialogs
 import QtCore
@@ -144,7 +148,7 @@ Item {
         // Those with a poster first, so the shelf fills with pictures as they arrive
         var cards = l.reply.series.slice()
         cards.sort(function(a, b) { return (b.poster ? 1 : 0) - (a.poster ? 1 : 0) })
-        shelfCards = cards.slice(0, 40).map(function(c) { return { title: c.title, poster: c.poster || "" } })
+        shelfCards = cards.slice(0, 40).map(function(c) { return { title: c.title, poster: c.poster || "", total: c.total_episodes || 0 } })
     }
     Timer { id: debounce; interval: 400; onTriggered: root.reload() }
     Connections {
@@ -186,265 +190,200 @@ Item {
         onAccepted: root.addFolder(Fmt.localPath(String(selectedFolder)))
     }
 
-    // A step's mark, the same everywhere: a disc that smoothly morphs its icon into a
-    // checkmark (and back) while fading its fill and edge into the accent.
-    component Badge: Rectangle {
-        id: bdg
-        property string glyph: ""
-        property bool on: false
-        property bool checked: false
-        // The current step and the done mark both take the accent
-        readonly property color accentColor: theme.accentInk
-        property real box: theme.space(12)
-        // 0 = step icon, 1 = checkmark; drives icon morph, tint, and background fade together
-        property real morph: checked ? 1 : 0
-        Behavior on morph { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-        // 0 = idle/done, 1 = active current step; adds subtle weight to the glyph
-        property real active: on && !checked ? 1 : 0
-        Behavior on active { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-        width: box; height: box; radius: box / 2
-        readonly property color idleFill: theme.alpha(accentColor, 0)
-        readonly property color onFill: theme.accentSoft
-        readonly property color baseFill: active > 0.001 ? theme.tone(idleFill, onFill, active) : idleFill
-        readonly property color doneFill: theme.accentSoft
-        readonly property color onEdge: theme.accentEdge
-        readonly property color baseEdge: active > 0.001 ? theme.tone(theme.lineStrong, onEdge, active) : theme.lineStrong
-        readonly property color doneEdge: theme.accentEdge
-        color: morph > 0.001 ? theme.tone(baseFill, doneFill, morph) : baseFill
-        border.width: 1
-        border.color: morph > 0.001 ? theme.tone(baseEdge, doneEdge, morph) : baseEdge
-        Item {
-            id: glyphLayer
-            anchors.centerIn: parent
-            width: bdg.box / 2; height: bdg.box / 2
-            opacity: 1 - bdg.morph
-            visible: opacity > 0.01
-            scale: theme.reducedMotion ? 1 : (1 - bdg.morph * 0.45)
-            rotation: theme.reducedMotion ? 0 : (bdg.morph * 32)
-            // Very light symmetric pass adds a touch of stroke weight to the active icon
-            Repeater {
-                model: bdg.active > 0.01 ? [[-0.2, 0], [0.2, 0], [0, -0.2], [0, 0.2]] : []
-                Icon {
-                    required property var modelData
-                    x: modelData[0]; y: modelData[1]
-                    glyph: bdg.glyph
-                    size: glyphLayer.width
-                    color: bdg.accentColor
-                    opacity: bdg.active * 0.16
-                }
-            }
-            Icon {
-                anchors.centerIn: parent
-                glyph: bdg.glyph
-                size: glyphLayer.width
-                color: bdg.active > 0.001 ? theme.tone(theme.textDim, bdg.accentColor, bdg.active) : theme.textDim
-            }
-        }
-        Icon {
-            anchors.centerIn: parent
-            glyph: "check"
-            size: bdg.box / 2
-            color: bdg.accentColor
-            opacity: bdg.morph
-            visible: opacity > 0.01
-            scale: theme.reducedMotion ? 1 : (0.55 + bdg.morph * 0.45)
-            rotation: theme.reducedMotion ? 0 : ((1 - bdg.morph) * -32)
-        }
-    }
-    // The face of one step or pick in a row of them: raised when on, half that under the
-    // pointer, and an edge only when on
-    component PillFace: Rectangle {
-        property bool on: false
-        property bool hovered: false
-        property color edge: theme.lineStrong
-        color: theme.alpha(theme.raised, on ? 1 : hovered ? 0.55 : 0)
-        border.width: 1
-        border.color: on ? edge : theme.alpha(theme.lineStrong, 0)
-        Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-        Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-    }
     readonly property bool scanBusy: scanJob !== null || settling.running
+
+    // The show the picture follows from the list step on: the first with a poster and a
+    // season's worth of episodes, else the first with a poster
+    function seasonLong(c) { return c.total >= 10 && c.total <= 26 }
+    readonly property var star: {
+        var arted = shelfCards.filter(function(c) { return c.poster !== "" })
+        return arted.filter(seasonLong)[0] || arted[0] || shelfCards[0] || null
+    }
+    readonly property int starTotal: star && seasonLong(star) ? star.total : 12
+    // A show's cubes: `seen` watched, then files up to `have`, then what is not here
+    function cubesOf(total, seen, have) { return "w".repeat(seen) + "d".repeat(Math.max(0, have - seen)) + "g".repeat(Math.max(0, total - Math.max(seen, have))) }
 
     // The ground: the window's own colour, so nothing of the empty frame shows behind
     Rectangle { anchors.fill: parent; color: theme.bg }
     Blocker { anchors.fill: parent; scrim: false }
 
-    // The steps go under the name where, centred, they would run into it or the language,
-    // which depends on the words as well as the window. `narrow` and `tight` scale the
-    // padding, the type and the cards for a slim or short window, `roomy` for a large one
-    readonly property bool stacked: barBody.width / 2 < strip.need / 2 + Math.max(brand.width, tools.need) + theme.space(4)
-    readonly property bool narrow: main.width < theme.space(140)
-    readonly property bool tight: main.width < theme.space(185) || height < theme.space(165)
-    readonly property bool roomy: main.width >= theme.space(320) && main.height >= theme.space(220)
-    // How much bigger the folder's picture is drawn when there is room
-    readonly property real grow: roomy ? 1.45 : 1
+    // The panel holds the step, the picture beside it stays through all three. Under
+    // `beside` the picture sits over the panel, and a window too short for both drops it.
+    readonly property bool beside: width >= theme.space(230)
+    // What the panel needs around and for a step that fits its room
+    readonly property real panelNeeds: panel.padding * 2 + brand.height + body.anchors.topMargin + body.rest + body.anchors.bottomMargin + tools.height
+    readonly property bool pictured: beside || height - panelNeeds >= theme.space(60)
+    readonly property bool narrow: panel.width < theme.space(110)
+    readonly property bool roomy: panel.width >= theme.space(170) && height >= theme.space(220)
 
-    // ---- The bar: the name, the three steps, the language and the way out
-    Tile {
-        id: bar
-        objectName: "onboarding-steps"
-        x: theme.grout; y: theme.grout
-        width: parent.width - theme.grout * 2
-        height: barBody.height + padding * 2
-        padding: theme.space(4)
-        Item {
-            id: barBody
-            width: parent.width
-            height: root.stacked ? barTop + theme.space(3) + strip.height : barTop
-            readonly property real barTop: Math.max(brand.height, tools.height, strip.height)
-            Row {
-                id: brand
-                y: Math.round((barBody.barTop - height) / 2)
-                spacing: theme.space(2.5)
-                Image {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: theme.space(8); height: width
-                    source: Qt.resolvedUrl("../../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon))
-                    sourceSize: Qt.size(128, 128)
-                    asynchronous: true
-                    smooth: true
-                }
-                Label { anchors.verticalCenter: parent.verticalCenter; text: "Anibeam"; role: "display"; font.pointSize: theme.typeHeading } // i18n: none
-            }
-            Row {
-                id: strip
-                readonly property real cellW: (barBody.width - spacing * (root.steps.length - 1)) / root.steps.length
-                x: root.stacked ? 0 : Math.round((barBody.width - width) / 2)
-                y: root.stacked ? barBody.barTop + theme.space(3) : Math.round((barBody.barTop - height) / 2)
-                spacing: theme.space(1.5)
-                // The width the pills want with every word whole
-                readonly property real need: {
-                    var w = spacing * (pills.count - 1)
-                    for (var i = 0; i < pills.count; i++) { var p = pills.itemAt(i); if (p) w += p.need }
-                    return w
-                }
-                Repeater {
-                    id: pills
-                    model: root.steps
-                    Item {
-                        id: pill
-                        required property var modelData
-                        required property int index
-                        readonly property bool current: index === root.step
-                        readonly property real need: pillBadge.width + pillRow.spacing + pillName.implicitWidth + theme.space(6)
-                        width: root.stacked ? strip.cellW : need
-                        height: theme.space(10)
-                        PillFace { anchors.fill: parent; radius: theme.radiusMd; on: pill.current; hovered: pillMouse.containsMouse; edge: theme.accentEdge }
-                        Row {
-                            id: pillRow
-                            anchors.centerIn: parent
-                            spacing: theme.space(2)
-                            Badge {
-                                id: pillBadge
-                                anchors.verticalCenter: parent.verticalCenter
-                                box: theme.space(6.5)
-                                on: pill.current
-                                checked: pill.index < root.step && root.given(pill.modelData.key)
-                                glyph: pill.modelData.icon
-                            }
-                            Label {
-                                id: pillName
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: root.stacked ? Math.min(implicitWidth, Math.max(0, pill.width - pillBadge.width - theme.space(6))) : implicitWidth
-                                text: pill.modelData.label
-                                role: "ui"
-                                font.weight: theme.roleWeight(pill.current ? "title" : "ui")
-                                color: pill.current || pillMouse.containsMouse ? theme.text : theme.textDim
-                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                elide: Text.ElideRight
-                            }
-                        }
-                        PressArea {
-                            id: pillMouse
-                            objectName: "onboarding-go-" + pill.modelData.key
-                            ringRadius: theme.radiusMd
-                            Accessible.name: pill.modelData.label
-                            anchors.fill: parent
-                            cursorShape: pill.current ? Qt.ArrowCursor : Qt.PointingHandCursor
-                            onActivated: if (!pill.current) root.step = pill.index
-                        }
-                    }
-                }
-            }
-            Row {
-                id: tools
-                anchors.right: parent.right
-                y: Math.round((barBody.barTop - height) / 2)
-                spacing: theme.space(2)
-                // Skip setup counts on the last step too, so the bar never changes shape there
-                readonly property real need: language.width + spacing + skipAll.implicitWidth
-                Dropdown {
-                    id: language
-                    objectName: "onboarding-language"
-                    anchors.verticalCenter: parent.verticalCenter
-                    options: words.pickNames()
-                    index: Math.max(0, words.pickCodes.indexOf(words.picked))
-                    onPicked: function(i) { words.pick(words.pickCodes[i]) }
-                }
-                Button {
-                    id: skipAll
-                    objectName: "onboarding-skip-all"
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !root.last
-                    msg: "onboarding-skip-setup"
-                    flat: true
-                    onClicked: root.finish()
-                }
-            }
+    // A folder dropped anywhere on the first step is that folder chosen
+    DropArea {
+        id: drop
+        anchors.fill: parent
+        enabled: root.visible && root.key === "library"
+        keys: ["text/uri-list"]
+        onDropped: function(d) {
+            for (var i = 0; i < d.urls.length; i++) root.addFolder(Fmt.localPath(String(d.urls[i])))
+            d.accept()
         }
     }
 
-    // ---- The step
+    // ---- The panel: the name, the step, and the quiet controls at its foot
     Tile {
-        id: main
+        id: panel
         objectName: "onboarding-step"
         x: theme.grout
-        y: bar.y + bar.height + theme.grout
-        width: parent.width - theme.grout * 2
-        height: parent.height - y - theme.grout
-        padding: main.width < theme.space(135) ? theme.space(5) : main.width < theme.space(185) ? theme.space(8) : theme.space(12)
+        y: root.beside || !root.pictured ? theme.grout : scene.y + scene.height + theme.grout
+        width: root.beside ? Math.round(Math.max(theme.space(112), Math.min(theme.space(190), root.width * 0.36))) : root.width - theme.grout * 2
+        height: root.height - y - theme.grout
+        padding: root.roomy ? theme.space(12) : root.narrow ? theme.space(5) : theme.space(8)
+
+        Row {
+            id: brand
+            spacing: theme.space(2.5)
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                width: theme.space(8); height: width
+                source: Qt.resolvedUrl("../../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon))
+                sourceSize: Qt.size(128, 128)
+                asynchronous: true
+                smooth: true
+            }
+            Label { anchors.verticalCenter: parent.verticalCenter; text: "Anibeam"; role: "display"; font.pointSize: theme.typeHeading } // i18n: none
+        }
 
         FocusScope {
             id: body
             width: parent.width
-            // The buttons stay near what they follow on a tall window
-            height: Math.min(parent.height, theme.space(250))
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.top: brand.bottom; anchors.topMargin: theme.space(root.roomy ? 8 : 5)
+            anchors.bottom: tools.top; anchors.bottomMargin: theme.space(root.roomy ? 8 : 5)
             Keys.onReturnPressed: root.advance()
             Keys.onEnterPressed: root.advance()
 
-            // A centred column, so nothing stretches across a wide monitor
-            readonly property real maxW: theme.space(root.roomy ? 300 : 220)
+            // The title and the buttons hold their places from step to step: a step is given
+            // `paneMin` of room, and only one that needs more moves them
+            readonly property real paneMin: theme.space(root.roomy ? 54 : 46)
+            readonly property real gap: theme.space(root.roomy ? 8 : 6)
+            // All three titles at one size, the largest that keeps each on a line, and past
+            // the smallest as tall as the tallest of them, in whatever language
+            readonly property real titleFull: root.roomy ? theme.typePage : theme.typeDisplay
+            readonly property real titleSize: {
+                var w = 1
+                for (var i = 0; i < titles.count; i++) { var t = titles.itemAt(i); if (t) w = Math.max(w, t.implicitWidth) }
+                return Math.max(theme.typeHero, titleFull * Math.min(1, width * 0.97 / w))
+            }
+            readonly property real titleRoom: {
+                var h = 0
+                for (var i = 0; i < wraps.count; i++) { var t = wraps.itemAt(i); if (t) h = Math.max(h, t.implicitHeight) }
+                return h
+            }
+            Repeater {
+                id: titles
+                model: root.steps
+                Label { required property var modelData; visible: false; text: modelData.title; role: "display"; font.pointSize: body.titleFull }
+            }
+            Repeater {
+                id: wraps
+                model: root.steps
+                Label { required property var modelData; visible: false; width: body.width; text: modelData.title; role: "display"; font.pointSize: body.titleSize; wrapMode: Text.WordWrap; lineHeight: theme.lineTight }
+            }
+            readonly property real rest: strip.height + titleRoom + paneMin + gap * 3 + foot.height
+            readonly property real wants: stage.contentHeight + gap + foot.height
+            property real topY: Math.max(0, Math.min((height - rest) / 2, height - wants))
+            Behavior on topY { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+
             // A step taller than a small window scrolls rather than running under the buttons
             Flickable {
                 id: stage
+                y: Math.round(body.topY)
                 width: parent.width
-                anchors.top: parent.top
-                anchors.bottom: foot.top
-                anchors.bottomMargin: root.tight ? theme.space(4) : theme.space(8)
-                clip: true
+                height: Math.max(0, foot.y - body.gap - y)
+                clip: interactive
                 contentWidth: width
-                contentHeight: Math.max(height, block.height)
-                interactive: contentHeight > height
+                contentHeight: block.height
+                interactive: contentHeight > height + 1
                 boundsBehavior: Flickable.StopAtBounds
-                onContentHeightChanged: if (contentY > contentHeight - height) contentY = Math.max(0, contentHeight - height)
+                // Downloads picked in a small window: the card that opens is scrolled into view
+                onContentHeightChanged: if (contentY > contentHeight - height || (root.last && root.wantsDownloads)) contentY = Math.max(0, contentHeight - height)
                 WheelStep { flick: stage }
 
                 Column {
                     id: block
-                    width: Math.min(stage.width, body.maxW)
-                    x: Math.round((stage.width - width) / 2)
-                    y: Math.max(0, Math.round((stage.height - height) / 2))
-                    spacing: root.narrow ? theme.space(5) : root.tight ? theme.space(7) : theme.space(10)
-                    Label {
-                        objectName: "onboarding-title"
+                    width: stage.width
+                    spacing: body.gap
+
+                    // The three steps: a line each, lit up to this one
+                    Row {
+                        id: strip
+                        objectName: "onboarding-steps"
                         width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.steps[root.step].title
-                        role: "display"
-                        font.pointSize: root.roomy ? theme.typePage : theme.typeDisplay
-                        wrapMode: Text.WordWrap
-                        lineHeight: theme.lineTight
+                        spacing: theme.space(2)
+                        Repeater {
+                            model: root.steps
+                            Item {
+                                id: mark
+                                required property var modelData
+                                required property int index
+                                readonly property bool current: index === root.step
+                                width: (strip.width - strip.spacing * (root.steps.length - 1)) / root.steps.length
+                                height: theme.space(1) + theme.space(2.5) + markName.implicitHeight
+                                Rectangle {
+                                    width: parent.width; height: theme.space(1); radius: height / 2
+                                    color: theme.glassOf(0.14)
+                                    Rectangle {
+                                        width: mark.index <= root.step ? parent.width : 0
+                                        opacity: mark.current ? 1 : 0.45
+                                        Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+                                        height: parent.height; radius: parent.radius
+                                        color: theme.accentInk
+                                        Behavior on width { NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
+                                    }
+                                }
+                                Label {
+                                    id: markName
+                                    anchors.bottom: parent.bottom
+                                    x: done.visible ? done.width + theme.space(1.5) : 0
+                                    width: parent.width - x
+                                    text: mark.modelData.label
+                                    role: "ui"
+                                    color: mark.current || markMouse.containsMouse ? theme.text : theme.textDim
+                                    Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                                    elide: Text.ElideRight
+                                }
+                                Icon {
+                                    id: done
+                                    visible: !mark.current && root.given(mark.modelData.key)
+                                    anchors.verticalCenter: markName.verticalCenter
+                                    glyph: "check"; size: theme.space(4); color: theme.accentInk
+                                }
+                                PressArea {
+                                    id: markMouse
+                                    objectName: "onboarding-go-" + mark.modelData.key
+                                    ringRadius: theme.radiusSm
+                                    Accessible.name: mark.modelData.label
+                                    anchors.fill: parent
+                                    cursorShape: mark.current ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                    onActivated: if (!mark.current) root.step = mark.index
+                                }
+                            }
+                        }
+                    }
+                    // A short title sits at the foot of the room a long one needs, on what it
+                    // asks for, so what is under it never moves
+                    Item {
+                        width: parent.width
+                        height: body.titleRoom
+                        Label {
+                            id: title
+                            objectName: "onboarding-title"
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            text: root.steps[root.step].title
+                            role: "display"
+                            font.pointSize: body.titleSize
+                            wrapMode: Text.WordWrap
+                            lineHeight: theme.lineTight
+                        }
                     }
                     Loader {
                         width: parent.width
@@ -454,467 +393,526 @@ Item {
                 }
             }
 
-            // One button on: it passes over a step that was given nothing, and turns white once
+            // One button on: it passes over a step that was given nothing, and turns solid once
             // the step has what it asks for
             Row {
                 id: foot
-                anchors.bottom: parent.bottom
-                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.round(Math.min(body.height - height, body.topY + Math.max(body.rest, body.wants) - height))
                 spacing: root.narrow ? theme.space(2) : theme.space(3)
-                Button {
-                    objectName: "onboarding-back"
-                    visible: root.step > 0
-                    large: !root.narrow
-                    msg: "action-back"; icon: "arrow-left"
-                    onClicked: root.step--
-                }
                 Button {
                     objectName: "onboarding-continue"
                     readonly property bool ready: root.last || root.given(root.key)
                     primary: ready
-                    flat: !ready
-                    large: !root.narrow
+                    large: true
                     icon: root.last ? "circle-play" : ready ? "arrow-right" : ""
                     msg: root.last ? "onboarding-open-app" : ready ? "onboarding-continue" : "onboarding-skip-step"
                     onClicked: root.next()
                 }
+                Button {
+                    objectName: "onboarding-back"
+                    visible: root.step > 0
+                    large: true
+                    bare: true
+                    msg: "action-back"; icon: "arrow-left"
+                    onClicked: root.step--
+                }
+            }
+        }
+
+        Item {
+            id: tools
+            width: parent.width
+            height: language.height
+            anchors.bottom: parent.bottom
+            Dropdown {
+                id: language
+                objectName: "onboarding-language"
+                width: Math.min(implicitWidth, parent.width - (skipAll.visible ? skipAll.width + theme.space(3) : 0))
+                options: words.pickNames()
+                index: Math.max(0, words.pickCodes.indexOf(words.picked))
+                onPicked: function(i) { words.pick(words.pickCodes[i]) }
+            }
+            Button {
+                id: skipAll
+                objectName: "onboarding-skip-all"
+                anchors.right: parent.right
+                visible: !root.last
+                msg: "onboarding-skip-setup"
+                bare: true
+                onClicked: root.finish()
             }
         }
     }
 
-    // ---- The library: with no folder yet, the one button and what it turns a folder into;
-    // with one, its row over the shows found in it, or the warning hue when it held none
+    // ---- The picture: a few folders and the show each one is; then the posters of what was found; then one of those shows, followed through
+    // the list and the next episode
+    Tile {
+        id: scene
+        objectName: "onboarding-picture"
+        visible: root.pictured
+        x: root.beside ? panel.x + panel.width + theme.grout : theme.grout
+        y: theme.grout
+        width: root.width - x - theme.grout
+        height: root.beside ? root.height - theme.grout * 2 : Math.round(Math.min(root.height * 0.42, root.height - root.panelNeeds - theme.grout * 3))
+        padding: 0
+        clip: true
+        readonly property bool found: root.shelfCards.length > 0
+        readonly property bool front: root.key !== "library"
+
+        Item {
+            id: back
+            anchors.fill: parent
+            opacity: scene.front ? 0.3 : 1
+            Behavior on opacity { NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
+
+            // A few folders and the shows they are. `read` runs down them as the setup opens,
+            // and again while a folder is being read: the parts Anibeam knows light up, and
+            // the show comes out beside them
+            Item {
+                id: files
+                anchors.fill: parent
+                anchors.margins: theme.space(root.roomy ? 14 : 7)
+                // A folder with nothing in it must not sit beside names being read
+                opacity: scene.found ? 0 : root.sources.length > 0 && !root.scanBusy ? 0.25 : 1
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
+                readonly property real rowH: theme.space(root.roomy ? 13 : 9)
+                // Whole groups only, spread over the height
+                readonly property int groups: Math.max(1, Math.min(names.length, Math.floor((height + theme.space(6)) / (rowH * 4 + theme.space(6)))))
+                readonly property real pitch: groups > 1 ? Math.min((height - rowH * 4) / (groups - 1), rowH * 4 + theme.space(root.roomy ? 18 : 10)) : 0
+                readonly property real firstY: Math.round((height - pitch * (groups - 1) - rowH * 4) / 2)
+                property real read: theme.reducedMotion ? groups * 4 + 4 : 0
+                NumberAnimation on read {
+                    running: root.visible && files.visible && !theme.reducedMotion
+                    loops: root.scanBusy ? Animation.Infinite : 1
+                    from: 0; to: files.groups * 4 + 4
+                    duration: 1800; easing.type: Easing.InOutSine
+                }
+                // The folder; a file's name up to the episode, and the first of three episodes;
+                // then the show as Anibeam writes it and how many episodes it has
+                readonly property var names: [
+                    ["Mushishi", "Mushishi ", 1, ".mkv", "Mushishi", 26], // i18n: none
+                    ["cowboy_bebop", "cowboy_bebop_", 15, ".mkv", "Cowboy Bebop", 26], // i18n: none
+                    ["Vinland Saga", "Episode ", 7, ".mp4", "Vinland Saga", 24], // i18n: none
+                    ["barakamon", "barakamon - ", 2, ".mkv", "Barakamon", 12] // i18n: none
+                ]
+                readonly property real half: Math.round(width * 0.44)
+                Repeater {
+                    model: files.visible ? files.groups : 0
+                    Item {
+                        id: group
+                        required property int index
+                        readonly property var of: files.names[index]
+                        readonly property real lit: Math.max(0, Math.min(1, (files.read - index * 4 - 2) / 3))
+                        y: Math.round(files.firstY + index * files.pitch)
+                        width: files.width
+                        height: files.rowH * 4
+                        Repeater {
+                            model: 4
+                            Row {
+                                id: file
+                                required property int index
+                                readonly property bool folder: index === 0
+                                readonly property real lit: Math.max(0, Math.min(1, (files.read - group.index * 4 - index) / 3))
+                                x: folder ? 0 : theme.space(root.roomy ? 9 : 6)
+                                y: index * files.rowH
+                                height: files.rowH
+                                spacing: theme.space(root.roomy ? 3.5 : 2.5)
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    glyph: file.folder ? "folder-open" : "film"
+                                    size: theme.space(root.roomy ? 5.5 : 4)
+                                    color: file.folder ? theme.tone(theme.textFaint, theme.text, file.lit) : theme.textFaint
+                                }
+                                Row {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Repeater {
+                                        model: file.folder ? [[group.of[0], 1]] : [[group.of[1], 0], [String(group.of[2] + file.index - 1).padStart(2, "0"), 2], [group.of[3], 0]]
+                                        Label {
+                                            required property var modelData
+                                            text: modelData[0]
+                                            role: "figure"
+                                            font.pointSize: root.roomy ? theme.typeLarge : theme.typeNormal
+                                            color: modelData[1] === 0 ? theme.textDim
+                                                 : theme.tone(theme.textDim, modelData[1] === 1 ? theme.text : theme.accentInk, file.lit)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Icon {
+                            x: files.half - width - theme.space(root.roomy ? 9 : 3)
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.beside
+                            glyph: "arrow-right"
+                            size: theme.space(root.roomy ? 7 : 5)
+                            color: theme.textDim
+                            opacity: group.lit
+                        }
+                        Corner {
+                            x: files.half
+                            width: parent.width - x
+                            height: parent.height
+                            radius: theme.radiusTile
+                            color: theme.raised
+                            borderColor: theme.line; borderWidth: 1
+                            opacity: group.lit
+                            transform: Translate { x: (1 - group.lit) * -theme.space(6) }
+                            Column {
+                                anchors.left: parent.left; anchors.right: parent.right
+                                anchors.margins: theme.space(root.roomy ? 9 : 5)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(root.roomy ? 6 : 3.5)
+                                Label { width: parent.width; text: group.of[4]; role: "display"; font.pointSize: root.roomy ? theme.typePage : theme.typeHeading; elide: Text.ElideRight }
+                                EpisodeCubes {
+                                    width: parent.width; height: cubeSize
+                                    // One size for all: the longest show fills the row
+                                    cubeSize: Math.floor(Math.min(theme.space(7), parent.width / 26 / 1.24))
+                                    maxRows: 1; tipLimit: 0
+                                    codes: root.cubesOf(group.of[5], group.of[2] - 1, group.of[2] + 2)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The shows found, as large as lets every one of them in; past the smallest
+            // size the rest run off the foot
+            Item {
+                id: wall
+                anchors.fill: parent
+                anchors.margins: gap
+                clip: true
+                opacity: scene.found ? 1 : 0
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
+                readonly property real gap: theme.space(3)
+                readonly property int count: root.shelfCards.length
+                readonly property var fit: {
+                    var best = { cols: 1, w: 0 }
+                    for (var c = 1; c <= Math.max(1, count); c++) {
+                        var r = Math.ceil(count / c)
+                        var w = Math.min((width - gap * (c - 1)) / c, (height - gap * (r - 1)) / r / 1.45)
+                        if (w > best.w) best = { cols: c, w: w }
+                    }
+                    var least = theme.space(32)
+                    if (best.w < least) { var n = theme.gridCols(width, least, gap); return { cols: n, w: Math.floor(theme.cellWidth(width, n, gap)) } }
+                    return { cols: best.cols, w: Math.floor(Math.min(best.w, theme.space(110))) }
+                }
+                readonly property real cellH: Math.round(fit.w * 1.45)
+                readonly property int lines: Math.ceil(count / fit.cols)
+                readonly property real topY: Math.max(0, Math.round((height - lines * cellH - (lines - 1) * gap) / 2))
+                Repeater {
+                    model: root.shelfCards
+                    PosterImage {
+                        id: poster
+                        required property var modelData
+                        required property int index
+                        readonly property int line: Math.floor(index / wall.fit.cols)
+                        // A last line that is not full is centred like the rest
+                        readonly property int inLine: line === wall.lines - 1 ? wall.count - line * wall.fit.cols : wall.fit.cols
+                        x: Math.round((wall.width - inLine * wall.fit.w - (inLine - 1) * wall.gap) / 2) + (index % wall.fit.cols) * (wall.fit.w + wall.gap)
+                        y: wall.topY + line * (wall.cellH + wall.gap)
+                        width: wall.fit.w
+                        height: wall.cellH
+                        radius: theme.radiusMd
+                        borderColor: theme.line; borderWidth: 1
+                        sourceSize: Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr))
+                        source: modelData.poster !== "" ? "file://" + modelData.poster : ""
+                        Label {
+                            visible: !poster.ready
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                            anchors.margins: theme.space(3)
+                            text: poster.modelData.title
+                            role: "title"
+                            color: theme.textDim
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+        }
+
+        // One show: what finishing an episode does to the list, then how the next one arrives.
+        // It plays once as its step opens and rests on the result.
+        Corner {
+            id: card
+            objectName: "onboarding-show"
+            visible: opacity > 0.01
+            opacity: scene.front ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
+            anchors.centerIn: parent
+            readonly property bool big: scene.width >= theme.space(300) && scene.height >= theme.space(160)
+            readonly property real pad: theme.space(big ? 9 : 4)
+            width: Math.min(scene.width - theme.space(8), cardArt.width + pad * 3 + theme.space(big ? 140 : 84))
+            readonly property real wordsW: width - cardArt.width - pad * 3
+            height: cardArt.height + pad * 2
+            radius: theme.radiusTile
+            color: theme.glassFloat
+            borderColor: theme.lineStrong; borderWidth: 1
+            readonly property bool listing: root.key === "lists"
+            readonly property real lineSize: big ? theme.typeLarge : theme.typeNormal
+            // 0 as the step opens, 1 once what it shows has happened
+            property real beat: 1
+            function play() { if (theme.reducedMotion) beat = 1; else playing.restart() }
+            NumberAnimation { id: playing; target: card; property: "beat"; from: 0; to: 1; duration: 1500; easing.type: Easing.InOutQuad }
+            Connections {
+                target: root
+                function onStepChanged() { card.play() }
+                function onWantsDownloadsChanged() { card.play() }
+            }
+            PosterImage {
+                id: cardArt
+                x: card.pad; y: card.pad
+                width: theme.space(card.big ? 84 : scene.height < theme.space(70) ? 24 : 36)
+                height: Math.round(width * 1.45)
+                radius: theme.radiusMd
+                color: root.mockArt(theme.blue, 2)
+                borderColor: theme.line; borderWidth: 1
+                sourceSize: Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr))
+                source: root.star && root.star.poster !== "" ? "file://" + root.star.poster : ""
+                glyph: "film"; glyphSize: theme.space(8); glyphColor: theme.onPosterDim
+            }
+            Column {
+                anchors.left: cardArt.right; anchors.leftMargin: card.pad
+                anchors.right: parent.right; anchors.rightMargin: card.pad
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: theme.space(card.big ? 8 : 3)
+                Label {
+                    width: parent.width
+                    text: root.star ? root.star.title : words.t("onboarding-preview-show")
+                    role: "display"
+                    font.pointSize: card.big ? theme.typePage : theme.typeLarge
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: card.big ? 2 : 1
+                    elide: Text.ElideRight
+                }
+                EpisodeCubes {
+                    width: card.wordsW
+                    height: cubeSize
+                    cubeSize: Math.floor(Math.min(theme.space(8), card.wordsW / root.starTotal / 1.24))
+                    maxRows: 1
+                    tipLimit: 0
+                    numbered: cubeSize >= theme.space(6)
+                    codes: {
+                        if (card.listing) return root.cubesOf(root.starTotal, card.beat > 0.4 ? 3 : 2, 7)
+                        var next = card.beat >= 1 ? "d" : root.wantsDownloads ? "t" : "g" // i18n: none
+                        return root.cubesOf(7, 3, 7) + next + "g".repeat(root.starTotal - 8)
+                    }
+                    fills: [0, 0, 0, 0, 0, 0, 0, card.beat]
+                }
+                // The list step: the episode played here, then the count the list now holds
+                Repeater {
+                    model: card.listing ? ["onboarding-preview-finished", "onboarding-preview-on-list"] : []
+                    Row {
+                        id: fact
+                        required property string modelData
+                        required property int index
+                        spacing: theme.space(3)
+                        opacity: Math.max(0, Math.min(1, (card.beat - 0.3 - index * 0.4) * 4))
+                        Icon { id: tick; anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(card.big ? 6 : 4.5); color: theme.green }
+                        Label {
+                            width: Math.min(implicitWidth, card.wordsW - tick.width - parent.spacing - (marks.visible ? marks.width + parent.spacing : 0))
+                            anchors.verticalCenter: parent.verticalCenter
+                            msg: fact.modelData
+                            role: "title"; font.pointSize: card.lineSize
+                            wrapMode: Text.WordWrap
+                        }
+                        // The service's mark: once one is linked, that one alone
+                        Row {
+                            id: marks
+                            visible: fact.index === 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: theme.space(1.5)
+                            Repeater {
+                                model: [{ name: "anilist", on: root.anilist.connected === true }, { name: "mal", on: root.mal.connected === true }] // i18n: none
+                                Corner {
+                                    required property var modelData
+                                    visible: modelData.on || !root.tracked
+                                    width: theme.space(card.big ? 8 : 6); height: width; radius: theme.radiusSm
+                                    color: modelData.name === "mal" ? theme.brand.mal : theme.brand.anilistGround
+                                    Image {
+                                        visible: modelData.name === "anilist"
+                                        anchors.centerIn: parent
+                                        source: Qt.resolvedUrl("../../assets/icons/anilist-brand.svg")
+                                        width: Math.round(parent.width * 0.62); height: width
+                                        sourceSize: Qt.size(64, 64)
+                                        fillMode: Image.PreserveAspectFit
+                                    }
+                                    Icon { visible: modelData.name === "mal"; anchors.centerIn: parent; glyph: "myanimelist"; size: Math.round(parent.width * 0.68); color: theme.brand.malInk }
+                                }
+                            }
+                        }
+                    }
+                }
+                // The episodes step: the next file, in the person's own folder or coming down
+                Row {
+                    visible: !card.listing
+                    spacing: theme.space(3)
+                    Icon { id: how; anchors.verticalCenter: parent.verticalCenter; glyph: root.wantsDownloads ? "download" : "folder-open"; size: theme.space(card.big ? 6 : 4.5); color: theme.accentInk }
+                    Item {
+                        width: card.wordsW - how.width - parent.spacing
+                        height: Math.max(theme.space(6), place.implicitHeight)
+                        Label {
+                            id: place
+                            visible: !root.wantsDownloads
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            text: root.sources.length > 0 ? String(root.sources[0].path).split(/[\\/]/).filter(Boolean).pop() : words.t("onboarding-step-library")
+                            role: "figure"
+                            font.pointSize: card.lineSize
+                            elide: Text.ElideMiddle
+                        }
+                        Rectangle {
+                            visible: root.wantsDownloads
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width; height: theme.space(2); radius: height / 2
+                            color: theme.glassOf(0.14)
+                            Rectangle { width: parent.width * card.beat; height: parent.height; radius: parent.radius; color: theme.accentInk }
+                        }
+                    }
+                }
+                Row {
+                    visible: !card.listing
+                    x: root.wantsDownloads ? 0 : how.width + theme.space(3)
+                    spacing: theme.space(3)
+                    opacity: root.wantsDownloads ? 1 : Math.max(0, Math.min(1, (card.beat - 0.4) * 3))
+                    Icon { id: reel; anchors.verticalCenter: parent.verticalCenter; glyph: "film"; size: theme.space(card.big ? 6 : 4.5); color: theme.textDim }
+                    Label {
+                        width: Math.max(0, card.wordsW - reel.width - parent.spacing - parent.x)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: (root.star ? root.star.title : words.t("onboarding-preview-show")) + " 08.mkv" // i18n: none
+                        role: "figure"
+                        font.pointSize: card.lineSize
+                        elide: Text.ElideMiddle
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- The library: with no folder yet, the place for one; with one, its row and what
+    // the scan found
     Component {
         id: libraryPane
-        Item {
-            implicitHeight: root.sources.length === 0 ? emptyLibCol.implicitHeight : libraryRoot.height
+        Column {
+            id: libraryRoot
+            readonly property bool isEmptyDone: root.shelfCards.length === 0 && !root.scanBusy
+            readonly property color stateTint: isEmptyDone ? theme.yellow : theme.accentInk
+            spacing: theme.space(3)
 
-            // State 1: No folder chosen yet: prominent CTA card first, quiet diagram below
-            Column {
-                id: emptyLibCol
+            Corner {
                 visible: root.sources.length === 0
                 width: parent.width
-                spacing: root.tight ? theme.space(7) : theme.space(10)
-
+                height: body.paneMin
+                radius: theme.radiusTile
+                dashed: drop.containsDrag ? 0 : 1
+                color: drop.containsDrag ? theme.accentSoft : dropMouse.containsMouse ? theme.raised : theme.tileSunken
+                borderColor: drop.containsDrag ? theme.accentInk : theme.lineStrong; borderWidth: 1
+                MouseArea { id: dropMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: folderDialog.open() }
                 Button {
                     objectName: "onboarding-add-folder"
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.centerIn: parent
                     msg: "onboarding-choose-folder-button"
                     icon: "folder-open"
                     primary: true
                     large: true
+                    hover: dropMouse.containsMouse
                     onClicked: folderDialog.open()
-                }
-
-                // What a folder turns into: its files, then its shows
-                Row {
-                    id: transformDiagram
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: theme.space(root.narrow ? 3 : 6) * root.grow
-                    readonly property bool compactDiagram: parent.width < theme.space(122)
-
-                    Corner {
-                        visible: !transformDiagram.compactDiagram
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: theme.space(56) * root.grow
-                        height: folderTreeCol.implicitHeight + theme.space(8) * root.grow
-                        radius: theme.radiusMd
-                        color: theme.tileSunken
-                        borderColor: theme.lineStrong; borderWidth: 1
-                        Column {
-                            id: folderTreeCol
-                            anchors.fill: parent; anchors.margins: theme.space(4) * root.grow
-                            spacing: theme.space(2.5) * root.grow
-                            Row {
-                                spacing: theme.space(2)
-                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-open"; size: theme.space(4.5) * root.grow; color: theme.text }
-                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(18) * root.grow; height: theme.space(2.2) * root.grow; radius: height / 2; color: theme.textDim }
-                            }
-                            Repeater {
-                                model: [
-                                    { indent: theme.space(4), icon: "folder", barW: theme.space(24), tag: "" },
-                                    { indent: theme.space(8), icon: "film", barW: theme.space(18), tag: "01.mkv" },
-                                    { indent: theme.space(8), icon: "film", barW: theme.space(18), tag: "02.mkv" },
-                                    { indent: theme.space(4), icon: "folder", barW: theme.space(20), tag: "" }
-                                ]
-                                Row {
-                                    required property var modelData
-                                    x: modelData.indent * root.grow
-                                    spacing: theme.space(2)
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: modelData.icon; size: theme.space(3.5) * root.grow; color: modelData.tag !== "" ? theme.textDim : theme.text }
-                                    Rectangle { visible: modelData.tag === ""; anchors.verticalCenter: parent.verticalCenter; width: modelData.barW * root.grow; height: theme.space(1.8) * root.grow; radius: height / 2; color: theme.textFaint }
-                                    Label { visible: modelData.tag !== ""; anchors.verticalCenter: parent.verticalCenter; text: modelData.tag; role: "figure"; font.pointSize: root.roomy ? theme.typeNormal : theme.typeSmall; color: theme.textDim } // i18n: none
-                                }
-                            }
-                        }
-                    }
-
-                    Icon {
-                        visible: !transformDiagram.compactDiagram
-                        anchors.verticalCenter: parent.verticalCenter
-                        glyph: "arrow-right"
-                        size: theme.space(5.5) * root.grow
-                        color: theme.textDim
-                    }
-
-                    Row {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: theme.space(3) * root.grow
-                        Repeater {
-                            model: [
-                                { ep: "08 / 12", cubes: "wwwwwwwwdddd", art: root.mockArt(theme.blue, 1), lift: true },
-                                { ep: "24 / 24", cubes: "wwwwwwwwwwww", art: root.mockArt(theme.purple, 1), lift: false }
-                            ]
-                            Corner {
-                                required property var modelData
-                                width: theme.space(emptyLibCol.width < theme.space(146) ? 24 : 33) * root.grow
-                                height: Math.round(width * 1.45)
-                                y: modelData.lift ? 0 : theme.space(2)
-                                radius: theme.radiusMd
-                                color: modelData.art
-                                borderColor: modelData.lift ? theme.lineStrong : theme.line
-                                borderWidth: 1
-                                clip: true
-                                Rectangle {
-                                    anchors.top: parent.top; anchors.right: parent.right; anchors.margins: theme.space(2)
-                                    height: theme.space(5) * root.grow; width: lpEp.implicitWidth + theme.space(2.5); radius: height / 2
-                                    color: theme.posterTag
-                                    Label { id: lpEp; anchors.centerIn: parent; text: modelData.ep; role: "figure"; font.pointSize: root.roomy ? theme.typeNormal : theme.typeSmall; color: theme.onPoster } // i18n: none
-                                }
-                                Column {
-                                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                    anchors.margins: theme.space(2.5)
-                                    spacing: theme.space(1.5)
-                                    Rectangle { width: parent.width * 0.74; height: theme.space(1.8) * root.grow; radius: height / 2; color: theme.onArtDim }
-                                    EpisodeCubes { width: parent.width; height: theme.space(5) * root.grow; codes: modelData.cubes; cubeSize: theme.space(1.7) * root.grow; maxRows: 2 }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
-            // States 2 & 3: Folder(s) chosen: clean action card with folder rows (icon-only
-            // remove), dedicated Add another folder row, scan status, and a single-row sample
-            // strip of up to 6 unique posters (never a giant wall) or a calm empty placeholder.
-            Column {
-                id: libraryRoot
+            Repeater {
+                model: root.sources
+                Corner {
+                    id: fRow
+                    required property var modelData
+                    width: parent.width
+                    height: theme.space(14)
+                    radius: theme.radiusMd
+                    color: theme.raised
+                    borderColor: theme.line; borderWidth: 1
+                    Icon { id: fIcon; x: theme.space(4); glyph: "folder"; color: libraryRoot.stateTint; anchors.verticalCenter: parent.verticalCenter }
+                    // Two long paths can elide alike, so the whole one shows on hover
+                    Label {
+                        id: fPath
+                        anchors.left: fIcon.right; anchors.leftMargin: theme.space(3)
+                        anchors.right: rmBtn.left; anchors.rightMargin: theme.space(2)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: fRow.modelData.path
+                        elide: Text.ElideMiddle
+                        Tooltip { text: fPath.truncated ? fRow.modelData.path : "" }
+                    }
+                    // The glyph alone until the pointer comes, then red; the whole row's
+                    // height clicks at its end
+                    Button {
+                        id: rmBtn
+                        objectName: "onboarding-remove-folder-" + fRow.modelData.id
+                        anchors.right: parent.right; anchors.rightMargin: theme.space(2)
+                        anchors.verticalCenter: parent.verticalCenter
+                        bare: true; round: true
+                        icon: "trash-2"; glyphSize: theme.space(4)
+                        glyphColor: rmBtn.hovered ? theme.red : theme.textDim
+                        hitHeight: fRow.height
+                        accessibleName: words.t("action-remove")
+                        onClicked: root.removeFolder(fRow.modelData.id, fRow.modelData.path)
+                        Tooltip { msg: "action-remove" }
+                    }
+                }
+            }
+            Button {
+                visible: root.sources.length > 0
+                flat: true
+                icon: "folder-plus"
+                msg: "onboarding-add-another"
+                onClicked: folderDialog.open()
+            }
+            // Scan status; its working lines say the scan carries on in the background
+            Row {
                 visible: root.sources.length > 0
                 width: parent.width
-                spacing: theme.grout
-                readonly property bool isBusy: root.scanBusy
-                readonly property bool isEmptyDone: root.shelfCards.length === 0 && !isBusy
-                readonly property color stateTint: isEmptyDone ? theme.yellow : theme.accentInk
-                readonly property var sampleCards: {
-                    var seen = ({}), out = []
-                    for (var i = 0; i < root.shelfCards.length && out.length < 6; i++) {
-                        var c = root.shelfCards[i]
-                        var key = c.poster !== "" ? c.poster : ("t:" + c.title)
-                        if (!seen[key]) { seen[key] = true; out.push(c) }
-                    }
-                    return out
+                topPadding: theme.space(2)
+                spacing: theme.space(2.5)
+                Icon {
+                    id: spin
+                    readonly property bool busy: root.scanBusy
+                    glyph: busy ? "loader-circle" : libraryRoot.isEmptyDone ? "folder-open" : "circle-check"
+                    size: theme.space(4.5)
+                    color: busy ? theme.textDim : libraryRoot.stateTint
+                    RotationAnimator on rotation { running: spin.busy; from: 0; to: 360; duration: theme.spinPeriod; loops: Animation.Infinite }
                 }
-
-                Tile {
-                    id: folderTile
-                    width: parent.width
-                    padding: root.narrow ? theme.space(4) : theme.space(5.5)
-                    height: folders.implicitHeight + padding * 2
-                    clip: true
-                    raised: true
-                    borderColor: theme.edgeOf(libraryRoot.stateTint)
-                    borderWidth: 1
-                    Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                    Column {
-                        id: folders
-                        width: parent.width
-                        spacing: theme.space(3)
-                        Repeater {
-                            model: root.sources
-                            Rectangle {
-                                id: fRow
-                                required property var modelData
-                                width: parent.width
-                                height: theme.space(12)
-                                radius: theme.radiusMd
-                                color: theme.tileSunken
-                                border.width: 1; border.color: theme.line
-                                Row {
-                                    anchors.left: parent.left; anchors.leftMargin: theme.space(3.5)
-                                    anchors.right: rmBtn.left; anchors.rightMargin: theme.space(2)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: theme.space(3)
-                                    Icon { id: fIcon; glyph: "folder"; color: libraryRoot.stateTint; anchors.verticalCenter: parent.verticalCenter }
-                                    // Two long paths can elide alike, so the whole one shows on hover
-                                    Label {
-                                        id: fPath
-                                        width: Math.max(0, parent.width - fIcon.width - parent.spacing)
-                                        text: fRow.modelData.path
-                                        font.weight: theme.roleWeight("ledger")
-                                        elide: Text.ElideMiddle
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        Tooltip { text: fPath.truncated ? fRow.modelData.path : "" }
-                                    }
-                                }
-                                // The glyph alone until the pointer comes, then red; the whole row's
-                                // height clicks at its end
-                                Button {
-                                    id: rmBtn
-                                    objectName: "onboarding-remove-folder-" + fRow.modelData.id
-                                    anchors.right: parent.right; anchors.rightMargin: theme.space(2)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    bare: true; round: true
-                                    icon: "trash-2"; glyphSize: theme.space(4)
-                                    glyphColor: rmBtn.hovered ? theme.red : theme.textFaint
-                                    hitHeight: fRow.height
-                                    accessibleName: words.t("action-remove")
-                                    onClicked: root.removeFolder(fRow.modelData.id, fRow.modelData.path)
-                                    Tooltip { msg: "action-remove" }
-                                }
-                            }
-                        }
-
-                        // Add another folder: the one button, across the tile
-                        Button {
-                            id: addAnotherRow
-                            width: parent.width
-                            flat: true
-                            icon: "folder-plus"
-                            msg: "onboarding-add-another"
-                            onClicked: folderDialog.open()
-                        }
-
-                        // Scan status; its working lines say the scan carries on in the background
-                        Row {
-                            width: parent.width
-                            spacing: theme.space(2.5)
-                            Icon {
-                                id: spin
-                                readonly property bool busy: libraryRoot.isBusy
-                                glyph: busy ? "loader-circle" : libraryRoot.isEmptyDone ? "folder-open" : "circle-check"
-                                size: theme.space(4)
-                                color: busy ? theme.textDim : libraryRoot.stateTint
-                                anchors.verticalCenter: parent.verticalCenter
-                                RotationAnimator on rotation { running: spin.busy; from: 0; to: 360; duration: theme.spinPeriod; loops: Animation.Infinite }
-                            }
-                            Label {
-                                objectName: "onboarding-scan-line"
-                                width: Math.max(0, parent.width - spin.width - parent.spacing)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.scanLine
-                                font.pointSize: theme.typeSmall
-                                color: libraryRoot.isEmptyDone ? theme.yellow : theme.textDim
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-                    }
-                }
-
-                // State 2 quiet preview: single horizontal strip of sample posters (never a giant wall)
-                Tile {
-                    id: sampleTile
-                    visible: root.shelfCards.length > 0
-                    width: parent.width
-                    padding: root.narrow ? theme.space(4) : theme.space(5)
-                    readonly property int maxSlots: root.narrow ? 4 : 6
-                    readonly property bool hasMore: root.seriesCount > maxSlots
-                    readonly property int posterSlots: hasMore ? maxSlots - 1 : Math.min(libraryRoot.sampleCards.length, maxSlots)
-                    readonly property real gap: theme.space(3)
-                    readonly property real slotW: Math.floor((width - padding * 2 - gap * (maxSlots - 1)) / maxSlots)
-                    readonly property real slotH: Math.round(slotW * 1.45)
-                    height: slotH + padding * 2
-                    clip: true
-                    Row {
-                        width: parent.width
-                        spacing: sampleTile.gap
-                        Repeater {
-                            model: libraryRoot.sampleCards.slice(0, sampleTile.posterSlots)
-                            PosterImage {
-                                id: sCard
-                                required property var modelData
-                                width: sampleTile.slotW
-                                height: sampleTile.slotH
-                                radius: theme.radiusMd
-                                borderColor: theme.lineStrong; borderWidth: 1
-                                source: sCard.modelData.poster !== "" ? "file://" + sCard.modelData.poster : ""
-                                Label {
-                                    visible: !sCard.ready
-                                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                    anchors.margins: theme.space(2.5)
-                                    text: sCard.modelData.title
-                                    font.pointSize: theme.typeSmall
-                                    color: theme.textDim
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 3
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-                        Corner {
-                            visible: sampleTile.hasMore
-                            width: sampleTile.slotW
-                            height: sampleTile.slotH
-                            radius: theme.radiusMd
-                            color: theme.tileSunken
-                            borderColor: theme.line; borderWidth: 1
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: theme.space(0.5)
-                                Label { anchors.horizontalCenter: parent.horizontalCenter; text: "+" + Math.max(1, root.seriesCount - sampleTile.posterSlots); role: "display"; font.pointSize: theme.typeHeading } // i18n: none
-                                Label { anchors.horizontalCenter: parent.horizontalCenter; msg: "onboarding-shelf-more"; font.pointSize: theme.typeSmall; color: theme.textDim }
-                            }
-                        }
-                    }
-                }
-
-                // State 3 quiet preview: calm empty-folder silhouette placeholder; the scan line
-                // above already says why it is empty
-                Tile {
-                    visible: root.shelfCards.length === 0
-                    width: parent.width
-                    padding: root.narrow ? theme.space(5) : theme.space(6)
-                    height: emptyPlaceRow.implicitHeight + padding * 2
-                    clip: true
-                    Item {
-                        width: parent.width
-                        height: emptyPlaceRow.implicitHeight
-                        Row {
-                            id: emptyPlaceRow
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            spacing: theme.space(3)
-                            opacity: 0.4
-                            Repeater {
-                                model: [
-                                    { c: root.mockArt(theme.blue, 2), cubes: "wwwwwwwwdddd" },
-                                    { c: root.mockArt(theme.purple, 2), cubes: "wwwwwwwwwwww" },
-                                    { c: root.mockArt(theme.brown, 2), cubes: "wwwwddtggggg" }
-                                ]
-                                Corner {
-                                    required property var modelData
-                                    width: root.narrow ? theme.space(18) : theme.space(22)
-                                    height: Math.round(width * 1.45)
-                                    radius: theme.radiusMd
-                                    color: modelData.c
-                                    borderColor: theme.lineStrong; borderWidth: 1
-                                    EpisodeCubes {
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                        anchors.margins: theme.space(2)
-                                        height: theme.space(3.5); codes: modelData.cubes; cubeSize: theme.space(1.4); maxRows: 1
-                                    }
-                                }
-                            }
-                        }
-                    }
+                Label {
+                    objectName: "onboarding-scan-line"
+                    width: Math.max(0, parent.width - spin.width - parent.spacing)
+                    text: root.scanLine
+                    color: libraryRoot.isEmptyDone ? theme.yellow : theme.textDim
+                    wrapMode: Text.WordWrap
                 }
             }
         }
     }
 
-    // ---- The list: action first (AniList & MyAnimeList connect rows prominently on top),
-    // with the calmer live sync preview underneath.
+    // ---- The list: the same rows the Accounts tab links with
     Component {
         id: listsPane
         Column {
-            spacing: root.tight ? theme.space(3) : theme.space(4)
-            readonly property var show: {
-                var cards = root.shelfCards
-                for (var i = 0; i < cards.length; i++) if (cards[i].poster !== "") return cards[i]
-                return cards.length ? cards[0] : null
-            }
-            // Primary action: prominent AniList & MyAnimeList link card
-            Tile {
-                id: trackersTile
+            Corner {
                 width: parent.width
-                padding: root.narrow || root.tight ? theme.space(4) : theme.space(5)
-                height: rows.implicitHeight + padding * 2
-                clip: true
-                raised: true
-                borderColor: root.tracked ? theme.accentEdge : theme.lineStrong
-                borderWidth: 1
-                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                height: Math.max(body.paneMin, rows.implicitHeight + theme.space(3) * 2)
+                radius: theme.radiusTile
+                color: theme.raised
+                borderColor: theme.line; borderWidth: 1
                 Column {
                     id: rows
-                    width: parent.width
-                    spacing: theme.space(2)
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(5)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: theme.space(3)
                     TrackerRow { tracker: "Anilist"; account: root.anilist }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
                     TrackerRow { tracker: "Mal"; account: root.mal }
-                }
-            }
-            // Secondary quiet preview: shows automatic episode sync payoff. Wide: poster, watched
-            // episode, arrow, synced status and EpisodeCubes in one row; narrow: the watched show
-            // over a rule over the synced result, the words wrapping instead of eliding.
-            Tile {
-                id: listPreview
-                objectName: "onboarding-list-preview"
-                width: parent.width
-                readonly property bool stackPreview: width < theme.space(160)
-                padding: root.narrow ? theme.space(4) : (root.tight ? theme.space(4) : theme.space(5))
-                height: stackPreview ? seen.height + theme.space(6) + 1 + synced.height + padding * 2 : (root.tight ? theme.space(26) : theme.space(30))
-                clip: true
-                readonly property int fit: stackPreview ? Text.WordWrap : Text.NoWrap
-                readonly property int cut: stackPreview ? Text.ElideNone : Text.ElideRight
-
-                Item {
-                    id: seen
-                    width: parent.width
-                    height: listPreview.stackPreview ? Math.max(thumb.height, watched.implicitHeight) : parent.height
-                    PosterImage {
-                        id: thumb
-                        height: listPreview.stackPreview ? theme.space(16) : parent.height
-                        width: Math.round(height / 1.45)
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: listPreview.stackPreview ? theme.radiusSm : theme.radiusInner(listPreview.padding)
-                        color: root.mockArt(theme.blue, 2)
-                        borderColor: theme.lineStrong; borderWidth: 1
-                        source: show && show.poster !== "" ? "file://" + show.poster : ""
-                        Icon { visible: !thumb.ready; anchors.centerIn: parent; glyph: "film"; color: theme.onPosterDim }
-                    }
-                    Column {
-                        id: watched
-                        anchors.left: thumb.right; anchors.leftMargin: listPreview.stackPreview ? theme.space(4) : theme.space(5)
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: listPreview.stackPreview ? parent.width - thumb.width - theme.space(4) : Math.max(0, (parent.width - thumb.width - arrow.width - theme.space(5) * 3) * 0.44)
-                        spacing: listPreview.stackPreview ? theme.space(1) : theme.space(1.5)
-                        Label { width: parent.width; text: show ? show.title : words.t("onboarding-preview-show"); role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
-                        Label { width: parent.width; msg: "onboarding-preview-finished"; color: theme.textDim; elide: listPreview.cut; wrapMode: listPreview.fit }
-                    }
-                    Icon { id: arrow; visible: !listPreview.stackPreview; anchors.left: watched.right; anchors.leftMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; color: theme.textDim }
-                }
-                Rectangle { visible: listPreview.stackPreview; y: seen.height + theme.space(3); width: parent.width; height: 1; color: theme.line }
-                // Wide, the rest of the row with the result centred in it; narrow, under the rule
-                Item {
-                    x: listPreview.stackPreview ? 0 : arrow.x + arrow.width + theme.space(4)
-                    y: listPreview.stackPreview ? seen.height + theme.space(6) + 1 : 0
-                    width: parent.width - x
-                    height: listPreview.stackPreview ? synced.height : parent.height
-                    Column {
-                        id: synced
-                        width: parent.width
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: theme.space(2)
-                        Item {
-                            width: parent.width
-                            height: Math.max(listHeadRow.implicitHeight, listFigPill.visible ? listFigPill.height : 0)
-                            Row {
-                                id: listHeadRow
-                                anchors.left: parent.left; anchors.right: listPreview.stackPreview ? parent.right : listFigPill.left; anchors.rightMargin: listPreview.stackPreview ? 0 : theme.space(2)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: theme.space(2)
-                                Icon { id: listCheck; glyph: "circle-check"; color: theme.accentInk; anchors.verticalCenter: parent.verticalCenter }
-                                Label { width: Math.max(0, parent.width - listCheck.width - parent.spacing); msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeLarge; elide: listPreview.cut; wrapMode: listPreview.fit; anchors.verticalCenter: parent.verticalCenter }
-                            }
-                            Rectangle {
-                                id: listFigPill
-                                visible: !listPreview.stackPreview
-                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                height: theme.space(6.5); width: listFigLbl.implicitWidth + theme.space(3.5); radius: height / 2
-                                color: theme.accentSoft
-                                Label { id: listFigLbl; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.accentInk } // i18n: none
-                            }
-                        }
-                        EpisodeCubes { width: parent.width; height: theme.space(4); codes: "wwwdddddgggg"; cubeSize: listPreview.stackPreview ? theme.space(2.5) : theme.space(2.6); maxRows: 1 }
-                    }
                 }
             }
         }
@@ -926,110 +924,70 @@ Item {
         id: episodesPane
         Column {
             id: epsCol
-            spacing: root.narrow ? theme.space(3.5) : theme.space(5)
+            spacing: theme.space(3)
             // 0 = RSS search feed, 1 = Signed source list
             property int sourceTab: 0
 
-            Grid {
-                id: choices
-                width: parent.width
-                columns: width >= theme.space(120) ? 2 : 1
-                spacing: theme.grout
-                readonly property real cell: (width - spacing * (columns - 1)) / columns
-                property real tallest: 0
-                onColumnsChanged: Qt.callLater(refit)
-                onWidthChanged: Qt.callLater(refit)
-                function refit() {
-                    var t = 0
-                    for (var i = 0; i < choiceTiles.count; i++) {
-                        var tile = choiceTiles.itemAt(i)
-                        if (tile) t = Math.max(t, tile.need)
+            Repeater {
+                model: [
+                    { download: false, icon: "folder-open", title: words.t("onboarding-fetch-none"), tag: words.t("onboarding-fetch-recommended") },
+                    { download: true, icon: "download", title: words.t("onboarding-episodes-download"), tag: "" }
+                ]
+                Corner {
+                    id: choice
+                    required property var modelData
+                    readonly property bool on: root.wantsDownloads === modelData.download
+                    objectName: modelData.download ? "onboarding-pick-download" : "onboarding-pick-own"
+                    width: parent.width
+                    height: Math.max(Math.round((body.paneMin - epsCol.spacing) / 2), choiceName.implicitHeight + theme.space(4) * 2)
+                    radius: theme.radiusTile
+                    // The pick is a selection: the soft accent fill and its edge
+                    color: on ? theme.accentSoft : choiceMouse.containsMouse ? theme.raised : theme.tileSunken
+                    Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                    borderColor: on ? theme.accentEdge : theme.lineStrong
+                    Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                    borderWidth: 1
+                    Rectangle {
+                        id: dot
+                        x: theme.space(5)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: theme.space(5); height: width; radius: width / 2
+                        color: "transparent"
+                        border.width: 2; border.color: choice.on ? theme.accentInk : theme.textFaint
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: theme.space(2.5); height: width; radius: width / 2
+                            color: theme.accentInk
+                            scale: choice.on ? 1 : 0
+                            Behavior on scale { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+                        }
                     }
-                    tallest = t
-                }
-                Repeater {
-                    id: choiceTiles
-                    model: [
-                        { download: false, icon: "folder-open",
-                          title: words.t("onboarding-fetch-none"), tag: words.t("onboarding-fetch-recommended") },
-                        { download: true, icon: "download",
-                          title: words.t("onboarding-episodes-download"), tag: "" }
-                    ]
-                    Tile {
-                        id: choice
-                        required property var modelData
-                        readonly property bool on: root.wantsDownloads === modelData.download
-                        objectName: modelData.download ? "onboarding-pick-download" : "onboarding-pick-own"
-                        width: choices.cell
-                        readonly property real need: cw.y + cw.height + padding * 2
-                        onNeedChanged: Qt.callLater(choices.refit)
-                        height: choices.columns === 1 ? need : Math.max(need, choices.tallest)
-                        raised: on || choiceMouse.containsMouse
-                        clip: true
-                        // The pick is a selection: the soft accent fill and its edge
-                        color: on ? theme.accentSoft : fill
-                        Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                        borderColor: on ? theme.accentEdge : theme.lineStrong
-                        Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                        borderWidth: 1
-                        padding: root.narrow ? theme.space(4.5) : theme.space(5.5)
-                        // Icon badge with an eased pop when chosen
-                        Item {
-                            id: ciWrap
-                            width: ci.width; height: ci.height
-                            Badge {
-                                id: ci
-                                glyph: modelData.icon
-                                on: choice.on
-                                box: root.narrow ? theme.space(9) : theme.space(10)
-                                scale: choice.on ? 1.06 : 1.0
-                                Behavior on scale { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                            }
-                        }
-                        Row {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: ciWrap.verticalCenter
-                            spacing: theme.space(2)
-                            Rectangle {
-                                visible: modelData.tag !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: theme.space(5.5)
-                                width: tagLbl.implicitWidth + theme.space(2.5)
-                                radius: height / 2
-                                color: choice.on ? theme.accentSoft : theme.tileSunken
-                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                border.width: 1; border.color: choice.on ? theme.accentEdge : theme.line
-                                Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                Label { id: tagLbl; anchors.centerIn: parent; text: modelData.tag; font.pointSize: theme.typeSmall; color: choice.on ? theme.accentInk : theme.textDim }
-                            }
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: theme.space(5.5); height: width; radius: width / 2
-                                color: choice.on ? theme.accentSoft : "transparent"
-                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                border.width: 1; border.color: choice.on ? theme.accent : theme.lineStrong
-                                Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                Icon {
-                                    anchors.centerIn: parent; glyph: "check"; size: theme.space(3.2); color: theme.accentInk
-                                    opacity: choice.on ? 1 : 0
-                                    scale: choice.on ? 1 : 0.6
-                                    Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                    Behavior on scale { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                                }
-                            }
-                        }
-                        Label {
-                            id: cw
-                            anchors.top: ciWrap.bottom; anchors.topMargin: root.narrow ? theme.space(3) : theme.space(4)
-                            width: parent.width
-                            text: modelData.title; role: "title"; font.pointSize: theme.typeLarge; wrapMode: Text.WordWrap
-                        }
-                        PressArea { id: choiceMouse; anchors.fill: parent; anchors.margins: -choice.padding; onActivated: root.wantsDownloads = modelData.download
-                            Accessible.role: Accessible.RadioButton; Accessible.name: modelData.title; Accessible.checked: choice.on
-                            // A Tab stop; the tile clips, so its ring is drawn just inside the tile's edge
-                            ring: false
-                            FocusRing { shown: choiceMouse.activeFocus; outset: 0; targetRadius: theme.radiusTile }
-                        }
+                    Label {
+                        id: choiceName
+                        anchors.left: dot.right; anchors.leftMargin: theme.space(4)
+                        anchors.right: tag.visible ? tag.left : parent.right; anchors.rightMargin: theme.space(tag.visible ? 3 : 5)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.title; role: "title"
+                        font.pointSize: root.roomy ? theme.typeLarge : theme.typeNormal * 1.15
+                        wrapMode: Text.WordWrap
+                    }
+                    Rectangle {
+                        id: tag
+                        visible: modelData.tag !== ""
+                        anchors.right: parent.right; anchors.rightMargin: theme.space(5)
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: theme.space(7)
+                        width: tagLbl.implicitWidth + theme.space(5)
+                        radius: height / 2
+                        color: theme.accentSoft
+                        Label { id: tagLbl; anchors.centerIn: parent; text: modelData.tag; role: "ui"; color: theme.accentInk }
+                    }
+                    PressArea {
+                        id: choiceMouse
+                        anchors.fill: parent
+                        ringRadius: theme.radiusTile
+                        onActivated: root.wantsDownloads = modelData.download
+                        Accessible.role: Accessible.RadioButton; Accessible.name: modelData.title; Accessible.checked: choice.on
                     }
                 }
             }

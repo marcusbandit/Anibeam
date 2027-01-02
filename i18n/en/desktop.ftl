@@ -391,7 +391,6 @@ onboarding-payoff-plays = Built-in player
 onboarding-payoff-list = Your list, synced
 onboarding-choose-folder-button = Choose folder
 onboarding-add-another = Add another folder
-onboarding-shelf-more = more
 onboarding-preview-show = Your show
 onboarding-preview-finished = Episode 3 finished here
 onboarding-preview-on-list = On your list: 3 watched
