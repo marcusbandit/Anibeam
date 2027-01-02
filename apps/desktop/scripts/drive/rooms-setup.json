@@ -1,58 +1,6 @@
 [
   {
-    "log": "Watch together's setup (#846): the onboarding step, the ready summary and the two Settings, Playback rows. Run against a sandbox root with no room_name set."
-  },
-  {
-    "eval": "frame.item.openOnboarding(4); true"
-  },
-  {
-    "wait": 500
-  },
-  {
-    "shot": "room-setup-1-onboarding"
-  },
-  {
-    "click": "onboarding-room-name-field"
-  },
-  {
-    "type": "Ada"
-  },
-  {
-    "wait": 300
-  },
-  {
-    "shot": "room-setup-2-onboarding-named"
-  },
-  {
-    "click": "onboarding-continue"
-  },
-  {
-    "until": "Door.preferences.room_name === 'Ada'"
-  },
-  {
-    "wait": 400
-  },
-  {
-    "click": "onboarding-skip"
-  },
-  {
-    "wait": 300
-  },
-  {
-    "click": "onboarding-continue"
-  },
-  {
-    "wait": 300
-  },
-  {
-    "eval": "frame.item.onboardingPanel.steps[frame.item.onboardingPanel.step].key",
-    "expect": "ready"
-  },
-  {
-    "shot": "room-setup-3-ready"
-  },
-  {
-    "eval": "frame.item.onboardingPanel.finish(); true"
+    "log": "Watch together's setup (#846): the two Settings, Playback rows and the join sheet. Run against a sandbox root with no room_name set."
   },
   {
     "page": "settings",
@@ -94,7 +42,7 @@
     "wait": 600
   },
   {
-    "shot": "room-setup-4-settings"
+    "shot": "room-setup-1-settings"
   },
   {
     "key": "Ctrl+J"
@@ -106,7 +54,7 @@
     "wait": 400
   },
   {
-    "shot": "room-setup-5-join-sheet"
+    "shot": "room-setup-2-join-sheet"
   },
   {
     "click": "room-panel-code"
@@ -124,6 +72,6 @@
     "wait": 300
   },
   {
-    "shot": "room-setup-6-bad-code"
+    "shot": "room-setup-3-bad-code"
   }
 ]

@@ -795,7 +795,7 @@ FocusScope {
     function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); frame.withOnboarding(function(o) { if (o) o.open(step) }) }
     readonly property Item onboardingPanel: onboarding
 
-    // Post-onboarding quick spotlight tour on Home (skippable, runs once unless re-triggered)
+    // The guided tour of the app, started from Settings, Advanced
     Loader {
         id: tourLoader
         anchors.fill: parent
@@ -804,7 +804,7 @@ FocusScope {
         source: Qt.resolvedUrl("TourOverlay.qml")
     }
     readonly property Item tourPanel: tourLoader.item
-    function startTour(force) { if (tourLoader.item) tourLoader.item.open(force === true) }
+    function startTour() { if (tourLoader.item) tourLoader.item.open() }
 
     // ---- A linked TV (#1977): the frame keeps the link, so it outlives every page. While
     // linked, an episode played anywhere goes to the TV and its control panel opens, from
@@ -962,9 +962,6 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: discordAsk.visible ? discordAsk.bottom : parent.top
             anchors.topMargin: theme.space(4)
-            // Onboarding's devices step shows the request itself; every other step lets
-            // the island through
-            covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
         }
         UpdateNotice {
             id: updateNotice

@@ -9,7 +9,7 @@ import com.marcusrosado.Anibeam
 Frost {
     id: root
     objectName: "pair-ask"
-    visible: request !== null && !hidden && !covered
+    visible: request !== null && !hidden
     radius: theme.radiusTile
     readonly property real pad: theme.space(4)
     width: Math.min(parent ? parent.width - theme.space(8) : theme.space(120),
@@ -19,8 +19,6 @@ Frost {
     // PairRequest: { id, name, code, expires_at, trusted_here }
     property var request: null
     property bool hidden: false
-    // The onboarding's device step shows the request itself and asks this one to keep out
-    property bool covered: false
     // The request answered here last: its end arrives after the reply cleared it
     property var answered: null
     readonly property string shownCode: request ? String(request.code).slice(0, 3) + " " + String(request.code).slice(3) : "" // i18n: none

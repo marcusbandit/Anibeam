@@ -408,12 +408,9 @@ home-failed-title = Start się nie wczytał
 ## Onboarding
 
 onboarding-language = Język
-onboarding-step-welcome = Witaj
 onboarding-step-library = Biblioteka
 onboarding-step-lists = Twoja lista
-onboarding-step-downloads = Pobieranie
-onboarding-step-ready = Gotowe
-onboarding-group-setup = Konfiguracja
+onboarding-step-episodes = Nowe odcinki
 onboarding-scan-reading = Czytanie folderu
 onboarding-scan-found =
     { $count ->
@@ -432,23 +429,11 @@ onboarding-scan-posters-tally = Pobieranie plakatów w tle, znaleziono { $poster
 onboarding-scan-seasons = Szukanie powiązanych sezonów
 onboarding-scan-seasons-tally = Szukanie powiązanych sezonów w tle, znaleziono { $posters } z { $count }
 onboarding-choose-folder = Wybierz folder z anime
-onboarding-step-later = Później
 onboarding-skip-setup = Pomiń konfigurację
 onboarding-title-welcome = Witaj w Anibeam
 onboarding-title-library = Gdzie jest Twoje anime?
 onboarding-title-lists = Połącz swoją listę anime
-onboarding-title-downloads = Jak działa pobieranie
-onboarding-title-ready = Wszystko gotowe
-onboarding-title-later = { $count ->
-    [1] Gotowe, jedna rzecz na później
-    [2] Gotowe, dwie rzeczy na później
-    [3] Gotowe, trzy rzeczy na później
-   *[other] Gotowe, { $count } rzeczy na później
-}
-onboarding-body-welcome = Anibeam trzyma Twoje anime w jednym miejscu. Znajduje seriale na dysku, odtwarza je tutaj i na bieżąco aktualizuje AniList lub MyAnimeList, gdy oglądasz.
-onboarding-body-library = Wybierz folder, w którym trzymasz seriale. Każdy podfolder staje się serialem z plakatem, odcinkami i postępem oglądania. Anibeam tylko czyta folder i nigdy nie przenosi ani nie zmienia nazw plików.
-onboarding-body-lists = Zaloguj się raz, a każdy ukończony odcinek zostanie automatycznie oznaczony na Twojej liście. Logowanie odbywa się w przeglądarce, więc Anibeam nigdy nie widzi Twojego hasła.
-onboarding-body-downloads = Obserwuj serial na stronie Pobrane, a nowe odcinki będą trafiać do biblioteki w miarę emisji. Potrzebne są do tego dwie rzeczy: źródło do przeszukiwania i klient torrentów do pobierania.
+onboarding-title-episodes = Skąd bierzesz nowe odcinki?
 onboarding-skip-step = Na razie pomiń
 onboarding-get-started = Zaczynamy
 onboarding-open-app = Otwórz Anibeam
@@ -456,13 +441,8 @@ onboarding-continue = Dalej
 onboarding-payoff-library = Twoja biblioteka
 onboarding-payoff-plays = Wbudowany odtwarzacz
 onboarding-payoff-list = Twoja lista, zsynchronizowana
-onboarding-payoff-episodes = Automatyczne pobieranie
-onboarding-films-too = Folder z filmami też działa: nazwij go Movies.
 onboarding-choose-folder-button = Wybierz folder
-onboarding-no-folder = Nie mam jeszcze folderu
-onboarding-starter-where = Tworzy folder Anime w { $dir } i go dodaje.
 onboarding-add-another = Dodaj kolejny folder
-onboarding-shelf-more = więcej
 onboarding-preview-show = Twój serial
 onboarding-preview-finished = Obejrzano tu odcinek 3
 onboarding-preview-on-list = Na Twojej liście: obejrzane 3
@@ -477,47 +457,9 @@ onboarding-search-ready = { $count ->
     [many] { $count } źródeł gotowych do wyszukiwania.
    *[other] { $count } źródła gotowego do wyszukiwania.
 }
-onboarding-pipe-source = Kanał źródłowy
-onboarding-pipe-client-auto = Wbudowany klient
-onboarding-pipe-client-existing = Twój qBittorrent
-onboarding-pipe-client-none = Tylko biblioteka lokalna
-onboarding-pipe-library = Twoja biblioteka
-onboarding-fetch-title = Klient torrentów
-onboarding-fetch-auto = Niech zajmie się tym Anibeam
 onboarding-fetch-recommended = Zalecane
-onboarding-fetch-existing = Już używam qBittorrent
 onboarding-fetch-none = Mam własne pliki
-onboarding-ready-library = Biblioteka
-onboarding-ready-library-series = { $count ->
-    [one] { $count } folder
-    [few] { $count } foldery
-    [many] { $count } folderów
-   *[other] { $count } folderu
-}, seriale na razie: { $series }
-onboarding-ready-library-empty = { $count ->
-    [one] { $count } folder
-    [few] { $count } foldery
-    [many] { $count } folderów
-   *[other] { $count } folderu
-}, na razie pusto
-onboarding-ready-library-scanning = { $count ->
-    [one] { $count } folder
-    [few] { $count } foldery
-    [many] { $count } folderów
-   *[other] { $count } folderu
-}, skanowanie
-onboarding-ready-lists = Twoja lista
-onboarding-ready-lists-as = { $tracker }, jako { $user }
-onboarding-ready-downloads = Pobieranie
-onboarding-ready-downloads-sources = { $sources ->
-    [0] Jeszcze brak źródeł
-    [one] { $sources } źródło
-    [few] { $sources } źródła
-    [many] { $sources } źródeł
-   *[other] { $sources } źródła
-}
-onboarding-ready-downloads-opens = Następnie otworzą się ustawienia pobierania
-onboarding-ready-set-up = Skonfiguruj teraz
+onboarding-episodes-download = Anibeam je pobiera
 
 ## Rail.qml
 
@@ -4035,22 +3977,6 @@ settings-privacy-on = Rozmyte
 
 ## Watch together (#846)
 
-onboarding-step-together = Wspólne oglądanie
-onboarding-step-host = Host
-onboarding-title-together = Oglądaj ze znajomymi
-onboarding-title-host = Oglądaj na innych urządzeniach
-onboarding-body-together = Utwórz pokój w odtwarzaczu i udostępnij jego kod. Każdy odtwarza własną kopię odcinka, a odtwarzanie, pauza i przewijanie pozostają zsynchronizowane.
-onboarding-ready-together = Wspólne oglądanie
-onboarding-ready-host = Host
-onboarding-ready-host-on =
-    { $count ->
-        [0] Hostowanie włączone, brak innych urządzeń
-        [one] { $count } urządzenie może oglądać
-        [few] { $count } urządzenia mogą oglądać
-        [many] { $count } urządzeń może oglądać
-       *[other] { $count } urządzenia może oglądać
-    }
-onboarding-ready-host-pill = Wł.
 tour-home-title = Start
 tour-home-body = Twój punkt wyjścia. Wróć do przerwanego oglądania i zobacz bibliotekę na pierwszy rzut oka.
 tour-open-library-title = Otwórz Bibliotekę
@@ -4083,18 +4009,6 @@ tour-next = Dalej
 tour-done = Jasne
 settings-about-tour = Przewodnik
 settings-about-run-tour = Uruchom przewodnik
-onboarding-together-you = Ty
-onboarding-together-code = Kod pokoju
-onboarding-together-episode = Twój serial, Odcinek 3
-onboarding-together-friend-1 = Sam
-onboarding-together-friend-2 = Robin
-onboarding-together-name = Twoja nazwa w pokojach
-onboarding-together-in-sync = Zsynchronizowano
-onboarding-host-this-computer = Ten komputer
-onboarding-host-sharing = Udostępnianie przez Tailscale
-onboarding-host-sample-phone = Telefon
-onboarding-host-sample-laptop = Laptop
-onboarding-host-get-tailscale = Pobierz Tailscale
 rail-room = Wspólne oglądanie (Ctrl+J)
 rail-room-in = W pokoju wspólnego oglądania (Ctrl+J)
 rail-join-room = Dołącz do pokoju
@@ -4239,17 +4153,6 @@ settings-paired-title = Sparowane urządzenia
 settings-paired-none = Jeszcze brak sparowanych urządzeń
 settings-paired-since = Sparowano { $date }
 settings-paired-unpair = Rozparuj
-onboarding-step-devices = Twoje urządzenia
-onboarding-title-devices = Oglądaj na telefonie
-onboarding-devices-payoff = Cała Twoja biblioteka na telefonie, odtwarzana z tego komputera
-onboarding-devices-paired = Sparowano z { $name }
-onboarding-devices-share = Udostępniaj moim urządzeniom
-onboarding-devices-step-open = Na telefonie otwórz Anibeam i wejdź w Więcej, a potem Komputer.
-onboarding-devices-step-pair = Wpisz tam adres tego komputera i dotknij Sparuj.
-onboarding-devices-step-trust = Sprawdź, czy oba pokazują ten sam kod, i dotknij Zaufaj na obu.
-onboarding-devices-your-phone = Twój telefon
-onboarding-ready-devices = Twoje urządzenia
-onboarding-ready-devices-as = Sparowano z { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Eksperymentalne
 settings-about-experimental = Funkcje eksperymentalne

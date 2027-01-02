@@ -364,7 +364,7 @@ An app's curated `CHANGELOG.md`, newest version first: a short, natural intro sa
 _Avoid_: release notes (the GitHub page), changelog entry, commit log
 
 **First run**:
-The walkthrough a fresh desktop install opens with instead of an empty library: what Anibeam is, the anime folder (or a new Anime folder in the videos folder), the tracker, how Downloads works, and what is left for later. Every step can be skipped. It shows once; an install that was already in use never sees it, and Settings, About runs it again.
+The walkthrough a fresh desktop install opens with instead of an empty library: the anime folder, the tracker, and whether new episodes come from the person's own files or from downloads. Every step can be skipped. It shows once; an install that was already in use never sees it, and Settings, About runs it again.
 _Avoid_: onboarding wizard, tour, setup assistant
 
 **What's new**:

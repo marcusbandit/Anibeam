@@ -300,12 +300,9 @@ home-failed-title = 首页没有加载
 ## Onboarding
 
 onboarding-language = 语言
-onboarding-step-welcome = 欢迎
 onboarding-step-library = 媒体库
 onboarding-step-lists = 你的列表
-onboarding-step-downloads = 下载
-onboarding-step-ready = 就绪
-onboarding-group-setup = 设置向导
+onboarding-step-episodes = 新剧集
 onboarding-scan-reading = 正在读取文件夹
 onboarding-scan-found = 找到 { $count } 部番剧
 onboarding-scan-starter-empty = 新文件夹目前是空的
@@ -318,23 +315,11 @@ onboarding-scan-posters-tally = 正在后台获取海报，已找到 { $posters 
 onboarding-scan-seasons = 正在查找相关季度
 onboarding-scan-seasons-tally = 正在后台查找相关季度，已找到 { $posters } / { $count }
 onboarding-choose-folder = 选择你的动漫文件夹
-onboarding-step-later = 稍后
 onboarding-skip-setup = 跳过设置
 onboarding-title-welcome = 欢迎使用 Anibeam
 onboarding-title-library = 你的动漫在哪里？
 onboarding-title-lists = 连接你的动漫列表
-onboarding-title-downloads = 下载如何运作
-onboarding-title-ready = 一切就绪
-onboarding-title-later = { $count ->
-    [1] 已就绪，还有一项稍后处理
-    [2] 已就绪，还有两项稍后处理
-    [3] 已就绪，还有三项稍后处理
-   *[other] 已就绪，还有 { $count } 项稍后处理
-    }
-onboarding-body-welcome = Anibeam 把你的动漫集中在一处。它会找到磁盘上的番剧，直接在这里播放，并在你观看时同步更新 AniList 或 MyAnimeList。
-onboarding-body-library = 选择存放番剧的文件夹。每个子文件夹都会成为一部番剧，带有海报、剧集和观看进度。Anibeam 只读取你的文件夹，从不移动或重命名文件。
-onboarding-body-lists = 登录一次，你看完的每一集都会自动标记到列表上。登录在浏览器中进行，Anibeam 永远看不到你的密码。
-onboarding-body-downloads = 在“下载”页面追更一部番剧，新剧集播出后就会下载到你的媒体库。这需要两样东西：用来搜索的来源，以及负责下载的种子客户端。
+onboarding-title-episodes = 你怎么获取新剧集？
 onboarding-skip-step = 暂时跳过
 onboarding-get-started = 开始使用
 onboarding-open-app = 打开 Anibeam
@@ -342,13 +327,8 @@ onboarding-continue = 继续
 onboarding-payoff-library = 你的媒体库
 onboarding-payoff-plays = 内置播放器
 onboarding-payoff-list = 列表自动同步
-onboarding-payoff-episodes = 自动下载
-onboarding-films-too = 存放电影的文件夹也行：把它命名为 Movies。
 onboarding-choose-folder-button = 选择文件夹
-onboarding-no-folder = 我还没有文件夹
-onboarding-starter-where = 在 { $dir } 中创建一个 Anime 文件夹并添加它。
 onboarding-add-another = 再添加一个文件夹
-onboarding-shelf-more = 更多
 onboarding-preview-show = 你的番剧
 onboarding-preview-finished = 在这里看完第 3 集
 onboarding-preview-on-list = 你的列表：已看 3 集
@@ -358,29 +338,9 @@ onboarding-search-tab-list = 来源列表
 onboarding-search-rss-added = 已将 { $name } 添加为搜索源。
 onboarding-search-terms-note = 条款：Anibeam 不包含任何来源
 onboarding-search-ready = 有 { $count } 个来源可供搜索。
-onboarding-pipe-source = 来源订阅源
-onboarding-pipe-client-auto = 内置客户端
-onboarding-pipe-client-existing = 你的 qBittorrent
-onboarding-pipe-client-none = 仅本地媒体库
-onboarding-pipe-library = 你的媒体库
-onboarding-fetch-title = 种子客户端
-onboarding-fetch-auto = 交给 Anibeam
 onboarding-fetch-recommended = 推荐
-onboarding-fetch-existing = 我已经在用 qBittorrent
 onboarding-fetch-none = 我有自己的文件
-onboarding-ready-library = 媒体库
-onboarding-ready-library-series = { $count } 个文件夹，目前有 { $series } 部番剧
-onboarding-ready-library-empty = { $count } 个文件夹，目前为空
-onboarding-ready-library-scanning = { $count } 个文件夹，正在扫描
-onboarding-ready-lists = 你的列表
-onboarding-ready-lists-as = { $tracker }，账号 { $user }
-onboarding-ready-downloads = 下载
-onboarding-ready-downloads-sources = { $sources ->
-    [0] 还没有来源
-   *[other] { $sources } 个来源
-}
-onboarding-ready-downloads-opens = 接下来将打开下载设置
-onboarding-ready-set-up = 立即设置
+onboarding-episodes-download = 由 Anibeam 下载
 
 ## Rail.qml
 
@@ -2990,19 +2950,6 @@ settings-privacy-on = 模糊
 
 ## Watch together (#846)
 
-onboarding-step-together = 一起看
-onboarding-step-host = 主机
-onboarding-title-together = 和朋友一起看
-onboarding-title-host = 在其他设备上观看
-onboarding-body-together = 在播放器中创建房间并分享房间代码。每个人播放自己的那份剧集，播放、暂停和跳转保持同步。
-onboarding-ready-together = 一起看
-onboarding-ready-host = 主机
-onboarding-ready-host-on =
-    { $count ->
-        [0] 托管中，还没有其他设备
-       *[other] { $count } 台设备可观看
-    }
-onboarding-ready-host-pill = 开启
 tour-home-title = 首页
 tour-home-body = 你的主界面。接着上次的位置继续观看，一眼看清你的媒体库。
 tour-open-library-title = 打开媒体库
@@ -3035,18 +2982,6 @@ tour-next = 下一步
 tour-done = 知道了
 settings-about-tour = 功能导览
 settings-about-run-tour = 开始导览
-onboarding-together-you = 你
-onboarding-together-code = 房间代码
-onboarding-together-episode = 你的番剧，第 3 集
-onboarding-together-friend-1 = Sam
-onboarding-together-friend-2 = Robin
-onboarding-together-name = 你在房间中的名字
-onboarding-together-in-sync = 已同步
-onboarding-host-this-computer = 这台电脑
-onboarding-host-sharing = 正通过 Tailscale 共享
-onboarding-host-sample-phone = 手机
-onboarding-host-sample-laptop = 笔记本电脑
-onboarding-host-get-tailscale = 获取 Tailscale
 rail-room = 一起看（Ctrl+J）
 rail-room-in = 正在一起看房间中（Ctrl+J）
 rail-join-room = 加入房间
@@ -3182,17 +3117,6 @@ settings-paired-title = 已配对的设备
 settings-paired-none = 还没有已配对的设备
 settings-paired-since = 配对于 { $date }
 settings-paired-unpair = 取消配对
-onboarding-step-devices = 你的设备
-onboarding-title-devices = 在手机上观看
-onboarding-devices-payoff = 在手机上浏览整个媒体库，直接由这台电脑播放
-onboarding-devices-paired = 已与 { $name } 配对
-onboarding-devices-share = 与我的设备共享
-onboarding-devices-step-open = 在手机上打开 Anibeam，进入“更多”，再打开“电脑”。
-onboarding-devices-step-pair = 在那里输入这台电脑的地址，然后点“配对”。
-onboarding-devices-step-trust = 核对两边显示的代码一致，然后在两边都点“信任”。
-onboarding-devices-your-phone = 你的手机
-onboarding-ready-devices = 你的设备
-onboarding-ready-devices-as = 已与 { $name } 配对。
 # Experimental section: profiles (#1785)
 settings-section-experimental = 实验性
 settings-about-experimental = 实验性功能

@@ -360,12 +360,9 @@ home-failed-title = Start is niet geladen
 ## Onboarding
 
 onboarding-language = Taal
-onboarding-step-welcome = Welkom
 onboarding-step-library = Je bibliotheek
 onboarding-step-lists = Je lijst
-onboarding-step-downloads = Downloads
-onboarding-step-ready = Klaar
-onboarding-group-setup = Introductie
+onboarding-step-episodes = Nieuwe afleveringen
 onboarding-scan-reading = De map lezen
 onboarding-scan-found =
     { $count ->
@@ -382,23 +379,11 @@ onboarding-scan-posters-tally = Posters ophalen op de achtergrond, { $posters } 
 onboarding-scan-seasons = Verwante seizoenen zoeken
 onboarding-scan-seasons-tally = Verwante seizoenen zoeken op de achtergrond, { $posters } van { $count } gevonden
 onboarding-choose-folder = Kies je animemap
-onboarding-step-later = Later
 onboarding-skip-setup = Overslaan
 onboarding-title-welcome = Welkom bij Anibeam
 onboarding-title-library = Waar staat je anime?
 onboarding-title-lists = Koppel je animelijst
-onboarding-title-downloads = Zo werken downloads
-onboarding-title-ready = Je bent klaar
-onboarding-title-later = { $count ->
-    [1] Klaar, nog 1 ding voor later
-    [2] Klaar, nog 2 dingen voor later
-    [3] Klaar, nog 3 dingen voor later
-   *[other] Klaar, nog { $count } dingen voor later
-}
-onboarding-body-welcome = Anibeam houdt je anime op één plek. Het vindt de series op je schijf, speelt ze hier af en houdt AniList of MyAnimeList bij terwijl je kijkt.
-onboarding-body-library = Kies de map waarin je je series bewaart. Elke submap wordt een serie met poster, afleveringen en kijkvoortgang. Anibeam leest je map alleen en verplaatst of hernoemt nooit bestanden.
-onboarding-body-lists = Log één keer in en elke aflevering die je afkijkt wordt vanzelf op je lijst gemarkeerd. Inloggen gebeurt in je browser, dus Anibeam ziet je wachtwoord nooit.
-onboarding-body-downloads = Volg een serie op de pagina Downloads en nieuwe afleveringen worden in je bibliotheek gedownload zodra ze uitkomen. Daarvoor zijn twee dingen nodig: een bron om te doorzoeken en een torrentclient om mee te downloaden.
+onboarding-title-episodes = Hoe krijg je nieuwe afleveringen?
 onboarding-skip-step = Nu overslaan
 onboarding-get-started = Aan de slag
 onboarding-open-app = Anibeam openen
@@ -406,13 +391,8 @@ onboarding-continue = Verder
 onboarding-payoff-library = Je bibliotheek
 onboarding-payoff-plays = Ingebouwde speler
 onboarding-payoff-list = Je lijst, gesynct
-onboarding-payoff-episodes = Automatische downloads
-onboarding-films-too = Een map met films werkt ook: noem hem Movies.
 onboarding-choose-folder-button = Map kiezen
-onboarding-no-folder = Ik heb nog geen map
-onboarding-starter-where = Maakt een map Anime in { $dir } en voegt die toe.
 onboarding-add-another = Nog een map toevoegen
-onboarding-shelf-more = meer
 onboarding-preview-show = Je serie
 onboarding-preview-finished = Aflevering 3 hier afgekeken
 onboarding-preview-on-list = Op je lijst: 3 gekeken
@@ -425,39 +405,9 @@ onboarding-search-ready = { $count ->
     [one] { $count } bron klaar om te doorzoeken.
    *[other] { $count } bronnen klaar om te doorzoeken.
 }
-onboarding-pipe-source = Bronfeed
-onboarding-pipe-client-auto = Ingebouwde client
-onboarding-pipe-client-existing = Je qBittorrent
-onboarding-pipe-client-none = Alleen lokale bibliotheek
-onboarding-pipe-library = Je bibliotheek
-onboarding-fetch-title = Torrentclient
-onboarding-fetch-auto = Laat Anibeam het regelen
 onboarding-fetch-recommended = Aanbevolen
-onboarding-fetch-existing = Ik gebruik al qBittorrent
 onboarding-fetch-none = Ik heb mijn eigen bestanden
-onboarding-ready-library = Bibliotheek
-onboarding-ready-library-series = { $count ->
-    [one] { $count } map
-   *[other] { $count } mappen
-}, { $series } series tot nu toe
-onboarding-ready-library-empty = { $count ->
-    [one] { $count } map
-   *[other] { $count } mappen
-}, voorlopig leeg
-onboarding-ready-library-scanning = { $count ->
-    [one] { $count } map
-   *[other] { $count } mappen
-}, scannen
-onboarding-ready-lists = Je lijst
-onboarding-ready-lists-as = { $tracker }, als { $user }
-onboarding-ready-downloads = Downloads
-onboarding-ready-downloads-sources = { $sources ->
-    [0] Nog geen bronnen
-    [one] { $sources } bron
-   *[other] { $sources } bronnen
-}
-onboarding-ready-downloads-opens = Downloadinstellingen openen hierna
-onboarding-ready-set-up = Nu instellen
+onboarding-episodes-download = Anibeam downloadt ze
 
 ## Rail.qml
 
@@ -3613,20 +3563,6 @@ settings-privacy-on = Vervaagd
 
 ## Watch together (#846)
 
-onboarding-step-together = Samen kijken
-onboarding-step-host = Host
-onboarding-title-together = Kijk met vrienden
-onboarding-title-host = Kijk op je andere apparaten
-onboarding-body-together = Start een kamer vanuit de speler en deel de code. Iedereen speelt zijn eigen kopie van de aflevering, terwijl afspelen, pauzeren en spoelen gelijk blijven.
-onboarding-ready-together = Samen kijken
-onboarding-ready-host = Host
-onboarding-ready-host-on =
-    { $count ->
-        [0] Host aan, nog geen andere apparaten
-        [one] { $count } apparaat kan kijken
-       *[other] { $count } apparaten kunnen kijken
-    }
-onboarding-ready-host-pill = Aan
 tour-home-title = Start
 tour-home-body = Je startpunt. Ga verder waar je gebleven was en zie je bibliotheek in één oogopslag.
 tour-open-library-title = Open je bibliotheek
@@ -3659,18 +3595,6 @@ tour-next = Volgende
 tour-done = Begrepen
 settings-about-tour = Rondleiding
 settings-about-run-tour = Rondleiding starten
-onboarding-together-you = Jij
-onboarding-together-code = Kamercode
-onboarding-together-episode = Je serie, Aflevering 3
-onboarding-together-friend-1 = Sam
-onboarding-together-friend-2 = Robin
-onboarding-together-name = Je naam in kamers
-onboarding-together-in-sync = Gelijk
-onboarding-host-this-computer = Deze computer
-onboarding-host-sharing = Delen via Tailscale
-onboarding-host-sample-phone = Telefoon
-onboarding-host-sample-laptop = Laptop
-onboarding-host-get-tailscale = Tailscale downloaden
 rail-room = Samen kijken (Ctrl+J)
 rail-room-in = In een kamer om samen te kijken (Ctrl+J)
 rail-join-room = Kamer betreden
@@ -3809,17 +3733,6 @@ settings-paired-title = Gekoppelde apparaten
 settings-paired-none = Nog geen gekoppelde apparaten
 settings-paired-since = Gekoppeld sinds { $date }
 settings-paired-unpair = Ontkoppelen
-onboarding-step-devices = Je apparaten
-onboarding-title-devices = Kijk op je telefoon
-onboarding-devices-payoff = Je hele bibliotheek op je telefoon, afgespeeld vanaf deze computer
-onboarding-devices-paired = Gekoppeld met { $name }
-onboarding-devices-share = Delen met mijn apparaten
-onboarding-devices-step-open = Open Anibeam op je telefoon en ga naar Meer en dan Computer.
-onboarding-devices-step-pair = Typ daar het adres van deze computer in en tik op Koppelen.
-onboarding-devices-step-trust = Controleer of beide dezelfde code tonen en tik op beide op Vertrouwen.
-onboarding-devices-your-phone = Je telefoon
-onboarding-ready-devices = Je apparaten
-onboarding-ready-devices-as = Gekoppeld met { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Experimenteel
 settings-about-experimental = Experimentele functies
