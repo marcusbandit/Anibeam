@@ -66,7 +66,7 @@ Item {
     // The series found so far, a title and a poster path (empty until one is fetched) each
     property var shelfCards: []
     property int seriesCount: 0
-    readonly property int posterCount: shelfCards.filter(function(c) { return c.poster !== "" }).length
+    property int posterCount: 0
     // The last step's pick: new episodes come from the person's own files, or Anibeam gets
     // them. Nothing is written for either: downloads work from the Downloads page whenever
     // someone wants them, so the pick only decides whether the step asks for a source.
@@ -132,6 +132,8 @@ Item {
         if (tab) frame.go("settings", { tab: tab }); else frame.go("home")
         frame.focusPage(root)
     }
+    // A button that goes away with the keyboard on it hands it to the step
+    function keepKeys(button) { if (button.focus) { button.focus = false; if (visible) body.forceActiveFocus() } }
     function next() { if (last) finish(); else step++ }
     // Return does what the step's own white button does
     function advance() { if (key === "library" && !given(key)) folderDialog.open(); else next() }
@@ -145,6 +147,7 @@ Item {
         var l = Door.call("ListLibrary", { tab: "All", query: "", sort: "Alpha", direction: "Asc", reveal_hidden: false })
         if (l.error) return
         seriesCount = l.reply.series.length
+        posterCount = l.reply.series.filter(function(c) { return !!c.poster }).length
         // Those with a poster first, so the shelf fills with pictures as they arrive
         var cards = l.reply.series.slice()
         cards.sort(function(a, b) { return (b.poster ? 1 : 0) - (a.poster ? 1 : 0) })
@@ -167,6 +170,19 @@ Item {
         settling.restart()
         reload()
         return true
+    }
+    // The core takes a path that is no folder as one that is away, which a dropped file is not
+    function addDropped(path) {
+        var had = sources.map(function(s) { return s.id })
+        if (!addFolder(path)) return
+        var dead = sources.filter(function(s) { return had.indexOf(s.id) < 0 && !s.available })[0]
+        if (!dead) return
+        removeFolder(dead.id, dead.path)
+        frame.toast(words.t("onboarding-scan-no-video"))
+    }
+    function disconnect(tracker) {
+        var r = Door.call("DisconnectTracker", { tracker: tracker })
+        if (r.error) frame.fail(r.error)
     }
     function removeFolder(id, path) {
         var r = Door.call("RemoveSource", { source: id })
@@ -223,7 +239,7 @@ Item {
         enabled: root.visible && root.key === "library"
         keys: ["text/uri-list"]
         onDropped: function(d) {
-            for (var i = 0; i < d.urls.length; i++) root.addFolder(Fmt.localPath(String(d.urls[i])))
+            for (var i = 0; i < d.urls.length; i++) root.addDropped(Fmt.localPath(String(d.urls[i])))
             d.accept()
         }
     }
@@ -303,8 +319,11 @@ Item {
                 contentHeight: block.height
                 interactive: contentHeight > height + 1
                 boundsBehavior: Flickable.StopAtBounds
-                // Downloads picked in a small window: the card that opens is scrolled into view
-                onContentHeightChanged: if (contentY > contentHeight - height || (root.last && root.wantsDownloads)) contentY = Math.max(0, contentHeight - height)
+                // Downloads picked in a small window: the card is scrolled into view as it opens
+                property bool follow: false
+                Timer { id: followed; interval: theme.motionNormal + 150; onTriggered: stage.follow = false }
+                function followCard() { follow = true; followed.restart() }
+                onContentHeightChanged: if (follow || contentY > contentHeight - height) contentY = Math.max(0, contentHeight - height)
                 WheelStep { flick: stage }
 
                 Column {
@@ -414,7 +433,9 @@ Item {
                     large: true
                     bare: true
                     msg: "action-back"; icon: "arrow-left"
-                    onClicked: root.step--
+                    // Hidden, it would keep the keyboard, and Return with it
+                    onVisibleChanged: if (!visible) root.keepKeys(this)
+                    onClicked: root.close()
                 }
             }
         }
@@ -481,12 +502,19 @@ Item {
                 readonly property int groups: Math.max(1, Math.min(names.length, Math.floor((height + theme.space(6)) / (rowH * 4 + theme.space(6)))))
                 readonly property real pitch: groups > 1 ? Math.min((height - rowH * 4) / (groups - 1), rowH * 4 + theme.space(root.roomy ? 18 : 10)) : 0
                 readonly property real firstY: Math.round((height - pitch * (groups - 1) - rowH * 4) / 2)
-                property real read: theme.reducedMotion ? groups * 4 + 4 : 0
-                NumberAnimation on read {
-                    running: root.visible && files.visible && !theme.reducedMotion
-                    loops: root.scanBusy ? Animation.Infinite : 1
-                    from: 0; to: files.groups * 4 + 4
+                property real sweep: 1
+                readonly property real read: sweep * (groups * 4 + 4)
+                function play() { if (root.visible && visible && !theme.reducedMotion) reading.restart() }
+                NumberAnimation {
+                    id: reading
+                    target: files; property: "sweep"; from: 0; to: 1
                     duration: 1800; easing.type: Easing.InOutSine
+                    onFinished: if (root.scanBusy && root.key === "library") files.play()
+                }
+                Connections {
+                    target: root
+                    function onVisibleChanged() { files.play() }
+                    function onScanBusyChanged() { if (root.scanBusy && !reading.running) files.play() }
                 }
                 // The folder; a file's name up to the episode, and the first of three episodes;
                 // then the show as Anibeam writes it and how many episodes it has
@@ -619,7 +647,7 @@ Item {
                         radius: theme.radiusMd
                         borderColor: theme.line; borderWidth: 1
                         sourceSize: Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr))
-                        source: modelData.poster !== "" ? "file://" + modelData.poster : ""
+                        source: modelData.poster !== "" ? Fmt.fileUrl(modelData.poster) : ""
                         Label {
                             visible: !poster.ready
                             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -673,7 +701,7 @@ Item {
                 color: root.mockArt(theme.blue, 2)
                 borderColor: theme.line; borderWidth: 1
                 sourceSize: Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr))
-                source: root.star && root.star.poster !== "" ? "file://" + root.star.poster : ""
+                source: root.star && root.star.poster !== "" ? Fmt.fileUrl(root.star.poster) : ""
                 glyph: "film"; glyphSize: theme.space(8); glyphColor: theme.onPosterDim
             }
             Column {
@@ -821,6 +849,7 @@ Item {
                     primary: true
                     large: true
                     hover: dropMouse.containsMouse
+                    onVisibleChanged: if (!visible) root.keepKeys(this)
                     onClicked: folderDialog.open()
                 }
             }
@@ -882,6 +911,7 @@ Item {
                     glyph: busy ? "loader-circle" : libraryRoot.isEmptyDone ? "folder-open" : "circle-check"
                     size: theme.space(4.5)
                     color: busy ? theme.textDim : libraryRoot.stateTint
+                    onBusyChanged: if (!busy) rotation = 0
                     RotationAnimator on rotation { running: spin.busy; from: 0; to: 360; duration: theme.spinPeriod; loops: Animation.Infinite }
                 }
                 Label {
@@ -910,9 +940,9 @@ Item {
                     anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(5)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(3)
-                    TrackerRow { tracker: "Anilist"; account: root.anilist }
+                    TrackerRow { tracker: "Anilist"; account: root.anilist; onDisconnect: root.disconnect("Anilist") }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    TrackerRow { tracker: "Mal"; account: root.mal }
+                    TrackerRow { tracker: "Mal"; account: root.mal; onDisconnect: root.disconnect("Mal") }
                 }
             }
         }
@@ -986,7 +1016,7 @@ Item {
                         id: choiceMouse
                         anchors.fill: parent
                         ringRadius: theme.radiusTile
-                        onActivated: root.wantsDownloads = modelData.download
+                        onActivated: { if (modelData.download && !choice.on) stage.followCard(); root.wantsDownloads = modelData.download }
                         Accessible.role: Accessible.RadioButton; Accessible.name: modelData.title; Accessible.checked: choice.on
                     }
                 }
