@@ -28,13 +28,15 @@ pub struct EventBus {
     store: Arc<Store>,
     /// Laid over the cards of every `SeriesChanged` before anyone hears it:
     /// the live state a card read from the database cannot know (what a
-    /// torrent is still writing), whichever job or scan built the cards.
+    /// torrent is still writing), whichever job or scan built the cards. It
+    /// may take cards out, a library not shown (#2353), and hands back their
+    /// ids, which go out as `SeriesRemoved` after the change.
     cards_hook: RwLock<Option<CardsHook>>,
     /// Every hook a team set for the signals of the teams below it.
     signal_hooks: RwLock<Vec<SignalHook>>,
 }
 
-pub type CardsHook = Arc<dyn Fn(&mut [SeriesCard]) + Send + Sync>;
+pub type CardsHook = Arc<dyn Fn(&mut Vec<SeriesCard>) -> Vec<u64> + Send + Sync>;
 
 /// What a team tells the teams above it (#854), said on the bus rather than
 /// called, so the team below names none of them. A signal stays inside the
@@ -125,10 +127,11 @@ impl EventBus {
         job: Option<JobRef>,
         mut body: EventBody,
     ) -> Event {
+        let mut hidden = Vec::new();
         if let EventBody::SeriesChanged { series } = &mut body {
             let hook = recover_read(&self.cards_hook).clone();
             if let Some(hook) = hook {
-                hook(series);
+                hidden = hook(series);
             }
         }
         let event = Event {
@@ -190,6 +193,15 @@ impl EventBus {
             .collect();
         for l in listeners {
             l.on_event(event.clone());
+        }
+        // A card the change would have shown from a library that is not shown goes, the
+        // way a read leaves it out, in case it was on a page before.
+        if !hidden.is_empty() {
+            self.debug(
+                stage,
+                "series left out with the libraries not shown",
+                EventBody::SeriesRemoved { ids: hidden },
+            );
         }
         event
     }

@@ -469,6 +469,7 @@ core-computers-none-shown = 请至少选择一个要显示的资料库。
 core-computers-this-device-only = 只有这台电脑能更改它读取哪些电脑。
 core-computers-not-anibeam = 那里有响应，但不是 Anibeam。
 core-computers-too-new = 那台电脑运行的是更新版 Anibeam。请更新这台电脑以读取它。
+core-computers-seeded = 已添加在 tailnet 上找到的 { $count } 台电脑
 core-host-ticket-refused = 剧集链接已失效。请重新打开这一集。
 core-host-through-proxy = 那台电脑不会通过代理响应。请直接连接它的 Tailscale 地址。
 core-host-starting = 正在启动

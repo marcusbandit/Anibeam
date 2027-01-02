@@ -517,6 +517,12 @@ core-computers-none-shown = Wybierz co najmniej jedną bibliotekę do pokazania.
 core-computers-this-device-only = Tylko ten komputer decyduje, które komputery czyta.
 core-computers-not-anibeam = Coś tam odpowiedziało, ale to nie Anibeam.
 core-computers-too-new = Tamten komputer ma nowszy Anibeam. Zaktualizuj ten, aby go czytać.
+core-computers-seeded =
+    { $count ->
+        [one] Dodano { $count } komputer znaleziony w tailnecie
+        [few] Dodano { $count } komputery znalezione w tailnecie
+       *[many] Dodano { $count } komputerów znalezionych w tailnecie
+    }
 core-host-ticket-refused = Ten link do odcinka już nie działa. Otwórz odcinek ponownie.
 core-host-through-proxy = Tamten komputer nie odpowiada przez proxy. Połącz się bezpośrednio z jego adresem Tailscale.
 core-host-starting = Uruchamianie

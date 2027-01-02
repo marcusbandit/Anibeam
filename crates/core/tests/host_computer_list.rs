@@ -271,30 +271,53 @@ fn no_other_device_changes_which_computers_are_read() {
 
 #[test]
 fn a_desktop_with_no_list_starts_it_from_one_sweep_of_the_tailnet() {
+    let swept = |c: &anibeam_core::events::Collector| {
+        assert!(
+            c.wait_for(
+                |events| events
+                    .iter()
+                    .any(|e| matches!(e.body, EventBody::LibrariesChanged)),
+                Duration::from_secs(10),
+            ),
+            "the sweep did not end"
+        );
+    };
     let (dir, core, c) = common::open_core();
     core.set_tailscale_status(Some(stand::ALONE.to_vec()));
     let file = use_computers(&core, dir.path());
     assert!(!file.exists());
     core.seed_computers_from_tailnet();
-    assert!(
-        c.wait_for(
-            |events| events
-                .iter()
-                .any(|e| matches!(e.body, EventBody::LibrariesChanged)),
-            Duration::from_secs(10),
-        ),
-        "the sweep did not end"
-    );
-    // Nobody answered, and the list is written all the same, so it never sweeps again.
-    assert_eq!(saved(&file)["computers"], serde_json::json!([]));
+    swept(&c);
+    // Nobody answered (Tailscale not up yet, say): no list is written, so the next start
+    // sweeps again rather than leaving the computers out for good.
+    assert!(!file.exists(), "an empty sweep wrote the list");
+    // Once a run.
     core.seed_computers_from_tailnet();
+    assert_eq!(libraries_changed(&c), 1);
+
+    // The next start, with still no list, sweeps again.
+    let (next_dir, next, next_c) = common::open_core();
+    next.set_tailscale_status(Some(stand::ALONE.to_vec()));
+    next.use_computers(file.clone(), &next_dir.path().join("computers"), None)
+        .unwrap();
+    next.seed_computers_from_tailnet();
+    swept(&next_c);
+    assert!(!file.exists());
+
+    // A computer added by hand writes the list, which ends the sweeps, and no later start
+    // writes over it.
+    next.call(Call::AddComputer {
+        address: stand::NOBODY.into(),
+    })
+    .unwrap();
+    assert_eq!(saved(&file)["computers"].as_array().unwrap().len(), 1);
     let (other_dir, other, other_c) = common::open_core();
     other.set_tailscale_status(Some(stand::ALONE.to_vec()));
     other
         .use_computers(file.clone(), &other_dir.path().join("computers"), None)
         .unwrap();
     other.seed_computers_from_tailnet();
-    // Both return at once with a list already there: nothing was started to wait for.
-    assert_eq!(libraries_changed(&c), 1);
+    // It returns at once with a list already there: nothing was started to wait for.
     assert_eq!(libraries_changed(&other_c), 0);
+    assert_eq!(saved(&file)["computers"].as_array().unwrap().len(), 1);
 }

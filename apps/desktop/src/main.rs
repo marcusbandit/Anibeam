@@ -321,12 +321,7 @@ fn open_core(hold_host: bool) {
     // The computers this desktop reads, added by hand in Settings (#2353), before the start
     // so its first read has them. One that read the tailnet's Anibeams before starts its
     // list from one sweep of the tailnet; a sandbox under --root never sweeps.
-    let config = runtime::paths().config_dir();
-    if let Err(e) = core.use_computers(
-        config.join("computers.json"),
-        &config.join("computers"),
-        None,
-    ) {
+    if let Err(e) = core.use_saved_computers() {
         eprintln!("anibeam: {e}");
     }
     if runtime::args().root.is_none() {

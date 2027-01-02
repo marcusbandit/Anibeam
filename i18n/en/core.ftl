@@ -524,6 +524,11 @@ core-computers-none-shown = Pick at least one library to show.
 core-computers-this-device-only = Only this computer changes which computers it reads.
 core-computers-not-anibeam = Something answered there, but it is not Anibeam.
 core-computers-too-new = That computer runs a newer Anibeam. Update this one to read it.
+core-computers-seeded =
+    { $count ->
+        [one] Added { $count } computer found on the tailnet
+       *[other] Added { $count } computers found on the tailnet
+    }
 core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-through-proxy = That computer does not answer through a proxy. Connect directly to its Tailscale address.
 core-host-starting = Starting

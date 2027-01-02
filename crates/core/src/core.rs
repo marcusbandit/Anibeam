@@ -194,25 +194,35 @@ impl Core {
         crate::downloads::watch::listen(&downloads);
         // Every SeriesChanged, from whichever job or scan, carries what is
         // still downloading, the same as a list read does
-        // and where each lives when a host library is read (#1778)
+        // and where each lives when a host library is read (#1778). With this
+        // computer's library not shown (#2353), a card no shown host holds is
+        // left out as a read leaves it out, and goes out as removed instead.
         let weak = Arc::downgrade(&downloads);
         let hosts = Arc::downgrade(&host);
         services
             .bus
-            .set_cards_hook(Arc::new(move |cards: &mut [SeriesCard]| {
+            .set_cards_hook(Arc::new(move |cards: &mut Vec<SeriesCard>| {
                 if let Some(downloads) = weak.upgrade() {
                     crate::downloads::overlay(&downloads, cards);
                 }
-                if let Some(host) = hosts.upgrade() {
-                    let read = host::libraries::shown(&host).hosts;
-                    // A host's own card already says where it lives
-                    let local = cards
-                        .iter()
-                        .all(|c| crate::library::overlay::split(c.id).is_none());
-                    if local {
-                        crate::library::overlay::overlay_places(cards, &read);
-                    }
+                let Some(host) = hosts.upgrade() else {
+                    return Vec::new();
+                };
+                let shown = host::libraries::shown(&host);
+                // A host's own card already says where it lives
+                let local = cards
+                    .iter()
+                    .all(|c| crate::library::overlay::split(c.id).is_none());
+                if local {
+                    crate::library::overlay::overlay_places(cards, &shown.hosts);
                 }
+                if shown.here {
+                    return Vec::new();
+                }
+                let before: Vec<u64> = cards.iter().map(|c| c.id).collect();
+                crate::library::overlay::without_here(cards);
+                let kept: std::collections::HashSet<u64> = cards.iter().map(|c| c.id).collect();
+                before.into_iter().filter(|id| !kept.contains(id)).collect()
             }));
         let usage_on = services
             .store
@@ -319,19 +329,30 @@ impl Core {
             .add(address, |list| self.set_host_computers(list))
     }
 
+    /// [`Core::use_computers`] with the list and key in this core's config folder
+    /// ([`CorePaths::computers_path`]), as every desktop shell keeps them: the window, the
+    /// host service and the CLI read the same computers for the same root (#2353). No sweep
+    /// of the tailnet: only the window starts a list from one.
+    pub fn use_saved_computers(&self) -> Result<(), CoreError> {
+        let paths = &self.services.paths;
+        self.use_computers(paths.computers_path(), &paths.computers_key_dir(), None)
+    }
+
     /// Stops reading a saved computer, and forgets its key. Its cards go with the next read,
     /// and it goes from the libraries picked to show (#2353).
     pub fn forget_computer(&self, address: &str) -> Result<(), CoreError> {
         self.host
             .computers
             .forget(address, |list| self.set_host_computers(list))?;
-        host::computers::forgotten(&self.host, address)
+        host::computers::forgotten(&self.host, address);
+        Ok(())
     }
 
     /// Starts the saved list of a desktop that read the tailnet's Anibeams before they were
     /// added by hand (#2353): when [`Core::use_computers`] found no file, one sweep of the
-    /// tailnet adds each that answers, and the file is written even when none does. Once
-    /// ever; off the caller's thread, ending in `LibrariesChanged`. Never under a sandbox.
+    /// tailnet adds each that answers. The file is written only when one does, so a start
+    /// whose sweep found none (Tailscale not up yet) leaves it missing to sweep again next
+    /// start. Off the caller's thread, ending in `LibrariesChanged`. Never under a sandbox.
     pub fn seed_computers_from_tailnet(&self) {
         host::computers::seed_from_tailnet(&self.host);
     }

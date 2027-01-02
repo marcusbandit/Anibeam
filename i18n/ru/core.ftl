@@ -519,6 +519,12 @@ core-computers-none-shown = Выберите хотя бы одну библио
 core-computers-this-device-only = Только этот компьютер решает, какие компьютеры он читает.
 core-computers-not-anibeam = Там что-то ответило, но это не Anibeam.
 core-computers-too-new = На том компьютере более новый Anibeam. Обновите этот, чтобы читать его.
+core-computers-seeded =
+    { $count ->
+        [one] Добавлен { $count } компьютер из tailnet
+        [few] Добавлено { $count } компьютера из tailnet
+       *[many] Добавлено { $count } компьютеров из tailnet
+    }
 core-host-ticket-refused = Эта ссылка на серию больше не работает. Откройте серию снова.
 core-host-through-proxy = Тот компьютер не отвечает через прокси. Подключитесь напрямую к его адресу Tailscale.
 core-host-starting = Запуск

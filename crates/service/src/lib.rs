@@ -127,6 +127,11 @@ pub fn start_serving(
 ) -> Result<(), anibeam_core::CoreError> {
     use anibeam_core::{Call, Reply, TorrentMode};
     core.hold_host(true);
+    // The computers the window added, so a call the CLI hands the service finds them too
+    // (#2353). A device key that does not read leaves them unsigned.
+    if let Err(e) = core.use_saved_computers() {
+        eprintln!("anibeam: the computers: {e}");
+    }
     core.start()?;
     if !sandbox
         && let Ok(Reply::Downloads { status }) = core.call(Call::GetDownloads)

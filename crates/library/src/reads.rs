@@ -96,9 +96,15 @@ fn shown(library: &Library) -> crate::ShownLibraries {
     }
 }
 
-/// The host libraries shown, as last read; empty with no host team or none read.
+/// Every host library as last read, shown or not; empty with no host team or none read.
+/// For one series opened by its id (history, a restored page, a link): the pick of which
+/// libraries show is for the lists (#2353), so a page opens whichever computer holds it.
 fn host_libraries(library: &Library) -> std::sync::Arc<Vec<overlay::HostLibrary>> {
-    shown(library).hosts
+    library
+        .hosts
+        .get()
+        .map(|h| h.libraries())
+        .unwrap_or_default()
 }
 
 fn load_kept(library: &Library) -> Result<Loaded, CoreError> {

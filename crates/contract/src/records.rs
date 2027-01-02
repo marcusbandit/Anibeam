@@ -373,8 +373,13 @@ pub struct LibrarySource {
     /// an episode sent to it or an edit.
     pub paired: bool,
     pub state: SourceState,
-    /// Shown now, by this run's pick or else the default.
+    /// Shown now, by this run's pick or else the default. This computer's is also shown,
+    /// picked or not, when no computer picked could be read (`fallback`).
     pub shown: bool,
+    /// This computer's library is shown only because no computer picked could be read, so
+    /// the page is not empty; it was not picked. False on every other row.
+    #[serde(default)]
+    pub fallback: bool,
     /// Shown by default, as the preferences say.
     pub by_default: bool,
     /// When it was last asked and when it last answered: Unix seconds, 0 for never.

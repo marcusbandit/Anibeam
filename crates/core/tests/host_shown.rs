@@ -155,7 +155,78 @@ fn a_computer_away_with_nothing_kept_falls_back_to_this_one() {
     assert_eq!(stand::titles(&core), titles(&["Mine"]));
     let rows = stand::computers(&core);
     assert_eq!(rows[1].state, SourceState::Offline);
-    assert!(!rows[0].shown, "the pick itself is kept");
+    // The row says this computer's shows, and that it is only for want of another.
+    assert!(rows[0].shown && rows[0].fallback, "{:?}", rows[0]);
+    assert!(!rows[1].fallback);
+    // Picked, it is shown for its own sake.
+    pick(&core, true, &[&away]).unwrap();
+    let rows = stand::computers(&core);
+    assert!(rows[0].shown && !rows[0].fallback, "{:?}", rows[0]);
+}
+
+fn id_of(cards: &[SeriesCard], title: &str) -> u64 {
+    cards.iter().find(|c| c.title == title).unwrap().id
+}
+
+/// The ids every `SeriesChanged` and every `SeriesRemoved` since event `from` named.
+fn told(c: &Collector, from: usize) -> (Vec<u64>, Vec<u64>) {
+    let (mut changed, mut removed) = (Vec::new(), Vec::new());
+    for e in &c.events()[from..] {
+        match &e.body {
+            EventBody::SeriesChanged { series } => changed.extend(series.iter().map(|s| s.id)),
+            EventBody::SeriesRemoved { ids } => removed.extend(ids.iter().copied()),
+            _ => {}
+        }
+    }
+    (changed, removed)
+}
+
+#[test]
+fn a_change_here_is_left_out_while_this_computer_is_not_shown() {
+    let t = three();
+    let core = &t.core;
+    let mine = id_of(&stand::library(core), "Mine");
+    let change = || {
+        core.call(Call::SetHidden {
+            series: mine,
+            hidden: false,
+        })
+        .unwrap()
+    };
+
+    pick(core, false, &[&t.bee]).unwrap();
+    let from = t.c.events().len();
+    change();
+    let (changed, removed) = told(&t.c, from);
+    assert!(!changed.contains(&mine), "sent as changed: {changed:?}");
+    assert!(removed.contains(&mine), "not sent as gone: {removed:?}");
+    assert_eq!(stand::titles(core), titles(&["Bee"]));
+
+    pick(core, true, &[&t.bee]).unwrap();
+    let from = t.c.events().len();
+    change();
+    let (changed, removed) = told(&t.c, from);
+    assert!(changed.contains(&mine), "not sent as changed: {changed:?}");
+    assert!(!removed.contains(&mine), "sent as gone: {removed:?}");
+}
+
+#[test]
+fn a_page_opens_whichever_library_holds_it() {
+    let t = three();
+    let core = &t.core;
+    let cards = stand::library(core);
+    let (mine, sea) = (id_of(&cards, "Mine"), id_of(&cards, "Sea"));
+
+    // Neither is in the lists, and both pages open all the same: from history, a page put
+    // back at launch, or a link.
+    pick(core, false, &[&t.bee]).unwrap();
+    assert_eq!(stand::titles(core), titles(&["Bee"]));
+    for (id, title) in [(mine, "Mine"), (sea, "Sea")] {
+        match core.call(Call::GetSeries { series: id }) {
+            Ok(Reply::SeriesDetail { detail }) => assert_eq!(detail.card.title, title),
+            other => panic!("{title}: {other:?}"),
+        }
+    }
 }
 
 #[test]

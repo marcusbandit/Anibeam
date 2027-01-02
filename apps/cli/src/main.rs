@@ -181,10 +181,16 @@ fn try_open(root: Option<&Path>) -> Result<Arc<Core>, CoreError> {
 }
 
 fn open(root: Option<&Path>) -> Arc<Core> {
-    try_open(root).unwrap_or_else(|e| {
+    let core = try_open(root).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2);
-    })
+    });
+    // The computers the desktop added for this root, so AddComputer, PairComputer and the
+    // rest work here too (#2353). A device key that does not read leaves them unsigned.
+    if let Err(e) = core.use_saved_computers() {
+        eprintln!("anibeam-cli: {e}");
+    }
+    core
 }
 
 /// `anibeam-cli serve`: the same host service `anibeam serve` runs, at the same lock and

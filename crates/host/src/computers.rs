@@ -135,8 +135,22 @@ impl Computers {
         apply: impl FnOnce(Vec<Computer>),
         edit: impl FnOnce(&mut Vec<Computer>),
     ) -> Result<(), CoreError> {
+        self.change_when(|_| true, apply, edit).map(|_| ())
+    }
+
+    /// [`Computers::change`], only when `when` holds for the list as kept, asked under the
+    /// same lock. Whether it changed.
+    fn change_when(
+        &self,
+        when: impl FnOnce(&Kept) -> bool,
+        apply: impl FnOnce(Vec<Computer>),
+        edit: impl FnOnce(&mut Vec<Computer>),
+    ) -> Result<bool, CoreError> {
         let mut kept = lock(&self.kept);
         let kept = kept.as_mut().ok_or_else(not_read)?;
+        if !when(kept) {
+            return Ok(false);
+        }
         let mut next = kept.list.clone();
         edit(&mut next);
         let bytes = serde_json::to_vec(&Saved {
@@ -146,7 +160,7 @@ impl Computers {
             .map_err(|e| CoreError::internal(format!("computers: {e}")))?;
         kept.list = next.clone();
         apply(next);
-        Ok(())
+        Ok(true)
     }
 
     /// Saves a computer to read. One already saved stays as it is, paired or not.
@@ -249,13 +263,16 @@ pub fn list(host: &Host) -> Vec<LibrarySource> {
     let libs = &host.libraries;
     let pick = libs.pick(host);
     let default = libs.default_pick(host);
+    // What the pages show, which has this computer's when nothing picked could be read
+    let here = libraries::shown(host).here;
     let mut rows = vec![LibrarySource {
         address: String::new(),
         name: anibeam_foundation::machine::hostname(),
         here: true,
         paired: true,
         state: SourceState::Online,
-        shown: pick.here,
+        shown: here,
+        fallback: here && !pick.here,
         by_default: default.here,
         checked_at: 0,
         answered_at: 0,
@@ -281,6 +298,7 @@ pub fn list(host: &Host) -> Vec<LibrarySource> {
             paired: seen.paired,
             state,
             shown: pick.shows(&base),
+            fallback: false,
             by_default: default.shows(&base),
             checked_at: seen.checked_at,
             answered_at: seen.answered_at,
@@ -317,11 +335,19 @@ pub fn set_shown(host: &Arc<Host>, here: bool, computers: &[String]) -> Result<R
 }
 
 /// A computer was forgotten: it goes from this run's pick and from the default, and the
-/// pages read the library again.
-pub fn forgotten(host: &Arc<Host>, address: &str) -> Result<(), CoreError> {
-    let base = parse(address)?.base_url();
+/// pages read the library again. The computer is already gone from the list by now, so a
+/// default that could not be pruned is logged rather than failing the forget; the address
+/// left in it matches no computer and hides nothing.
+pub fn forgotten(host: &Arc<Host>, address: &str) {
+    let base = match parse(address) {
+        Ok(address) => address.base_url(),
+        Err(e) => {
+            tracing::warn!("computers: the forgotten {address} does not read: {e}");
+            return;
+        }
+    };
     host.libraries.forget_from_pick(&base);
-    let preferences = host.services.store.write(move |c| {
+    let pruned = host.services.store.write(move |c| {
         let mut p = prefs::load_preferences(c)?;
         let before = p.library_off_computers.len();
         p.library_off_computers
@@ -331,16 +357,21 @@ pub fn forgotten(host: &Arc<Host>, address: &str) -> Result<(), CoreError> {
             prefs::save_preferences(c, &p)?;
         }
         Ok(changed.then_some(p))
-    })?;
-    if let Some(p) = preferences {
-        prefs::changed(&host.services, p)?;
+    });
+    match pruned {
+        Ok(Some(p)) => {
+            if let Err(e) = prefs::changed(&host.services, p) {
+                tracing::warn!("computers: the default without {address} was not announced: {e}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!("computers: {address} could not leave the default: {e}"),
     }
     host.services.bus.debug(
         Stage::Library,
         "a computer was forgotten",
         EventBody::LibrariesChanged,
     );
-    Ok(())
 }
 
 /// `TestComputer`: asks the computer at `address` once whether it serves its library to
@@ -425,8 +456,10 @@ fn failed(e: &CoreError, name: String) -> ComputerTest {
 }
 
 /// Starts the list of a desktop that read the tailnet's Anibeams before they were added by
-/// hand (#2353): once, when there was no list, every trusted Anibeam that answers on the
-/// tailnet is added, and the list is written even when none does, so this never runs again.
+/// hand (#2353): when there was no list, every trusted Anibeam that answers on the tailnet
+/// is added. The list is written only when the sweep found one; with none (Tailscale not up
+/// yet, say) the file stays missing and the next start sweeps again, until a sweep finds one
+/// or a computer is added by hand. A list already there is never swept or written over.
 /// Nobody loses a computer they read. Off the caller's thread; ends in `LibrariesChanged`.
 pub fn seed_from_tailnet(host: &Arc<Host>) {
     if !host.computers.take_fresh() {
@@ -436,42 +469,49 @@ pub fn seed_from_tailnet(host: &Arc<Host>) {
     let handle = host.services.handle.clone();
     handle.spawn(async move {
         let found = libraries::sweep(&host).await;
-        let seeded = host.clone();
-        let done = tokio::task::spawn_blocking(move || {
-            let n = found.len();
-            seeded
-                .computers
-                .change(
-                    |list| libraries::name_computers(&seeded, list, true),
-                    |list| {
-                        for address in found {
-                            if !list.iter().any(|c| c.address == address) {
-                                list.push(Computer {
-                                    address,
-                                    key: String::new(),
-                                });
+        let added = if found.is_empty() {
+            0
+        } else {
+            let seeded = host.clone();
+            let done = tokio::task::spawn_blocking(move || {
+                let n = found.len();
+                // A list written while the sweep ran (a computer added by hand, or another
+                // Anibeam on the same folder) is the person's: it is left as it is.
+                seeded
+                    .computers
+                    .change_when(
+                        |kept| !kept.file.exists(),
+                        |list| libraries::name_computers(&seeded, list, true),
+                        |list| {
+                            for address in found {
+                                if !list.iter().any(|c| c.address == address) {
+                                    list.push(Computer {
+                                        address,
+                                        key: String::new(),
+                                    });
+                                }
                             }
-                        }
-                    },
-                )
-                .map(|()| n)
-        })
-        .await;
-        let added = match done {
-            Ok(Ok(n)) => n,
-            Ok(Err(e)) => {
-                tracing::warn!("computers: the tailnet's could not be kept: {e}");
-                0
-            }
-            Err(e) => {
-                tracing::warn!("computers: the sweep of the tailnet stopped: {e}");
-                0
+                        },
+                    )
+                    .map(|changed| if changed { n } else { 0 })
+            })
+            .await;
+            match done {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
+                    tracing::warn!("computers: the tailnet's could not be kept: {e}");
+                    0
+                }
+                Err(e) => {
+                    tracing::warn!("computers: the sweep of the tailnet stopped: {e}");
+                    0
+                }
             }
         };
         if added > 0 {
             host.services.bus.info(
                 Stage::Library,
-                format!("Added {added} computers found on the tailnet"),
+                anibeam_contract::i18n::tr("core-computers-seeded", &[("count", added.into())]),
                 EventBody::LibrariesChanged,
             );
         } else {

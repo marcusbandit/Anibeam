@@ -501,6 +501,7 @@ core-computers-none-shown = 表示するライブラリを1つ以上選んでく
 core-computers-this-device-only = 読むパソコンを変えられるのはこのパソコンだけです。
 core-computers-not-anibeam = 応答はありましたが、Anibeam ではありません。
 core-computers-too-new = そのパソコンは新しい Anibeam を使っています。読むにはこちらを更新してください。
+core-computers-seeded = tailnet で見つかったパソコンを { $count } 台追加しました
 core-host-ticket-refused = エピソードへのリンクが使えなくなりました。エピソードをもう一度開いてください。
 core-host-through-proxy = そのパソコンはプロキシ経由では応答しません。Tailscaleアドレスに直接接続してください。
 core-host-starting = 起動中
