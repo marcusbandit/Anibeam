@@ -203,6 +203,15 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
     }
 }
 
+/// Leaves this device's own library out (#2353): a card no host holds goes, and the rest
+/// say only where the hosts hold them. After [`overlay_cards`], which puts the places on.
+pub fn without_here(cards: &mut Vec<SeriesCard>) {
+    cards.retain(|c| c.places.iter().any(|p| p.holder == Holder::Host));
+    for card in cards.iter_mut() {
+        card.places.retain(|p| p.holder != Holder::Here);
+    }
+}
+
 /// Lays the host libraries over cards already made, places only: for a card a scan just
 /// changed, which goes out on the bus without the read that adds the host's own cards.
 /// Hands back the host series no card here is, by the host's place in `hosts`.
@@ -948,6 +957,28 @@ mod tests {
         let before = cards.clone();
         overlay_cards(&mut cards, &[], SystemTime::UNIX_EPOCH);
         assert_eq!(cards, before);
+    }
+
+    #[test]
+    fn without_here_only_what_a_host_holds_stays() {
+        let mut cards = vec![local(1, "Shared", Some(5), 3), local(2, "Mine", None, 2)];
+        let hosts = [host(
+            1,
+            "desk",
+            vec![
+                wire_series(10, "Shared on host", Some(5), &[1.0, 2.0]),
+                wire_series(11, "Theirs", None, &[1.0]),
+            ],
+        )];
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        without_here(&mut cards);
+        let titles: Vec<&str> = cards.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Shared", "Theirs"]);
+        assert!(
+            cards
+                .iter()
+                .all(|c| c.places.iter().all(|p| p.holder == Holder::Host))
+        );
     }
 
     #[test]

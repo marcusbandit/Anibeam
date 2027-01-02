@@ -44,3 +44,4 @@ pub mod watcher;
 pub use team::Hosts;
 pub use team::Incoming;
 pub use team::Library;
+pub use team::ShownLibraries;

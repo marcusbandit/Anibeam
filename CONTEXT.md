@@ -414,7 +414,7 @@ The six digits both sides show during a pairing, made from both device keys and 
 _Avoid_: PIN, passcode, verification code
 
 **Host library**:
-Another Anibeam's library as this device last read it from that tailnet host's snapshot, laid over this device's own: a series both hold is one card, an episode both hold is one row, and what only the host holds plays from the host directly. Nothing of it goes into this device's tables; it is read when the core starts and when a library page opens, never on a timer.
+Another Anibeam's library as this device last read it from the snapshot of a computer a person added by hand, laid over this device's own: a series both hold is one card, an episode both hold is one row, and what only the host holds plays from the host directly. Nothing of it goes into this device's tables; it is read when the core starts and when a library page opens, never on a timer. Which host libraries Library and Home show, and whether this device's own shows beside them, is picked for the run or else the default in Settings.
 _Avoid_: remote library, shared library, synced library
 
 **Place**:

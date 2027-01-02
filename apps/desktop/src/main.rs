@@ -318,6 +318,20 @@ fn open_core(hold_host: bool) {
     }
     // This window has PairAsk.qml; the headless service has nowhere to show a request.
     core.show_pairings(true);
+    // The computers this desktop reads, added by hand in Settings (#2353), before the start
+    // so its first read has them. One that read the tailnet's Anibeams before starts its
+    // list from one sweep of the tailnet; a sandbox under --root never sweeps.
+    let config = runtime::paths().config_dir();
+    if let Err(e) = core.use_computers(
+        config.join("computers.json"),
+        &config.join("computers"),
+        None,
+    ) {
+        eprintln!("anibeam: {e}");
+    }
+    if runtime::args().root.is_none() {
+        core.seed_computers_from_tailnet();
+    }
     // What's new: whether the app started here before and the version it last logged, read
     // now because the Door's start logs this run's.
     let starts = core.earlier_starts();
