@@ -11,8 +11,8 @@ Panel {
     objectName: "settings-computers"
     title: words.t("settings-computers-title")
 
-    property var rows: []
-    readonly property var computers: rows.slice(1)
+    property var listed: []
+    readonly property var computers: listed.slice(1)
     // Each address's last test answer in words, and the addresses a test is out for
     property var tested: ({})
     property var testing: ({})
@@ -23,7 +23,7 @@ Panel {
 
     function reload() {
         var r = Door.call("ListComputers", {})
-        if (!r.error) rows = r.reply.computers
+        if (!r.error) listed = r.reply.computers
     }
     function add() {
         var text = address.text.trim()
@@ -32,7 +32,7 @@ Panel {
         if (r.error) { address.invalid = true; frame.fail(r.error); return }
         address.invalid = false
         address.text = ""
-        rows = r.reply.computers
+        listed = r.reply.computers
     }
     function withKey(map, key, value) {
         var m = {}
@@ -64,7 +64,12 @@ Panel {
     }
     function pair(at) {
         var r = Door.call("PairComputer", { address: at, name: "" })
-        if (r.error) { frame.fail(r.error); return }
+        // Pairing's own words, with why the computer did not pair, not the host's general line
+        if (r.error) {
+            var why = frame.errorText(r.error)
+            frame.toast(words.t("settings-computers-pair-failed", { reason: why }), 8, "", null, String(r.error.message || "") !== why ? String(r.error.message || "") : "")
+            return
+        }
         pairing = { address: at, code: r.reply.offer.code, host: r.reply.offer.host }
         pairLine = ""
         pairSheet.present()
@@ -100,7 +105,7 @@ Panel {
         var off = (Door.preferences.library_off_computers || []).slice()
         if (i === 0) offHere = !on
         else {
-            var at = rows[i].address, k = off.indexOf(at)
+            var at = listed[i].address, k = off.indexOf(at)
             if (on && k >= 0) off.splice(k, 1)
             if (!on && k < 0) off.push(at)
         }
@@ -165,7 +170,7 @@ Panel {
             onForgetAccepted: {
                 var r = Door.call("ForgetComputer", { address: modelData.address })
                 if (r.error) { frame.fail(r.error); return }
-                panel.rows = r.reply.computers
+                panel.listed = r.reply.computers
             }
         }
     }
@@ -184,7 +189,7 @@ Panel {
         topPadding: theme.space(1); bottomPadding: theme.space(3.5)
         spacing: theme.space(1.5)
         Repeater {
-            model: panel.rows
+            model: panel.listed
             ToggleChip {
                 required property var modelData
                 required property int index

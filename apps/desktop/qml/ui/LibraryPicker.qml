@@ -1,9 +1,11 @@
-// Show libraries (#2353), on Library and Home: a button that opens a popover with this
-// computer and each computer added in Settings, each a switch written as a chip. What is
-// picked holds for the run; the default is in Settings, Connections. A computer away or
-// waiting to be paired is dimmed, says so, and has Try again, and its cards are the ones it
-// last held. The core filters, and falls back to this computer when nothing picked holds
-// anything, so a page is never empty for a pick. Hidden while no computer is added.
+// Show libraries (#2353), on Library and Home: a round icon button, so it sits beside the
+// search and the headings' actions without pushing them onto a row of their own, that opens
+// a popover with this computer and each computer added in Settings, each a switch written as
+// a chip. What is picked holds for the run; the default is in Settings, Connections. A
+// computer away or waiting to be paired is dimmed, says so, and has Try again, and its cards
+// are the ones it last held. The core filters, and falls back to this computer when nothing
+// picked holds anything, so a page is never empty for a pick; this computer's row then says
+// so. Hidden while no computer is added.
 import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
@@ -25,7 +27,8 @@ Item {
         if (!r.error) rows = r.reply.computers
     }
     function pick(i, on) {
-        var here = i === 0 ? on : rows[0].shown
+        // This computer shown only for want of another was not picked: it stays unpicked
+        var here = i === 0 ? on : rows[0].shown && !rows[0].fallback
         var list = []
         for (var k = 1; k < rows.length; k++) {
             var shown = k === i ? on : rows[k].shown
@@ -46,9 +49,11 @@ Item {
     Button {
         id: button
         objectName: "library-picker-button"
-        msg: "library-picker-button"
         icon: "monitor"
+        round: true
+        accessibleName: words.t("library-picker-button")
         onClicked: pop.opened ? pop.close() : pop.open()
+        Tooltip { msg: "library-picker-button" }
 
         QC.Popup {
             id: pop
@@ -90,9 +95,12 @@ Item {
                             onToggled: function(on) { root.pick(line.index, on) }
                         }
                         Label {
-                            visible: line.away
+                            objectName: "library-picker-line-" + line.index
+                            visible: line.away || line.modelData.fallback === true
                             anchors.verticalCenter: parent.verticalCenter
-                            text: line.modelData.state === "PairFirst" ? words.t("settings-computers-state-pair-first") : words.t("library-picker-away")
+                            text: line.modelData.fallback === true ? words.t("library-picker-fallback")
+                                : line.modelData.state === "PairFirst" ? words.t("settings-computers-state-pair-first")
+                                : words.t("library-picker-away")
                             color: theme.textDim
                             font.pointSize: theme.typeSmall
                         }

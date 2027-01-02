@@ -1216,9 +1216,10 @@ Item {
     }
     Connections { target: scroll; function onContentYChanged() { recHover.close() } }
 
-    // Which libraries show (#2353), over the hero's top corner; hidden while no computer is
-    // added. Outside the scroll, so it stays in reach over an empty library too.
+    // Which libraries show (#2353) over an empty library, where the scroll and its picker are
+    // not up; hidden while no computer is added.
     LibraryPicker {
+        visible: page.libraryEmpty && any
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: theme.space(4)
@@ -1240,6 +1241,21 @@ Item {
         // beside it. The arrows step through the series, and Continue steps with them; every
         // eight seconds it moves on by itself, and only the pointer on its words or its two
         // buttons holds it. Each step crossfades.
+        // Which libraries show (#2353), at the column's right edge: over the hero's top corner,
+        // or with no hero a row of its own above the first heading, so it never sits on a
+        // heading's See all. Scrolls with the page; hidden while no computer is added.
+        Item {
+            id: pickerRow
+            width: parent.width
+            height: !homePicker.any || hero.visible ? 0 : homePicker.height + theme.space(4)
+            z: 2
+            LibraryPicker {
+                id: homePicker
+                anchors.right: parent.right
+                y: theme.space(4)
+            }
+        }
+
         Item {
             id: hero
             objectName: "home-hero"

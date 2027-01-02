@@ -438,13 +438,16 @@ Item {
             clearObjectName: page.franchiseId !== "" ? "clear-franchise" : "clear-genre"
             onCleared: page.franchiseId !== "" ? page.clearFranchise() : page.clearGenre()
 
-            // Which libraries show (#2353); hidden while no computer is added
-            LibraryPicker { anchors.verticalCenter: parent.verticalCenter }
+            // Which libraries show (#2353); hidden while no computer is added. The search
+            // gives up the picker's width, so the trailing side is no wider than without it
+            // and the tabs keep their place on the title's row.
+            LibraryPicker { id: picker; anchors.verticalCenter: parent.verticalCenter }
             SearchField {
                 id: search
                 objectName: "library-search"
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(theme.space(72), Math.max(theme.space(40), head.width * 0.24))
+                width: Math.max(theme.space(40), Math.min(theme.space(72), Math.max(theme.space(40), head.width * 0.24))
+                                - (picker.visible ? picker.width + theme.space(2.5) : 0))
                 placeholder: words.t("library-search-placeholder")
                 onTextChanged: queryDebounce.restart()
                 onCleared: { queryDebounce.stop(); page.query = ""; page.syncProps(); page.reload() }
