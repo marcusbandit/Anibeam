@@ -252,6 +252,8 @@ fn the_spec_document_imports_and_a_second_import_changes_nothing() {
                 track_open_menu_on_add: true,
                 track_show_airing_time: true,
                 browse_show_recommended: true,
+                library_off_here: false,
+                library_off_computers: Vec::new(),
             }
         ),
         other => panic!("{other:?}"),
@@ -342,6 +344,8 @@ fn a_private_export_round_trips_into_a_fresh_core() {
         track_open_menu_on_add: true,
         track_show_airing_time: true,
         browse_show_recommended: true,
+        library_off_here: false,
+        library_off_computers: Vec::new(),
     };
     core.call(Call::SetPreferences {
         preferences: preferences.clone(),

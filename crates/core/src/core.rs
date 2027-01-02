@@ -204,7 +204,7 @@ impl Core {
                     crate::downloads::overlay(&downloads, cards);
                 }
                 if let Some(host) = hosts.upgrade() {
-                    let read = host.libraries.libraries();
+                    let read = host::libraries::shown(&host).hosts;
                     // A host's own card already says where it lives
                     let local = cards
                         .iter()
@@ -286,18 +286,11 @@ impl Core {
     /// Reads these computers beside what the tailnet finds (#1919): a phone, which cannot
     /// list its tailnet, names the ones its person saved. Read at once when reading is on.
     pub fn set_host_computers(&self, computers: Vec<host::reach::Computer>) {
-        self.host.libraries.set_computers(computers);
-        // What each held at its last read shows now, before any of them answers. The queue
-        // is read once, and saved as the list left it.
-        crate::host::libraries::load_queue(&self.host);
-        crate::host::libraries::save_queue(&self.host);
-        crate::host::libraries::lay_kept(&self.host);
-        // This device's own finishes go to the computers holding the show (#1919)
-        crate::host::libraries::listen(&self.host);
-        // Before the start, whose own read has them
-        if self.started.load(Ordering::SeqCst) {
-            crate::host::libraries::read(&self.host, true);
-        }
+        // What each held at its last read shows now, before any of them answers, and this
+        // device's own finishes go to the computers holding the show (#1919). Read now only
+        // after the start, whose own read has them.
+        let read = self.started.load(Ordering::SeqCst);
+        crate::host::libraries::name_computers(&self.host, computers, read);
     }
 
     /// Reads the computers saved in `file` (#1919), reached through the host client and
@@ -326,11 +319,21 @@ impl Core {
             .add(address, |list| self.set_host_computers(list))
     }
 
-    /// Stops reading a saved computer, and forgets its key. Its cards go with the next read.
+    /// Stops reading a saved computer, and forgets its key. Its cards go with the next read,
+    /// and it goes from the libraries picked to show (#2353).
     pub fn forget_computer(&self, address: &str) -> Result<(), CoreError> {
         self.host
             .computers
-            .forget(address, |list| self.set_host_computers(list))
+            .forget(address, |list| self.set_host_computers(list))?;
+        host::computers::forgotten(&self.host, address)
+    }
+
+    /// Starts the saved list of a desktop that read the tailnet's Anibeams before they were
+    /// added by hand (#2353): when [`Core::use_computers`] found no file, one sweep of the
+    /// tailnet adds each that answers, and the file is written even when none does. Once
+    /// ever; off the caller's thread, ending in `LibrariesChanged`. Never under a sandbox.
+    pub fn seed_computers_from_tailnet(&self) {
+        host::computers::seed_from_tailnet(&self.host);
     }
 
     /// Saves the computer at `address` and asks it to pair, as `name`. The code comes back
@@ -357,6 +360,7 @@ impl Core {
     /// Reaches the computers named with [`Core::set_host_computers`] through the shell's
     /// own client, which signs where a computer asks for it.
     pub fn set_host_reach(&self, reach: Arc<dyn host::reach::Reach>) {
+        self.host.computers.set_reach(reach.clone());
         self.host.libraries.set_reach(reach);
     }
 
@@ -369,6 +373,13 @@ impl Core {
     /// Asks the hosts for posters this many pixels wide, as the shell draws them.
     pub fn set_host_poster_width(&self, width: u32) {
         self.host.libraries.set_poster_width(width);
+    }
+
+    /// `ListComputers`' reply: this computer first, then each added computer (#2353).
+    fn computers(&self) -> Reply {
+        Reply::Computers {
+            computers: host::computers::list(&self.host),
+        }
     }
 
     /// How the last read of each named computer went, in the order they were named.
@@ -734,6 +745,23 @@ impl Core {
         // Nor does it make this device read the hosts it reads.
         if matches!(call, Call::LookAtHosts) {
             return Ok(Reply::Ok);
+        }
+        // Nor change which computers this device reads or which libraries it shows (#2353).
+        if matches!(
+            call,
+            Call::ListComputers
+                | Call::AddComputer { .. }
+                | Call::ForgetComputer { .. }
+                | Call::TestComputer { .. }
+                | Call::PairComputer { .. }
+                | Call::TrustComputer { .. }
+                | Call::RetryComputers
+                | Call::SetShownLibraries { .. }
+        ) {
+            return Err(CoreError::invalid(
+                "computers",
+                crate::i18n::tr("core-computers-this-device-only", &[]),
+            ));
         }
         // Nor send a download or an episode on to one of them (#1779).
         if crate::host::targets::aims_at_a_host(&call) {
@@ -1432,6 +1460,46 @@ impl Core {
             Call::LookAtHosts => {
                 host::libraries::read(&self.host, false);
                 Ok(Reply::Ok)
+            }
+            // The computers added by hand, and which libraries are shown (#2353)
+            Call::ListComputers => Ok(self.computers()),
+            Call::AddComputer { address } => {
+                self.add_computer(&address)?;
+                self.services.bus.debug(
+                    Stage::Library,
+                    "a computer was added",
+                    EventBody::LibrariesChanged,
+                );
+                Ok(self.computers())
+            }
+            Call::ForgetComputer { address } => {
+                self.forget_computer(&address)?;
+                Ok(self.computers())
+            }
+            Call::TestComputer { address } => host::computers::test(&self.host, &address),
+            Call::PairComputer { address, name } => {
+                let name = match name.trim() {
+                    "" => crate::foundation::machine::hostname(),
+                    name => name.to_string(),
+                };
+                let offer = self.pair_computer(&address, &name)?;
+                Ok(Reply::ComputerPairing {
+                    offer: PairOffer {
+                        code: offer.code,
+                        host: offer.host,
+                        lasts: offer.lasts,
+                    },
+                })
+            }
+            Call::TrustComputer { trust } => Ok(Reply::ComputerPaired {
+                paired: self.trust_computer(trust)?.is_some(),
+            }),
+            Call::RetryComputers => {
+                self.read_hosts_now();
+                Ok(Reply::Ok)
+            }
+            Call::SetShownLibraries { here, computers } => {
+                host::computers::set_shown(&self.host, here, &computers)
             }
             Call::ListTargets => Ok(Reply::Targets {
                 hosts: host::targets::list(&self.host),

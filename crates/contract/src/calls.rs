@@ -464,6 +464,46 @@ pub enum Call {
         to: Target,
         copy: bool,
     },
+    // The libraries this device can show (#2353): this computer first, then each computer
+    // added by hand, with how its last read went and whether it is shown. Replies
+    // `Computers`.
+    ListComputers,
+    // Adds a computer to read, by its address (`desk:8790`, `100.64.0.2:8790`). One already
+    // added stays as it is. Replies `Computers`.
+    AddComputer {
+        address: String,
+    },
+    // Stops reading an added computer and forgets its key; its cards go. Replies
+    // `Computers`.
+    ForgetComputer {
+        address: String,
+    },
+    // Asks the computer at `address` once whether it serves its library to this device,
+    // added or not. Waits on the network. Replies `ComputerTested`.
+    TestComputer {
+        address: String,
+    },
+    // Adds the computer and asks it to pair, as `name` (empty: this computer's name).
+    // Replies `ComputerPairing` once the code is on both screens.
+    PairComputer {
+        address: String,
+        name: String,
+    },
+    // This device's answer to the pairing on screen. Trusting waits up to two minutes for
+    // the person at the computer, so a shell sends it off its UI thread. Replies
+    // `ComputerPaired`.
+    TrustComputer {
+        trust: bool,
+    },
+    // Reads every added computer again now. Replies `Ok`; ends in `HostsRead`.
+    RetryComputers,
+    // Which libraries Library and Home show for the rest of this run: this computer's
+    // when `here`, and the added computers named by address. Nothing at all is refused.
+    // Replies `Computers` and emits `LibrariesChanged`.
+    SetShownLibraries {
+        here: bool,
+        computers: Vec<String>,
+    },
     /// The devices on the tailnet as `tailscale status` last named them, each
     /// with whether the host answers it, and the people they belong to. Never waits on `tailscale`: it starts
     /// a fresh read, which arrives as `TailnetDevicesChanged`. Empty until the
@@ -1236,6 +1276,14 @@ impl Call {
             Call::TargetHas { .. } => "TargetHas",
             Call::ListTargetTorrents { .. } => "ListTargetTorrents",
             Call::SendToHost { .. } => "SendToHost",
+            Call::ListComputers => "ListComputers",
+            Call::AddComputer { .. } => "AddComputer",
+            Call::ForgetComputer { .. } => "ForgetComputer",
+            Call::TestComputer { .. } => "TestComputer",
+            Call::PairComputer { .. } => "PairComputer",
+            Call::TrustComputer { .. } => "TrustComputer",
+            Call::RetryComputers => "RetryComputers",
+            Call::SetShownLibraries { .. } => "SetShownLibraries",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",
@@ -1410,6 +1458,22 @@ pub enum Reply {
     },
     SeriesDetail {
         detail: Box<SeriesDetail>,
+    },
+    // What `ListComputers` found, this computer first (#2353).
+    Computers {
+        computers: Vec<LibrarySource>,
+    },
+    // What `TestComputer` found.
+    ComputerTested {
+        result: ComputerTest,
+    },
+    // The code `PairComputer` put on both screens.
+    ComputerPairing {
+        offer: PairOffer,
+    },
+    // Whether `TrustComputer` paired: both sides trusted.
+    ComputerPaired {
+        paired: bool,
     },
     /// What `ListTargets` found: the hosts, in the order they were read.
     Targets {

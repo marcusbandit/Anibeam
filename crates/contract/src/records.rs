@@ -359,6 +359,81 @@ impl Target {
     }
 }
 
+/// One library this device can show (#2353): this computer's own, or a computer added by
+/// hand, with how its last read went and whether Library and Home show it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibrarySource {
+    /// Where the computer answers, as it was added; empty for this computer.
+    pub address: String,
+    /// Its name, from its last hello that answered; empty until one did.
+    pub name: String,
+    /// This computer's own library.
+    pub here: bool,
+    /// Paired: this device keeps the key the computer showed. Only a paired computer takes
+    /// an episode sent to it or an edit.
+    pub paired: bool,
+    pub state: SourceState,
+    /// Shown now, by this run's pick or else the default.
+    pub shown: bool,
+    /// Shown by default, as the preferences say.
+    pub by_default: bool,
+    /// When it was last asked and when it last answered: Unix seconds, 0 for never.
+    pub checked_at: i64,
+    pub answered_at: i64,
+    /// What it holds, as last read.
+    pub series: u64,
+    pub episodes: u64,
+    /// Why the last read did not reach it, in words to show.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// How the last read of a library went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum SourceState {
+    /// Not asked yet this run.
+    #[default]
+    Unread,
+    Online,
+    Offline,
+    /// It answers this device only once paired.
+    PairFirst,
+}
+
+/// What one `TestComputer` found at an address.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+pub enum ComputerTest {
+    /// An Anibeam that serves its library here; an empty library is 0 series.
+    Serving {
+        name: String,
+        version: String,
+        series: u64,
+        episodes: u64,
+        paired: bool,
+    },
+    /// An Anibeam that answered but does not serve its library to this device.
+    NotSharing { name: String, reason: String },
+    /// An Anibeam that answers this device only once paired.
+    NeedsPairing,
+    /// It refused: sharing switched off for this device, or its key changed.
+    Refused { reason: String },
+    /// Nothing answered there.
+    Unreachable { reason: String },
+    /// Something answered that is not an Anibeam.
+    NotAnibeam { reason: String },
+}
+
+/// What a pairing shows on both screens (`PairComputer`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairOffer {
+    /// "123 456".
+    pub code: String,
+    /// The computer's name.
+    pub host: String,
+    /// Seconds the computer waits for both answers.
+    pub lasts: u64,
+}
+
 /// A host this device read, as a target (`ListTargets`): one of the owner's own devices,
 /// by its stable id on the tailnet and the name to show for it, whether it takes downloads
 /// from this device (#733), and whether it takes episodes sent to it.
@@ -1624,6 +1699,14 @@ pub struct Preferences {
     /// Default on. `serde(default)` because older blobs predate it.
     #[serde(default = "default_true")]
     pub browse_show_recommended: bool,
+    /// Whether Library and Home leave this computer's own library out unless a run picks
+    /// it (#2353). Default off. Per machine: an import keeps this machine's.
+    #[serde(default)]
+    pub library_off_here: bool,
+    /// The added computers, by address, whose libraries Library and Home leave out unless
+    /// a run picks them (#2353). A computer added later is shown. Per machine.
+    #[serde(default)]
+    pub library_off_computers: Vec<String>,
 }
 
 /// The default for `Preferences::on_hold_days`: two months untouched.
@@ -1829,6 +1912,8 @@ impl Default for Preferences {
             track_open_menu_on_add: true,
             track_show_airing_time: true,
             browse_show_recommended: true,
+            library_off_here: false,
+            library_off_computers: Vec::new(),
         }
     }
 }

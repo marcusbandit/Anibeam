@@ -252,6 +252,9 @@ pub enum EventBody {
     /// A read of the computers a shell named is done (#1919): how each went is new, so
     /// a page that lists them reads them again. What they hold comes as `SeriesChanged`.
     HostsRead,
+    /// Which libraries Library and Home show changed (#2353): a pick, a new default, a
+    /// computer added or forgotten. A page that shows the library reads it again.
+    LibrariesChanged,
     /// A device asks to pair (#557) and both sides now show its code.
     PairRequested {
         request: PairRequest,
