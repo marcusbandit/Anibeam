@@ -1,9 +1,8 @@
 // Guided Tour: a crisp Next-driven walkthrough across Home, Library, Airing,
 // Downloads, Watch together, and the 4 core Settings tabs (Appearance, Library, Tracking,
 // Plugins). Spotlight and callout glide together in one synchronized eased animation.
-// Always skippable via Skip tour or Escape; saves completion in shell.conf.
+// Started from Settings, Advanced; Skip tour or Escape leaves it anywhere.
 import QtQuick
-import QtCore
 import com.marcusrosado.Anibeam
 
 Item {
@@ -16,13 +15,6 @@ Item {
 
     property bool active: false
     property int step: 0
-
-    Settings {
-        id: kept
-        location: Shell.settingsUrl
-        category: "tour"
-        property bool done: false
-    }
 
     readonly property var stops: {
         var list = [
@@ -182,8 +174,7 @@ Item {
         })
     }
 
-    function open(force) {
-        if (!force && kept.done) return
+    function open() {
         if (Shell.shoot !== "" || Shell.driveOut !== "") return
         step = 0
         active = true
@@ -195,7 +186,6 @@ Item {
         if (!active) return
         glide.stop()
         pageSettle.stop()
-        kept.done = true
         active = false
         frame.escapeStack.pop(root)
         if (frame.nav.current.page !== "home") frame.go("home")

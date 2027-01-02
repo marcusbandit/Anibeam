@@ -47,66 +47,55 @@ def onboarding(bed):
     with bed.window(root=root, name="first-start") as w:
         w.until(f"!!{OB} && {OB}.visible", 60)
         expect(w.eval(f"{OB}.step") == 0, "onboarding did not open on its first step")
-        w.shot("01-welcome")
+        w.shot("01-library-empty")
 
-        # The language picker on the first step switches the words at once, and back
+        # The language picker switches the words at once, and back
         english = w.eval("(driver.item || control.running).findItem('onboarding-title').text")
         w.run([{"eval": "words.pick('de'); true"}, {"until": f"(driver.item || control.running).findItem('onboarding-title').text !== {json.dumps(english)}"}])
         german = w.eval("(driver.item || control.running).findItem('onboarding-title').text")
-        w.shot("02-welcome-german")
+        w.shot("02-library-german")
         w.run([{"eval": "words.pick('en'); true"}, {"until": f"(driver.item || control.running).findItem('onboarding-title').text === {json.dumps(english)}"}])
         bed.note(f"title in English {english!r}, in German {german!r}")
 
-        click_to(w, "onboarding-continue", "library")
-        expect(w.eval("(driver.item || control.running).findItem('onboarding-continue').enabled") is False,
-               "Continue on the library step is enabled with no folder added")
-        w.shot("03-library-empty")
-        click_to(w, "onboarding-back", "welcome")
-        click_to(w, "onboarding-continue", "library")
+        # A step given nothing can be passed over, and Back returns to it
+        click_to(w, "onboarding-continue", "lists")
+        click_to(w, "onboarding-back", "library")
         # The folder picker is the system's own dialog, which no script can click; the button
         # behind it hands the chosen path to addFolder, as here
         expect(w.eval(f"{OB}.addFolder({json.dumps(str(lib))})") is True, "the folder was refused")
         w.until(f"{OB}.seriesCount >= {len(SHOWS)} && {OB}.scanJob === null", 120)
-        w.shot("04-library-found")
+        w.shot("03-library-found")
         click_to(w, "onboarding-continue", "lists")
-        w.shot("05-lists")
-        click_to(w, "onboarding-skip", "downloads")
-        w.shot("06-downloads")
-        w.run([{"click": "onboarding-mode-Existing"}, {"until": f"{OB}.torrentMode === 'Existing'"}])
-        w.run([{"click": "onboarding-mode-Auto"}, {"until": f"{OB}.torrentMode === 'Auto'"},
-               {"until": "Door.call('GetDownloads', {}).reply.status.settings.torrent_mode", "expect": "Auto"}])
+        w.shot("04-lists")
+        click_to(w, "onboarding-continue", "episodes")
+        expect(w.eval(f"{OB}.wantsDownloads") is False, "downloads were picked before the person picked them")
+        w.shot("05-episodes")
+        w.run([{"click": "onboarding-pick-download"}, {"until": f"{OB}.wantsDownloads"},
+               {"until": "(driver.item || control.running).findItem('onboarding-rss-url') !== null"}])
+        w.shot("06-episodes-download")
+        w.run([{"click": "onboarding-pick-own"}, {"until": f"!{OB}.wantsDownloads"}])
         # Escape steps back and never throws the walkthrough away
         w.run([{"key": "Escape", "focus": True}, {"until": f"{OB}.steps[{OB}.step].key === 'lists'"}])
         expect(w.eval(f"{OB}.visible") is True, "Escape closed onboarding instead of stepping back")
-        click_to(w, "onboarding-continue", "downloads")
+        click_to(w, "onboarding-continue", "episodes")
         # Closed half way, as a person closes the window
     with bed.window(root=root, name="opened-again") as w:
         w.until(f"!!{OB} && {OB}.visible", 60)
         at = step_key(w)
         w.shot("07-opened-again")
-        expect(at == "downloads", f"opened again on the {at!r} step, closed on downloads")
-        click_to(w, "onboarding-continue", "together")
-        w.run([{"click": "onboarding-room-name-field"}, {"key": "Ctrl+A", "focus": True}, {"type": "Alex Example", "focus": True}])
-        w.shot("08-together")
-        click_to(w, "onboarding-continue", "host")
-        name = w.eval("Door.preferences.room_name")
-        expect(name == "Alex Example", f"the room name typed on the step was kept as {name!r}")
-        w.shot("09-host")
-        click_to(w, "onboarding-skip", "devices")
-        w.shot("10-devices")
-        click_to(w, "onboarding-continue", "ready")
-        w.shot("11-ready")
+        expect(at == "episodes", f"opened again on the {at!r} step, closed on episodes")
         w.run([{"click": "onboarding-continue"}, {"until": f"!{OB}.visible"}])
         page = w.eval("frame.item.nav.current.page")
         expect(page == "home", f"Open the app landed on {page}")
-        w.shot("12-after")
+        expect(stays(w, f"!{TOUR} || !{TOUR}.active"), "the tour started by itself after onboarding")
+        w.shot("08-after")
     with bed.window(root=root, name="third-start") as w:
         frame_up(w)
         expect(stays(w, f"!{OB} || !{OB}.visible"), "onboarding opened again after it was finished")
         # By hand from Settings, Advanced
         w.run([{"page": "settings", "props": {"tab": "advanced"}}, {"until": "(driver.item || control.running).findItem('about-run-setup') !== null", "timeout": 15000},
                *tap("about-run-setup"), {"until": f"!!{OB} && {OB}.visible && {OB}.step === 0"}])
-        w.shot("13-from-settings")
+        w.shot("09-from-settings")
         w.run([SKIP_READY, {"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
 
 
@@ -136,26 +125,19 @@ def onboarding_steps(bed):
         {"until": "(driver.item || control.running).findItem('about-run-setup') !== null", "timeout": 15000},
         *tap("about-run-setup"),
         {"until": f"!!{ob} && {ob}.visible && {ob}.step === 0", "timeout": 15000},
-        {"wait": 400}, {"shot": "01-welcome"},
-        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 1"},
-        {"eval": "(driver.item || control.running).findItem('onboarding-continue').enabled", "expect": False},
+        {"wait": 400}, {"shot": "01-library-empty"},
         {"eval": f"{ob}.addFolder({json.dumps(str(lib))})", "expect": True},
         {"until": f"{ob}.seriesCount >= {len(SHOWS)} && {ob}.scanJob === null", "timeout": 120000},
         {"shot": "02-library"},
+        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 1"},
+        {"click": "onboarding-back"}, {"until": f"{ob}.step === 0"},
+        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 1"},
         {"click": "onboarding-continue"}, {"until": f"{ob}.step === 2"},
-        {"click": "onboarding-back"}, {"until": f"{ob}.step === 1"},
-        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 2"},
-        {"click": "onboarding-skip"}, {"until": f"{ob}.step === 3"},
-        {"click": "onboarding-mode-Existing"}, {"until": f"{ob}.torrentMode === 'Existing'"},
-        {"click": "onboarding-mode-Auto"}, {"until": f"{ob}.torrentMode === 'Auto'"},
-        {"shot": "03-downloads"},
-        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 4"},
-        {"click": "onboarding-room-name-field"}, {"key": "Ctrl+A"}, {"type": "Alex Example"},
-        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 5"},
-        {"eval": "Door.preferences.room_name", "expect": "Alex Example"},
-        {"click": "onboarding-skip"}, {"until": f"{ob}.step === 6"},
-        {"click": "onboarding-continue"}, {"until": f"{ob}.step === 7"},
-        {"wait": 300}, {"shot": "04-ready"},
+        {"click": "onboarding-pick-download"}, {"until": f"{ob}.wantsDownloads"},
+        {"wait": 400}, {"shot": "03-episodes-download"},
+        {"click": "onboarding-pick-own"}, {"until": f"!{ob}.wantsDownloads"},
+        {"click": "onboarding-go-library"}, {"until": f"{ob}.step === 0"},
+        {"click": "onboarding-go-episodes"}, {"until": f"{ob}.step === 2"},
         {"click": "onboarding-continue"}, {"until": f"!{ob}.visible"},
         {"eval": "frame.item.nav.current.page", "expect": "home"},
     ]
@@ -175,12 +157,14 @@ def rest(target):
 
 @check("first.tour", on=WINDOWS, parts=["first.tour"], timeout=600)
 def tour(bed):
-    """The tour follows onboarding, visits every stop, stays done, and runs again from Settings"""
+    """The tour stays away until Settings starts it, visits every stop, and runs again from there"""
     root = bed.root()
     with bed.window(root=root, name="tour") as w:
         w.until(f"!!{OB} && {OB}.visible", 60)
         w.run([{"until": "(driver.item || control.running).findItem('onboarding-skip-all') !== null", "timeout": 15000},
                {"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
+        expect(stays(w, f"!{TOUR} || !{TOUR}.active"), "the tour started by itself after onboarding")
+        w.run([{"eval": "frame.item.startTour(); true"}])
         w.until(f"!!{TOUR} && {TOUR}.active", 20)
         stops = w.eval(f"{TOUR}.stops.map(function(s) {{ return [s.page, s.tab, s.target] }})")
         bed.note(f"{len(stops)} stops")
@@ -221,7 +205,7 @@ def tour(bed):
         w.until(f"!{TOUR}.active && frame.item.nav.current.page === 'home'", 15)
         bed.note("; ".join(seen))
         # Its keys: Right and Left move it, as the card says nothing of the mouse
-        w.run([{"eval": "frame.item.startTour(true); true"}, {"until": f"{TOUR}.active && {TOUR}.step === 0"}])
+        w.run([{"eval": "frame.item.startTour(); true"}, {"until": f"{TOUR}.active && {TOUR}.step === 0"}])
         keys = []
         for key, want in (("Right", 1), ("Right", 2), ("Left", 1), ("Left", 0)):
             w.run([{"key": key, "focus": True}, {"wait": 600}])

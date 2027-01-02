@@ -360,12 +360,9 @@ home-failed-title = Hjem kunne ikke indlæses
 ## Onboarding
 
 onboarding-language = Sprog
-onboarding-step-welcome = Velkommen
 onboarding-step-library = Dit bibliotek
 onboarding-step-lists = Din liste
-onboarding-step-downloads = Downloads
-onboarding-step-ready = Klar
-onboarding-group-setup = Opsætning
+onboarding-step-episodes = Nye afsnit
 onboarding-scan-reading = Læser mappen
 onboarding-scan-found =
     { $count ->
@@ -382,23 +379,11 @@ onboarding-scan-posters-tally = Henter plakater i baggrunden, { $posters } af { 
 onboarding-scan-seasons = Finder relaterede sæsoner
 onboarding-scan-seasons-tally = Finder relaterede sæsoner i baggrunden, { $posters } af { $count } fundet
 onboarding-choose-folder = Vælg din animemappe
-onboarding-step-later = Senere
 onboarding-skip-setup = Spring opsætning over
 onboarding-title-welcome = Velkommen til Anibeam
 onboarding-title-library = Hvor er din anime?
 onboarding-title-lists = Forbind din animeliste
-onboarding-title-downloads = Sådan virker downloads
-onboarding-title-ready = Du er klar
-onboarding-title-later = { $count ->
-    [1] Klar, 1 ting tilbage til senere
-    [2] Klar, 2 ting tilbage til senere
-    [3] Klar, 3 ting tilbage til senere
-   *[other] Klar, { $count } ting tilbage til senere
-}
-onboarding-body-welcome = Anibeam samler din anime ét sted. Den finder serierne på din disk, afspiller dem lige her og holder AniList eller MyAnimeList opdateret, mens du ser.
-onboarding-body-library = Vælg den mappe, hvor du har dine serier. Hver undermappe bliver en serie med plakat, afsnit og fremgang. Anibeam læser kun din mappe og flytter eller omdøber aldrig filer.
-onboarding-body-lists = Log ind én gang, så bliver hvert afsnit, du ser færdigt, automatisk markeret på din liste. Login sker i din browser, så Anibeam ser aldrig din adgangskode.
-onboarding-body-downloads = Følg en serie på siden Downloads, så downloades nye afsnit til dit bibliotek, når de bliver sendt. Det kræver to ting: en kilde at søge i og et torrentprogram at downloade med.
+onboarding-title-episodes = Hvordan får du nye afsnit?
 onboarding-skip-step = Spring over for nu
 onboarding-get-started = Kom i gang
 onboarding-open-app = Åbn Anibeam
@@ -406,11 +391,7 @@ onboarding-continue = Fortsæt
 onboarding-payoff-library = Dit bibliotek
 onboarding-payoff-plays = Indbygget afspiller
 onboarding-payoff-list = Din liste, synkroniseret
-onboarding-payoff-episodes = Automatiske downloads
-onboarding-films-too = En mappe med film virker også: kald den Movies.
 onboarding-choose-folder-button = Vælg mappe
-onboarding-no-folder = Jeg har ikke en mappe endnu
-onboarding-starter-where = Opretter en Anime-mappe i { $dir } og tilføjer den.
 onboarding-add-another = Tilføj en mappe mere
 onboarding-shelf-more = mere
 onboarding-preview-show = Din serie
@@ -425,39 +406,9 @@ onboarding-search-ready = { $count ->
     [one] { $count } kilde klar til søgning.
    *[other] { $count } kilder klar til søgning.
 }
-onboarding-pipe-source = Kildefeed
-onboarding-pipe-client-auto = Indbygget klient
-onboarding-pipe-client-existing = Din qBittorrent
-onboarding-pipe-client-none = Kun lokalt bibliotek
-onboarding-pipe-library = Dit bibliotek
-onboarding-fetch-title = Torrentprogram
-onboarding-fetch-auto = Lad Anibeam klare det
 onboarding-fetch-recommended = Anbefalet
-onboarding-fetch-existing = Jeg bruger allerede qBittorrent
 onboarding-fetch-none = Jeg har mine egne filer
-onboarding-ready-library = Bibliotek
-onboarding-ready-library-series = { $count ->
-    [one] { $count } mappe
-   *[other] { $count } mapper
-}, { $series } serier indtil videre
-onboarding-ready-library-empty = { $count ->
-    [one] { $count } mappe
-   *[other] { $count } mapper
-}, tom indtil videre
-onboarding-ready-library-scanning = { $count ->
-    [one] { $count } mappe
-   *[other] { $count } mapper
-}, scanner
-onboarding-ready-lists = Din liste
-onboarding-ready-lists-as = { $tracker }, som { $user }
-onboarding-ready-downloads = Downloads
-onboarding-ready-downloads-sources = { $sources ->
-    [0] Ingen kilder endnu
-    [one] { $sources } kilde
-   *[other] { $sources } kilder
-}
-onboarding-ready-downloads-opens = Indstillinger for Downloads åbnes næste
-onboarding-ready-set-up = Opsæt nu
+onboarding-episodes-download = Anibeam downloader dem
 
 ## Rail.qml
 
@@ -3616,20 +3567,6 @@ settings-privacy-on = Sløret
 
 ## Watch together (#846)
 
-onboarding-step-together = Se sammen
-onboarding-step-host = Vært
-onboarding-title-together = Se med venner
-onboarding-title-host = Se på dine andre enheder
-onboarding-body-together = Start et rum fra afspilleren, og del koden. Alle afspiller deres egen kopi af afsnittet, mens afspil, pause og spol holdes synkroniseret.
-onboarding-ready-together = Se sammen
-onboarding-ready-host = Vært
-onboarding-ready-host-on =
-    { $count ->
-        [0] Vært, ingen andre enheder endnu
-        [one] { $count } enhed kan se herfra
-       *[other] { $count } enheder kan se herfra
-    }
-onboarding-ready-host-pill = Til
 tour-home-title = Hjem
 tour-home-body = Dit udgangspunkt. Fortsæt hvor du slap, og få overblik over dit bibliotek.
 tour-open-library-title = Åbn dit bibliotek
@@ -3662,18 +3599,6 @@ tour-next = Næste
 tour-done = Forstået
 settings-about-tour = Rundvisning
 settings-about-run-tour = Tag rundvisningen
-onboarding-together-you = Dig
-onboarding-together-code = Rumkode
-onboarding-together-episode = Din serie, Afsnit 3
-onboarding-together-friend-1 = Sam
-onboarding-together-friend-2 = Robin
-onboarding-together-name = Dit navn i rum
-onboarding-together-in-sync = Synkroniseret
-onboarding-host-this-computer = Denne computer
-onboarding-host-sharing = Deler via Tailscale
-onboarding-host-sample-phone = Telefon
-onboarding-host-sample-laptop = Bærbar
-onboarding-host-get-tailscale = Hent Tailscale
 rail-room = Se sammen (Ctrl+J)
 rail-room-in = I et se sammen-rum (Ctrl+J)
 rail-join-room = Gå ind i rum
@@ -3812,17 +3737,6 @@ settings-paired-title = Parrede enheder
 settings-paired-none = Ingen parrede enheder endnu
 settings-paired-since = Parret siden { $date }
 settings-paired-unpair = Fjern parring
-onboarding-step-devices = Dine enheder
-onboarding-title-devices = Se på din telefon
-onboarding-devices-payoff = Hele dit bibliotek på din telefon, afspillet fra denne computer
-onboarding-devices-paired = Parret med { $name }
-onboarding-devices-share = Del med mine enheder
-onboarding-devices-step-open = Åbn Anibeam på din telefon, og gå til Mere og derefter Computer.
-onboarding-devices-step-pair = Skriv denne computers adresse dér, og tryk på Par.
-onboarding-devices-step-trust = Tjek at begge viser den samme kode, og tryk på Stol på på begge.
-onboarding-devices-your-phone = Din telefon
-onboarding-ready-devices = Dine enheder
-onboarding-ready-devices-as = Parret med { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Eksperimentelt
 settings-about-experimental = Eksperimentelle funktioner

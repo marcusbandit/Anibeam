@@ -318,12 +318,9 @@ home-failed-title = 홈을 불러오지 못했어요
 ## Onboarding
 
 onboarding-language = 언어
-onboarding-step-welcome = 시작
 onboarding-step-library = 라이브러리
 onboarding-step-lists = 내 목록
-onboarding-step-downloads = 다운로드
-onboarding-step-ready = 준비 완료
-onboarding-group-setup = 설정 안내
+onboarding-step-episodes = 새 에피소드
 onboarding-scan-reading = 폴더 읽는 중
 onboarding-scan-found = 작품 { $count }개를 찾았어요
 onboarding-scan-starter-empty = 새 폴더는 아직 비어 있어요
@@ -336,23 +333,11 @@ onboarding-scan-posters-tally = 백그라운드에서 포스터 가져오는 중
 onboarding-scan-seasons = 관련 시즌 찾는 중
 onboarding-scan-seasons-tally = 백그라운드에서 관련 시즌 찾는 중, { $count }개 중 { $posters }개 찾음
 onboarding-choose-folder = 애니 폴더 선택
-onboarding-step-later = 나중에
 onboarding-skip-setup = 설정 건너뛰기
 onboarding-title-welcome = Anibeam에 오신 걸 환영해요
 onboarding-title-library = 애니는 어디에 있나요?
 onboarding-title-lists = 애니 목록 연결
-onboarding-title-downloads = 다운로드 방식
-onboarding-title-ready = 모두 준비됐어요
-onboarding-title-later = { $count ->
-    [1] 준비 완료, 나중에 할 일 하나
-    [2] 준비 완료, 나중에 할 일 둘
-    [3] 준비 완료, 나중에 할 일 셋
-   *[other] 준비 완료, 나중에 할 일 { $count }개
-    }
-onboarding-body-welcome = Anibeam은 애니를 한곳에 모아 줘요. 디스크에 있는 작품을 찾아 바로 여기서 재생하고, 보는 대로 AniList나 MyAnimeList를 업데이트해요.
-onboarding-body-library = 작품을 보관하는 폴더를 고르세요. 하위 폴더 하나하나가 포스터, 에피소드, 시청 진행 상황을 가진 작품이 돼요. Anibeam은 폴더를 읽기만 하고, 파일을 옮기거나 이름을 바꾸지 않아요.
-onboarding-body-lists = 한 번 로그인하면 다 본 에피소드가 목록에 자동으로 기록돼요. 로그인은 브라우저에서 하므로 Anibeam은 비밀번호를 보지 않아요.
-onboarding-body-downloads = 다운로드 페이지에서 작품을 구독하면 새 에피소드가 방영되는 대로 라이브러리로 다운로드돼요. 이를 위해 두 가지가 필요해요: 검색할 소스와 다운로드할 토렌트 클라이언트.
+onboarding-title-episodes = 새 에피소드는 어떻게 받나요?
 onboarding-skip-step = 지금은 건너뛰기
 onboarding-get-started = 시작하기
 onboarding-open-app = Anibeam 열기
@@ -360,11 +345,7 @@ onboarding-continue = 계속
 onboarding-payoff-library = 내 라이브러리
 onboarding-payoff-plays = 내장 플레이어
 onboarding-payoff-list = 목록 자동 동기화
-onboarding-payoff-episodes = 자동 다운로드
-onboarding-films-too = 영화 폴더도 돼요: 이름을 Movies로 하세요.
 onboarding-choose-folder-button = 폴더 선택
-onboarding-no-folder = 아직 폴더가 없어요
-onboarding-starter-where = { $dir }에 Anime 폴더를 만들어 추가해요.
 onboarding-add-another = 다른 폴더 추가
 onboarding-shelf-more = 더 보기
 onboarding-preview-show = 내 작품
@@ -378,35 +359,9 @@ onboarding-search-terms-note = 약관: Anibeam에는 소스가 포함되지 않�
 onboarding-search-ready = { $count ->
    *[other] 검색 가능한 소스 { $count }개.
 }
-onboarding-pipe-source = 소스 피드
-onboarding-pipe-client-auto = 내장 클라이언트
-onboarding-pipe-client-existing = 사용 중인 qBittorrent
-onboarding-pipe-client-none = 로컬 라이브러리만
-onboarding-pipe-library = 내 라이브러리
-onboarding-fetch-title = 토렌트 클라이언트
-onboarding-fetch-auto = Anibeam에 맡기기
 onboarding-fetch-recommended = 추천
-onboarding-fetch-existing = 이미 qBittorrent를 쓰고 있어요
 onboarding-fetch-none = 내 파일을 직접 사용해요
-onboarding-ready-library = 라이브러리
-onboarding-ready-library-series = { $count ->
-   *[other] 폴더 { $count }개
-}, 지금까지 작품 { $series }개
-onboarding-ready-library-empty = { $count ->
-   *[other] 폴더 { $count }개
-}, 아직 비어 있음
-onboarding-ready-library-scanning = { $count ->
-   *[other] 폴더 { $count }개
-}, 스캔 중
-onboarding-ready-lists = 내 목록
-onboarding-ready-lists-as = { $tracker }, { $user }
-onboarding-ready-downloads = 다운로드
-onboarding-ready-downloads-sources = { $sources ->
-    [0] 아직 소스가 없어요
-   *[other] 소스 { $sources }개
-}
-onboarding-ready-downloads-opens = 다음에 다운로드 설정이 열려요
-onboarding-ready-set-up = 지금 설정
+onboarding-episodes-download = Anibeam이 다운로드해요
 
 ## Rail.qml
 
@@ -3339,19 +3294,6 @@ settings-privacy-on = 흐리게
 
 ## Watch together (#846)
 
-onboarding-step-together = 함께 보기
-onboarding-step-host = 호스트
-onboarding-title-together = 친구와 함께 보기
-onboarding-title-host = 다른 기기에서도 보기
-onboarding-body-together = 플레이어에서 방을 만들고 코드를 공유하세요. 각자 자기 파일로 에피소드를 재생하고, 재생, 일시정지, 탐색은 모두에게 맞춰져요.
-onboarding-ready-together = 함께 보기
-onboarding-ready-host = 호스트
-onboarding-ready-host-on =
-    { $count ->
-        [0] 호스트 중, 다른 기기가 아직 없어요
-       *[other] 기기 { $count }대에서 시청 가능
-    }
-onboarding-ready-host-pill = 켜짐
 tour-home-title = 홈
 tour-home-body = 기본 시작 화면이에요. 보던 작품을 이어 보고 라이브러리를 한눈에 확인하세요.
 tour-open-library-title = 라이브러리 열기
@@ -3384,18 +3326,6 @@ tour-next = 다음
 tour-done = 확인
 settings-about-tour = 둘러보기
 settings-about-run-tour = 둘러보기 시작
-onboarding-together-you = 나
-onboarding-together-code = 방 코드
-onboarding-together-episode = 내 작품, 3화
-onboarding-together-friend-1 = Sam
-onboarding-together-friend-2 = Robin
-onboarding-together-name = 방에서 쓸 이름
-onboarding-together-in-sync = 동기화됨
-onboarding-host-this-computer = 이 컴퓨터
-onboarding-host-sharing = Tailscale로 공유 중
-onboarding-host-sample-phone = 휴대전화
-onboarding-host-sample-laptop = 노트북
-onboarding-host-get-tailscale = Tailscale 받기
 rail-room = 함께 보기(Ctrl+J)
 rail-room-in = 함께 보기 방에 있음(Ctrl+J)
 rail-join-room = 방 참여
@@ -3531,17 +3461,6 @@ settings-paired-title = 페어링된 기기
 settings-paired-none = 페어링된 기기가 아직 없어요
 settings-paired-since = { $date }에 페어링됨
 settings-paired-unpair = 페어링 해제
-onboarding-step-devices = 내 기기
-onboarding-title-devices = 휴대전화에서 보기
-onboarding-devices-payoff = 이 컴퓨터의 라이브러리 전체를 휴대전화에서 바로 재생해요
-onboarding-devices-paired = { $name } 기기와 페어링됨
-onboarding-devices-share = 내 기기와 공유
-onboarding-devices-step-open = 휴대전화에서 Anibeam을 열고 더보기, 컴퓨터로 들어가세요.
-onboarding-devices-step-pair = 거기에 이 컴퓨터의 주소를 입력하고 페어링을 누르세요.
-onboarding-devices-step-trust = 양쪽에 같은 코드가 뜨는지 확인하고 둘 다 신뢰를 누르세요.
-onboarding-devices-your-phone = 내 휴대전화
-onboarding-ready-devices = 내 기기
-onboarding-ready-devices-as = { $name } 기기와 페어링했어요.
 # Experimental section: profiles (#1785)
 settings-section-experimental = 실험
 settings-about-experimental = 실험 기능

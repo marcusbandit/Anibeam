@@ -265,7 +265,7 @@ SettingsTab {
         title: words.t("settings-about-help")
         SettingGrid {
             SettingAct { objectName: "about-run-setup"; icon: "rotate-ccw"; title: words.t("settings-about-setup"); label: words.t("settings-about-run-setup"); onClicked: frame.openOnboarding(0) }
-            SettingAct { objectName: "about-run-tour"; icon: "sparkles"; title: words.t("settings-about-tour"); label: words.t("settings-about-run-tour"); onClicked: { frame.go("home"); Qt.callLater(function() { frame.startTour(true) }) } }
+            SettingAct { objectName: "about-run-tour"; icon: "sparkles"; title: words.t("settings-about-tour"); label: words.t("settings-about-run-tour"); onClicked: { frame.go("home"); Qt.callLater(function() { frame.startTour() }) } }
             SettingAct { objectName: "help-folders"; icon: "folder"; label: words.t("settings-help-folders"); trailingIcon: "external-link"; onClicked: frame.openLink("https://anibeam.app/wiki/library/#naming") } // i18n: none
             SettingAct { objectName: "help-report"; icon: "bug"; title: words.t("settings-help-more"); label: words.t("settings-help-report"); trailingIcon: "external-link"
                          onClicked: frame.openLink("https://github.com/marcusbandit/Anibeam/issues/new?template=2-bug-report.yml&version=" + encodeURIComponent(Shell.release)) }
