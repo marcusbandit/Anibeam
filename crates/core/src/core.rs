@@ -300,6 +300,60 @@ impl Core {
         }
     }
 
+    /// Reads the computers saved in `file` (#1919), reached through the host client and
+    /// signed with the device key in `key_dir`. The first time there is no file, `seed` is
+    /// the list: a shell that kept one computer of its own hands it over, so nobody pairs
+    /// again. Before the start, so its first read has them. An error says the device key did
+    /// not read; the computers are read all the same, unsigned.
+    pub fn use_computers(
+        &self,
+        file: std::path::PathBuf,
+        key_dir: &std::path::Path,
+        seed: Option<host::reach::Computer>,
+    ) -> Result<(), CoreError> {
+        let opened = self.host.computers.open(file, key_dir, seed);
+        self.set_host_reach(opened.reach);
+        self.set_host_computers(opened.list);
+        opened
+            .key
+            .map_err(|why| CoreError::internal(format!("the device key: {why}")))
+    }
+
+    /// Saves a computer to read. One already saved stays as it is, paired or not.
+    pub fn add_computer(&self, address: &str) -> Result<(), CoreError> {
+        self.host
+            .computers
+            .add(address, |list| self.set_host_computers(list))
+    }
+
+    /// Stops reading a saved computer, and forgets its key. Its cards go with the next read.
+    pub fn forget_computer(&self, address: &str) -> Result<(), CoreError> {
+        self.host
+            .computers
+            .forget(address, |list| self.set_host_computers(list))
+    }
+
+    /// Saves the computer at `address` and asks it to pair, as `name`. The code comes back
+    /// once the computer shows it too. A pairing under way before this one is dropped.
+    pub fn pair_computer(
+        &self,
+        address: &str,
+        name: &str,
+    ) -> Result<host::reach::PairOffer, CoreError> {
+        self.host
+            .computers
+            .pair(address, name, |list| self.set_host_computers(list))
+    }
+
+    /// This device's answer to the pairing on screen, which blocks until the person at the
+    /// computer answers too. The computer with the key it is held to from then on, once both
+    /// trusted; `None` when either did not.
+    pub fn trust_computer(&self, trust: bool) -> Result<Option<host::reach::Computer>, CoreError> {
+        self.host
+            .computers
+            .trust(trust, |list| self.set_host_computers(list))
+    }
+
     /// Reaches the computers named with [`Core::set_host_computers`] through the shell's
     /// own client, which signs where a computer asks for it.
     pub fn set_host_reach(&self, reach: Arc<dyn host::reach::Reach>) {

@@ -71,7 +71,7 @@ impl std::fmt::Display for HostError {
 }
 
 /// Plain words for a failed request.
-pub(crate) fn describe(error: &ureq::Error, host: &str) -> String {
+pub fn describe(error: &ureq::Error, host: &str) -> String {
     match error {
         ureq::Error::HostNotFound => tr!("client-not-found", host = host),
         ureq::Error::Timeout(_) => tr!("client-timeout", host = host),

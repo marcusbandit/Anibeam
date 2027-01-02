@@ -1,0 +1,25 @@
+[package]
+name = "anibeam-host-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Anibeam's client for another Anibeam's host: its address, the signed requests, pairing and the pinned keys, shared by the core and the phone app"
+
+[lib]
+name = "anibeam_host_client"
+crate-type = ["lib"]
+
+[dependencies]
+# The word catalog and its lookup (#792).
+anibeam-contract.workspace = true
+# The atomic file write (#575), for the device key.
+anibeam-foundation.workspace = true
+anibeam-host-api = { workspace = true, features = ["proof"] }
+# The device key's seed and each proof's nonce (#555).
+getrandom = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+# rustls with the bundled Mozilla roots: the Android trust store is only reachable from Java.
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }

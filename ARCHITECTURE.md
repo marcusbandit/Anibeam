@@ -61,6 +61,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | --- | --- | --- |
 | `crates/contract/` | `anibeam-contract` | Public shell/core boundary: `Call`, `Reply`, `Event`, `Error`, records, and the `i18n/` Fluent catalog loader. |
 | `crates/host-api/` | `anibeam-host-api` | Wire records and Ed25519 request-proof auth for Tailscale host and phone communication. |
+| `crates/host-client/` | `anibeam-host-client` | The client for another Anibeam's host: the typed address, signed requests, pairing, pinned keys and tickets, and the device key. Shared by the phone app and the host crate. |
 | `crates/room/` | `anibeam-room` | Pure, I/O-free Watch Together room protocol, state machine, rate limits, and join HTML page. Shared by desktop, phone, native relay, and Cloudflare Worker. |
 | `crates/recs/` | `anibeam-recs` | Pure recommendation scoring and ranking algorithm. |
 | `crates/remux/` | `anibeam-remux` | Matroska read and cut into HLS pieces for a TV with nothing re-encoded: the file's Cues, fragmented MP4 and WebVTT. Used by the cast on the machine that has the file and by the host for one that does not. |
@@ -95,7 +96,7 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Desktop installers / OS packaging | `apps/desktop/packaging/{linux,macos,windows,aur,brew}/` and `Casks/anibeam.rb` |
 | An Android screen | `apps/android/app/src/main/kotlin/` and the read behind it in `apps/android/rust/src/views/` |
 | An iPhone screen or iOS setup | `apps/phone/ui/`, `apps/phone/src/`, `apps/phone/ios/` |
-| Phone Tailscale companion client | `apps/phone/companion/src/` and `crates/host-api/src/` |
+| Phone Tailscale companion client | `apps/phone/companion/src/`, `crates/host-client/src/` and `crates/host-api/src/` |
 | Any user-visible text or translation | `i18n/en/{core,desktop,android}.ftl` (then other `i18n/<lang>/` folders) |
 | A new core Call, Reply, or Event | `crates/contract/src/{calls,records,events}.rs`, routed in `crates/core/src/core.rs` |
 | SQLite schema or a new migration | `crates/foundation/src/store/sql/` and `crates/foundation/src/store/migrations.rs`, one list each for the library (`sql/`), the stats (`sql/stats/`) and the settings (`sql/settings/`) |

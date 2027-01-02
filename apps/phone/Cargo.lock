@@ -148,8 +148,8 @@ dependencies = [
  "anibeam-contract",
  "anibeam-foundation",
  "anibeam-host-api",
+ "anibeam-host-client",
  "chrono",
- "getrandom 0.3.4",
  "serde",
  "serde_json",
  "ureq",
@@ -260,6 +260,7 @@ dependencies = [
  "anibeam-downloads",
  "anibeam-foundation",
  "anibeam-host-api",
+ "anibeam-host-client",
  "anibeam-library",
  "anibeam-metadata",
  "anibeam-net",
@@ -282,6 +283,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "ureq",
 ]
 
 [[package]]
@@ -291,6 +293,19 @@ dependencies = [
  "ed25519-dalek",
  "serde",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "anibeam-host-client"
+version = "2.8.0"
+dependencies = [
+ "anibeam-contract",
+ "anibeam-foundation",
+ "anibeam-host-api",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

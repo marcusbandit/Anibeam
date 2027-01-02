@@ -11,6 +11,7 @@ members = [
     "crates/downloads",
     "crates/playback",
     "crates/host",
+    "crates/host-client",
     "crates/core",
     "crates/recs",
     "crates/host-api",
@@ -37,6 +38,7 @@ anibeam-downloads = { path = "crates/downloads" }
 anibeam-foundation = { path = "crates/foundation" }
 anibeam-host = { path = "crates/host" }
 anibeam-host-api = { path = "crates/host-api" }
+anibeam-host-client = { path = "crates/host-client" }
 anibeam-library = { path = "crates/library" }
 anibeam-metadata = { path = "crates/metadata" }
 anibeam-net = { path = "crates/net" }
