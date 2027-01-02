@@ -60,8 +60,8 @@ FENCES = [
     (
         "builds a ureq agent",
         r"\bureq::Agent::(new|config_builder|new_with)",
-        ["apps/phone/companion/src/client.rs"],
-        "anibeam_companion::client::agent",
+        ["crates/host-client/src/client.rs"],
+        "anibeam_host_client::client::agent",
     ),
 ]
 

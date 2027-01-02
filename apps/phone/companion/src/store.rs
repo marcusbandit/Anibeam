@@ -110,21 +110,7 @@ impl Store {
     /// The phone's key (#555), made and kept on first use. A key file that does not read
     /// is an error and is left alone: a new key would undo every pairing made with it.
     pub fn device_key(&self) -> std::io::Result<anibeam_host_api::proof::DeviceKey> {
-        use anibeam_host_api::proof::{DeviceKey, hex, unhex};
-        let path = self.dir.join("device-key");
-        match fs::read_to_string(&path) {
-            Ok(text) => unhex::<32>(text.trim())
-                .map(DeviceKey::from_seed)
-                .ok_or_else(|| std::io::Error::other("the device key does not read")),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let mut seed = [0u8; 32];
-                getrandom::fill(&mut seed).map_err(|e| std::io::Error::other(e.to_string()))?;
-                let key = DeviceKey::from_seed(seed);
-                write_atomic(&path, hex(&key.seed()).as_bytes())?;
-                Ok(key)
-            }
-            Err(e) => Err(e),
-        }
+        anibeam_host_client::device_key(&self.dir)
     }
 
     /// What More saved. A phone from before #736 that synced on the old built-in address

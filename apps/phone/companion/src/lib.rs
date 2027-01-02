@@ -18,10 +18,10 @@ macro_rules! tr {
     };
 }
 
-pub mod address;
+/// The host address and the client, which the core reaches the computers through too.
+pub use anibeam_host_client::{address, client};
 pub mod anilist;
 pub mod calendar;
-pub mod client;
 pub mod format;
 /// The contract's catalog lookup, so the screens' words and dates come from one place.
 pub use anibeam_contract::i18n;
@@ -31,9 +31,4 @@ pub mod store;
 pub mod sync;
 
 /// The phone's clock, in Unix seconds.
-pub fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
+pub use anibeam_host_client::now;
