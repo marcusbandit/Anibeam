@@ -222,6 +222,7 @@ dependencies = [
  "anibeam-downloads",
  "anibeam-foundation",
  "anibeam-host-api",
+ "anibeam-host-client",
  "anibeam-library",
  "anibeam-metadata",
  "anibeam-net",
@@ -245,6 +246,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "ureq",
 ]
 
 [[package]]

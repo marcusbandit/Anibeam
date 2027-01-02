@@ -23,6 +23,9 @@ anibeam-downloads.workspace = true
 # Cuts an episode for a TV without converting it (#1977).
 anibeam-remux.workspace = true
 anibeam-host-api = { workspace = true, features = ["proof"] }
+# The client the saved computers are reached and paired through (#1919).
+anibeam-host-client.workspace = true
+ureq = { version = "3", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

@@ -2,10 +2,10 @@
 //!
 //! A desktop finds the other Anibeams on its tailnet itself (`libraries::discover`). A phone
 //! cannot list tailnet devices, and on the home network it signs every request with the key
-//! it paired with. So a phone's shell says which computers to read ([`Computer`]) and hands
-//! the core its own client for them ([`Reach`]): the one the phone app has always used, with
-//! its pairing, its pinned keys and its tickets. The core keeps the rest: what each computer
-//! holds, laid over the cards, and how each read went ([`Seen`]).
+//! it paired with. So the computers a person saved are named ([`Computer`]) and reached
+//! through the host client ([`Reach`], `computers::Through`): the one the phone app has
+//! always used, with its pairing, its pinned keys and its tickets. The core keeps the rest:
+//! what each computer holds, laid over the cards, and how each read went ([`Seen`]).
 
 use anibeam_contract::CoreError;
 use anibeam_host_api as wire;
@@ -72,6 +72,41 @@ pub trait Reach: Send + Sync {
     /// Where a player finds `file`'s routes: the base with the name looked up, and a ticket
     /// on the end where the computer asks for one. [`wire::file_path`] goes after it.
     fn play_base(&self, base: &str, file: u64) -> Result<String, CoreError>;
+    /// Holds the computer at `base` to the key it paired with, or lets it go (`None`). A way
+    /// that checks no keys does nothing.
+    fn pin(&self, base: &str, key: Option<&str>) {
+        let _ = (base, key);
+    }
+    /// Asks the computer at `base` to pair with this device, as `name`, and comes back once
+    /// the code is on both screens. The way keeps the pairing for [`Reach::pair_answer`]; a
+    /// pairing under way before this one is dropped.
+    fn pair_start(&self, base: &str, name: &str) -> Result<PairOffer, CoreError> {
+        let _ = (base, name);
+        Err(CoreError::Unsupported {
+            what: "pairing".into(),
+        })
+    }
+    /// This device's answer to the pairing under way with `base`: true once both sides
+    /// trusted. Trusting waits for the person at the computer.
+    fn pair_answer(&self, base: &str, trust: bool) -> Result<bool, CoreError> {
+        let _ = (base, trust);
+        Err(CoreError::Unsupported {
+            what: "pairing".into(),
+        })
+    }
+}
+
+/// What a pairing shows on both screens, and the key the computer showed with it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PairOffer {
+    /// "123 456".
+    pub code: String,
+    /// The computer's name.
+    pub host: String,
+    /// Seconds the computer waits for both answers.
+    pub lasts: u64,
+    /// The computer's key in hex, kept once both sides trusted.
+    pub host_key: String,
 }
 
 /// The error a [`Reach`] says a computer wants this device paired first with.

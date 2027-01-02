@@ -22,6 +22,7 @@ pub mod addr;
 pub mod build;
 mod cast;
 pub mod changes;
+pub mod computers;
 pub mod convert;
 pub mod edits;
 pub mod history;
@@ -169,6 +170,8 @@ pub struct Host {
     pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
     pub libraries: libraries::Libraries,
+    /// The computers a person saved to read, and the pairing under way with one (#1919).
+    pub computers: computers::Computers,
     /// The calls devices sent to count once that it took (#1919).
     pub(crate) onces: once::Onces,
 }
@@ -261,6 +264,7 @@ impl Host {
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
             libraries: libraries::Libraries::default(),
+            computers: computers::Computers::default(),
             onces,
         }
     }
