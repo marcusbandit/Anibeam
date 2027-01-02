@@ -149,7 +149,11 @@ Item {
         function onSeriesChanged() { if (!debounce.running) debounce.start(); recDebounce.restart() }
         function onSeriesRemoved() { if (!debounce.running) debounce.start(); recDebounce.restart() }
         function onPreferencesChanged(p) { if (!debounce.running) debounce.start() }
-        function onEvent(envelope) { if (envelope.kind === "RecommendedRefreshed") page.loadRecommended() }
+        function onEvent(envelope) {
+            if (envelope.kind === "RecommendedRefreshed") page.loadRecommended()
+            // Which libraries show changed (#2353)
+            if (envelope.kind === "LibrariesChanged" && !debounce.running) debounce.start()
+        }
         function onTrackersChanged() { recDebounce.restart() }
     }
     Component.onCompleted: {
@@ -1211,6 +1215,16 @@ Item {
         onOpened: function(s) { page.openShow(s) }
     }
     Connections { target: scroll; function onContentYChanged() { recHover.close() } }
+
+    // Which libraries show (#2353), over the hero's top corner; hidden while no computer is
+    // added. Outside the scroll, so it stays in reach over an empty library too.
+    LibraryPicker {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: theme.space(4)
+        anchors.rightMargin: theme.space(8)
+        z: 2
+    }
 
     PageScroll {
         id: scroll

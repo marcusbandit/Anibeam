@@ -371,6 +371,8 @@ Item {
             if (changed) page.soon()
         }
         function onRevealHiddenChanged() { if (page.tab === "Hidden" && !Door.revealHidden) page.tab = "All"; page.soon() }
+        // Which libraries show changed (#2353)
+        function onEvent(envelope) { if (envelope.kind === "LibrariesChanged") page.soon() }
     }
     Component.onCompleted: {
         // The other computers' libraries are read again on the way in, never on a timer
@@ -436,6 +438,8 @@ Item {
             clearObjectName: page.franchiseId !== "" ? "clear-franchise" : "clear-genre"
             onCleared: page.franchiseId !== "" ? page.clearFranchise() : page.clearGenre()
 
+            // Which libraries show (#2353); hidden while no computer is added
+            LibraryPicker { anchors.verticalCenter: parent.verticalCenter }
             SearchField {
                 id: search
                 objectName: "library-search"
@@ -859,6 +863,8 @@ Item {
         here: "library"
         title: words.t("library-title")
         subtitle: page.countLine(0)
+        // A pick of this computer alone, with no folder of its own, can still be changed
+        LibraryPicker { anchors.verticalCenter: parent.verticalCenter }
     }
     // The empty library: no folder, folders still being read, or folders with no video
     LibraryEmpty {
