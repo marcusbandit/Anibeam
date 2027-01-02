@@ -100,7 +100,8 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: line.modelData.fallback === true ? words.t("library-picker-fallback")
                                 : line.modelData.state === "PairFirst" ? words.t("settings-computers-state-pair-first")
-                                : words.t("library-picker-away")
+                                : (line.modelData.answered_at || 0) > 0 ? words.t("library-picker-away")
+                                : words.t("settings-computers-state-offline")
                             color: theme.textDim
                             font.pointSize: theme.typeSmall
                         }
